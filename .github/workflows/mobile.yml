@@ -63,7 +63,7 @@ jobs:
       - name: Nettoyage de la clé
         if: always()
         run: rm -f android/app/upload.jks android/key.properties
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: taago-${{ matrix.app }}-${{ steps.v.outputs.name }}
           path: |
