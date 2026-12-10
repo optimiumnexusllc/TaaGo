@@ -1,21 +1,126 @@
-# Taago : plateforme VTC multi-marque (white label)
+<p align="center">
+  <img src="docs/images/banniere.png" alt="TaaGo : plateforme VTC" width="100%"/>
+</p>
 
-Plateforme complète de réservation de courses : **API**, **back-office**, **app passager**, **app chauffeur**.
-Elle est pensée pour l'Afrique de l'Ouest :
-- paiement en espèces et par mobile money ;
-- motos-taxis et tricycles en plus des voitures ;
-- fonctionnement avec un réseau mobile faible ;
-- plusieurs pays et plusieurs marques sur un seul serveur.
+<h1 align="center">TaaGo</h1>
 
-> Le code est entièrement original. « Taago » est un nom de travail : le nom, le logo et les couleurs se changent dans le back-office (rubrique Marques).
+<p align="center"><b>La mobilité malienne de confiance.</b><br/>
+Plateforme complète de réservation de courses pour Bamako et l'Afrique de l'Ouest : API, back-office, app passager, app chauffeur.</p>
+
+<p align="center">
+  <img alt="NestJS" src="https://img.shields.io/badge/API-NestJS%2010-E0234E?logo=nestjs&logoColor=white"/>
+  <img alt="React" src="https://img.shields.io/badge/Back--office-React%2018-61DAFB?logo=react&logoColor=black"/>
+  <img alt="Flutter" src="https://img.shields.io/badge/Apps-Flutter-02569B?logo=flutter&logoColor=white"/>
+  <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white"/>
+  <img alt="Redis" src="https://img.shields.io/badge/Redis-temps%20r%C3%A9el-DC382D?logo=redis&logoColor=white"/>
+  <img alt="Tests" src="https://img.shields.io/badge/tests%20e2e-142%20r%C3%A9ussis-2EA44F"/>
+  <img alt="Pays" src="https://img.shields.io/badge/lancement-Mali-F59E0B"/>
+</p>
+
+<p align="center">
+  <a href="#-aperçu">Aperçu</a> ·
+  <a href="#fonctionnalités">Fonctionnalités</a> ·
+  <a href="#-architecture">Architecture</a> ·
+  <a href="#démarrage-local">Démarrage</a> ·
+  <a href="#mise-en-production">Production</a> ·
+  <a href="CONFIANCE-ET-SOUVERAINETE.md">Confiance &amp; souveraineté</a> ·
+  <a href="SECURITY.md">Sécurité</a>
+</p>
+
+---
+
+## ✨ En bref
+
+- 💵 **Paiement local** : espèces, Orange Money, Moov Money, Wave, et d'autres moyens de paiement africains via un agrégateur.
+- 🏍️ **Tous les véhicules** : motos-taxis, tricycles, voitures éco et confort, livraison de colis.
+- 🤝 **Prix fixe ou négocié** : le passager propose son prix, les chauffeurs font une offre.
+- 🛡️ **Confiance** : appels masqués, selfie du chauffeur avant service, permis vérifiés, bouton SOS, suivi partagé.
+- ⚖️ **Équité** : forfaits sans commission, « passager absent » sans pénalité, contestations traitées par l'équipe.
+- 🏷️ **Marque blanche** : plusieurs pays et plusieurs marques sur un seul serveur, réglés depuis le back-office.
+- 🗣️ **Langues** : français et anglais ; bambara en cours de traduction.
+- 📶 **Réseau faible** : reconnexion automatique, positions GPS filtrées, polices et logos embarqués dans l'app.
+
+## 📸 Aperçu
+
+<p align="center"><img src="docs/images/admin-tableau-de-bord.png" alt="Tableau de bord" width="100%"/></p>
+<p align="center"><i>Tableau de bord en temps réel : courses, volume d'affaires, commission, chauffeurs en ligne, activité sur 14 jours.</i></p>
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/admin-courses.png" alt="Courses"/><br/><sub><b>Courses</b> : filtres (en cours, colis, prix négocié, signalées), statuts et montants.</sub></td>
+<td width="50%"><img src="docs/images/admin-detail-course.png" alt="Détail d'une course"/><br/><sub><b>Détail d'une course</b> : tarification, commission, part chauffeur, chronologie, paiements.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/admin-chauffeurs.png" alt="Chauffeurs"/><br/><sub><b>Chauffeurs</b> : dossiers, validation, véhicules, notes, portefeuille.</sub></td>
+<td><img src="docs/images/admin-confiance-conformite.png" alt="Confiance et conformité"/><br/><sub><b>Confiance &amp; conformité</b> : permis vérifiés, selfies, contestations, export pour les autorités.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/admin-tarifs.png" alt="Villes et tarifs"/><br/><sub><b>Villes &amp; tarifs</b> : prise en charge, prix au km et à la minute, majorations horaires.</sub></td>
+<td><img src="docs/images/admin-marques-white-label.png" alt="Marques"/><br/><sub><b>Marques (white label)</b> : pays, devise, couleurs, paiements, options, avec aperçu de l'app.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/admin-paiements.png" alt="Paiements"/><br/><sub><b>Paiements</b> : mobile money, statuts, rapprochement automatique.</sub></td>
+<td><img src="docs/images/admin-croissance.png" alt="Croissance"/><br/><sub><b>Croissance</b> : parrainage, objectifs chauffeurs, forfaits sans commission.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/admin-tableau-de-bord-clair.png" alt="Thème clair"/><br/><sub><b>Thème clair</b> : un clic pour basculer, contrastes vérifiés.</sub></td>
+<td><img src="docs/images/admin-connexion.png" alt="Connexion"/><br/><sub><b>Connexion</b> : double authentification (TOTP) pour l'équipe, verrouillage après 5 échecs.</sub></td>
+</tr>
+</table>
+
+<table>
+<tr>
+<td width="38%" align="center"><img src="docs/images/suivi-telephone.png" alt="Suivi partagé" width="300"/></td>
+<td>
+
+### 📍 Suivi partagé de la course
+
+Le passager envoie un lien à un proche, qui suit le trajet en direct dans son navigateur, sans installer d'application :
+- étape de la course, chauffeur, véhicule et plaque ;
+- position du véhicule mise à jour en temps réel ;
+- lien valable seulement pendant la course.
+
+<sub>Sur la capture, le fond de carte est illustratif : en production, il est fourni par OpenStreetMap ou par votre serveur de tuiles.</sub>
+
+</td>
+</tr>
+</table>
+
+### 🎨 Identité visuelle
+
+<p align="center"><img src="docs/images/identite-visuelle.png" alt="Identité visuelle" width="100%"/></p>
+
+Logos vectoriels, icônes des stores, favicons et image de partage dans [`brand/`](brand/).
+
+## 🧱 Architecture
+
+```mermaid
+flowchart LR
+  P[📱 App passager<br/>Flutter] -- HTTPS + WebSocket --> API
+  D[🏍️ App chauffeur<br/>Flutter] -- HTTPS + WebSocket --> API
+  B[🖥️ Back-office<br/>React] -- HTTPS --> API
+  T[🔗 Suivi partagé<br/>page web] --> API
+  subgraph Serveur["Serveur (Docker + Caddy HTTPS)"]
+    API[API NestJS<br/>attribution · tarifs · paiements · sécurité]
+    API --> PG[(PostgreSQL)]
+    API --> R[(Redis<br/>positions GEO · verrous · temps réel)]
+  end
+  API -- webhooks vérifiés --> MM[💵 Mobile money]
+  API --> SMS[✉️ SMS / appels masqués]
+  API --> FCM[🔔 Notifications push]
+```
 
 ```
 taago/
 ├── backend/   API NestJS + PostgreSQL + Redis + temps réel Socket.IO
 ├── admin/     Back-office React (tableau de bord, carte en direct, chauffeurs, tarifs, marques…)
 ├── mobile/    Apps Flutter : packages/taago_core (partagé), apps/passenger, apps/driver
+├── brand/     Logos, icônes, favicons, images de partage
+├── docs/      Captures d'écran
 ├── docker-compose.yml + Caddyfile   Déploiement serveur avec HTTPS automatique
 ```
+
+> 🌍 **Marque sœur** : [Hanyago](https://github.com/optimiumnexusllc/Hanyago), la même plateforme adaptée au Niger.
 
 ## Fonctionnalités
 
@@ -31,7 +136,25 @@ taago/
 | **Back-office** | Tableau de bord en temps réel, carte en direct, courses, chauffeurs (documents, validation, solde), passagers, paiements, tarifs, promos, SOS, marques avec aperçu de l'app, équipe et rôles, journal d'audit |
 | **Sécurité** | JWT avec renouvellement, limite de requêtes sur les OTP, rôles (superadmin, admin, support, gestionnaire de parc), documents privés servis par liens signés et expirants, journal d'audit |
 
-## Sécurité avancée (version 6) : troisième audit
+## Version 7 : confiance, conformité, équité
+
+Ces ajouts répondent aux points où les grandes plateformes sont le plus critiquées en Afrique. Détails et réglages : [CONFIANCE-ET-SOUVERAINETE.md](CONFIANCE-ET-SOUVERAINETE.md).
+
+| | |
+|---|---|
+| **Appels masqués** | Passager et chauffeur s'appellent via la plateforme : aucun numéro n'apparaît dans l'app ni dans l'API. Le chauffeur peut aussi joindre le proche transporté et le destinataire d'un colis. Appels limités à la course et aux 2 h suivantes (objet oublié), 8 appels maximum par course. Fournisseurs : Africa's Talking ou Twilio |
+| **Selfie chauffeur** | Exigé avant de passer en ligne, valable 12 h (réglable). Consigne de geste tirée au hasard et à usage unique : une ancienne photo ne passe pas. Revue humaine ou service de comparaison faciale. Un refus déconnecte le chauffeur sur-le-champ |
+| **Selfie passager** | En option par marque, avant la 1re course. Le chauffeur voit le badge « identité vérifiée » |
+| **Permis vérifiés** | Un chauffeur ne peut pas être validé tant que son permis n'a pas été vérifié auprès de l'autorité, avec la référence de la réponse. Permis ou assurance expirés : passage en ligne refusé, déconnexion automatique, rappels à J-30, J-7 et J-1. Export CSV pour les autorités |
+| **Équité chauffeurs** | « Passager absent » clôt la course sans pénalité après 5 min d'attente et verse les frais d'attente. Contestations (commission, pénalité, frais, note…) traitées dans le back-office avec remboursement tracé. Commission affichée sur chaque course |
+| **Effet de réseau** | Carte des zones où des passagers attendent ou n'ont pas trouvé de chauffeur dans l'heure, mise à jour chaque minute dans l'app chauffeur |
+| **Souveraineté** | Région d'hébergement déclarée, serveur de cartes configurable (auto-hébergeable), polices embarquées dans l'app (plus aucun appel à Google Fonts), export complet de ses données par chaque utilisateur |
+| **Conformité** | Raison sociale et n° d'autorisation d'exploiter affichés dans les apps |
+
+## Historique des versions
+
+<details>
+<summary><b>Version 6 : sécurité avancée (troisième audit)</b></summary>
 
 | Domaine | Correction |
 |---|---|
@@ -46,7 +169,10 @@ taago/
 
 `npm run test:e2e` lance cinq suites : 22 + 30 + 14 + 17 + 21 = **104 vérifications**.
 
-## Anti-fraude et terrain (version 5) : second audit
+</details>
+
+<details>
+<summary><b>Version 5 : anti-fraude et terrain (second audit)</b></summary>
 
 | Domaine | Correction |
 |---|---|
@@ -64,7 +190,10 @@ taago/
 
 La suite `e2e-fraud.js` démarre un faux serveur Firebase local pour prouver que les notifications partent réellement, correctement signées.
 
-## Robustesse (version 4) : audit et corrections
+</details>
+
+<details>
+<summary><b>Version 4 : robustesse (premier audit)</b></summary>
 
 Un audit complet a relevé 14 faiblesses. Chacune est corrigée et couverte par un test de non-régression (`test/e2e-hardening.js`).
 
@@ -86,22 +215,10 @@ Un audit complet a relevé 14 faiblesses. Chacune est corrigée et couverte par 
 
 La suite `e2e-hardening.js` redémarre l'API pour prouver la reprise.
 
-## Version 7 : confiance, conformité, équité
+</details>
 
-Ces ajouts répondent aux points où les grandes plateformes sont le plus critiquées en Afrique. Détails et réglages : [CONFIANCE-ET-SOUVERAINETE.md](CONFIANCE-ET-SOUVERAINETE.md).
-
-| | |
-|---|---|
-| **Appels masqués** | Passager et chauffeur s'appellent via la plateforme : aucun numéro n'apparaît dans l'app ni dans l'API. Le chauffeur peut aussi joindre le proche transporté et le destinataire d'un colis. Appels limités à la course et aux 2 h suivantes (objet oublié), 8 appels maximum par course. Fournisseurs : Africa's Talking ou Twilio |
-| **Selfie chauffeur** | Exigé avant de passer en ligne, valable 12 h (réglable). Consigne de geste tirée au hasard et à usage unique : une ancienne photo ne passe pas. Revue humaine ou service de comparaison faciale. Un refus déconnecte le chauffeur sur-le-champ |
-| **Selfie passager** | En option par marque, avant la 1re course. Le chauffeur voit le badge « identité vérifiée » |
-| **Permis vérifiés** | Un chauffeur ne peut pas être validé tant que son permis n'a pas été vérifié auprès de l'autorité, avec la référence de la réponse. Permis ou assurance expirés : passage en ligne refusé, déconnexion automatique, rappels à J-30, J-7 et J-1. Export CSV pour les autorités |
-| **Équité chauffeurs** | « Passager absent » clôt la course sans pénalité après 5 min d'attente et verse les frais d'attente. Contestations (commission, pénalité, frais, note…) traitées dans le back-office avec remboursement tracé. Commission affichée sur chaque course |
-| **Effet de réseau** | Carte des zones où des passagers attendent ou n'ont pas trouvé de chauffeur dans l'heure, mise à jour chaque minute dans l'app chauffeur |
-| **Souveraineté** | Région d'hébergement déclarée, serveur de cartes configurable (auto-hébergeable), polices embarquées dans l'app (plus aucun appel à Google Fonts), export complet de ses données par chaque utilisateur |
-| **Conformité** | Raison sociale et n° d'autorisation d'exploiter affichés dans les apps |
-
-## Identité visuelle (version 3)
+<details>
+<summary><b>Version 3 : identité visuelle et interfaces animées</b></summary>
 
 - **Charte graphique** : `brand/`. Elle contient le logo (symbole, logotype clair et sombre, variante chauffeur, version monochrome), les favicons, les icônes des stores et PWA, l'icône adaptative Android, l'icône de notification, l'écran de démarrage et l'image de partage. Les fichiers sources sont en SVG ; les PNG en sont tous générés.
 - **Back-office** : thème Nuit futuriste (thème Jour disponible), fond « aurore » animé, cartes en verre dépoli, indicateurs animés avec mini-courbes, graphique lissé animé, carte de nuit où les véhicules pulsent et glissent, transitions de page, chargements « shimmer », icônes maison.
@@ -109,7 +226,10 @@ Ces ajouts répondent aux points où les grandes plateformes sont le plus critiq
 - **Pages publiques** : page de suivi `/t/<code>` (carte de nuit, progression animée, chauffeur et plaque) et page de retour de paiement animée.
 - **Démo** : `npm run seed:demo` charge 24 chauffeurs en ligne et 14 jours d’activité, pour les présentations. `npm run seed:demo -- --clear` retire tout. Ne jamais l’utiliser en production : les chauffeurs fictifs captent les vraies demandes.
 
-## Version 2 : fonctionnalités ajoutées après étude du marché
+</details>
+
+<details>
+<summary><b>Version 2 : fonctionnalités inspirées des meilleures plateformes</b></summary>
 
 Toutes ces options s'activent ou se désactivent marque par marque (Back-office → Marques → Fonctionnalités).
 
@@ -130,6 +250,8 @@ Toutes ces options s'activent ou se désactivent marque par marque (Back-office 
 | **Détection d'arrêt anormal** | Véhicule immobile plus de 8 min pendant une course : « Tout va bien ? » envoyé au passager et au chauffeur, alerte au support. | RideCheck d'Uber |
 
 Le planificateur (réservations, rediffusion des demandes, détection d'arrêt) est protégé par un verrou Redis : une seule instance de l'API l'exécute.
+
+</details>
 
 ## Démarrage local
 
@@ -220,3 +342,7 @@ La seconde, `e2e-features.js`, déroule 30 vérifications sur les fonctionnalit�
 - arrêt anormal et réponse « tout va bien ».
 
 L'envoi de documents et les liens signés ont également été testés.
+
+---
+
+<p align="center"><sub>Code original · TaaGo · Afrique de l'Ouest</sub></p>
