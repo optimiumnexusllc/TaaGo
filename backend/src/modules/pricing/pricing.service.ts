@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { haversineMeters } from '../../common/geo';
 import { roundTo } from '../../common/util';
-import { City, PromoCode, Ride, RideStatus, SurgeRule, Tenant, VehicleClass } from '../../database/entities';
+import { Cargo, CargoExtras, City, PromoCode, Ride, RideStatus, ServiceType, SurgeRule, Tenant, VehicleClass } from '../../database/entities';
 import { RoutingService } from '../routing/routing.service';
 
 export interface Quote {
@@ -19,6 +19,34 @@ export interface Quote {
   currency: string;
   /** Mode « proposer mon prix » : prix minimum accepté */
   minOffer: number;
+  description?: string;
+  /** Véhicules utilitaires : capacité et suppléments compris dans le prix */
+  capacityKg?: number | null;
+  volumeM3?: number | null;
+  maxHelpers?: number;
+  extras?: CargoExtras;
+}
+
+/**
+ * Suppléments d'un chargement : déménageurs, étages sans ascenseur, assurance.
+ * Montants fixes, ajoutés au prix du trajet (et conservés au recalcul final).
+ */
+export function cargoExtras(vc: VehicleClass, cargo?: Cargo | null): CargoExtras {
+  if (!cargo) return { helpers: 0, floors: 0, insurance: 0, total: 0 };
+  const helpers = Math.min(cargo.helpers ?? 0, vc.maxHelpers) * vc.helperFee;
+  const floorsCount = (cargo.elevatorPickup ? 0 : cargo.floorsPickup ?? 0) + (cargo.elevatorDropoff ? 0 : cargo.floorsDropoff ?? 0);
+  const floors = floorsCount * vc.floorFee;
+  const insurance = Math.round(((cargo.declaredValue ?? 0) * vc.insuranceRateBps) / 10_000);
+  return { helpers, floors, insurance, total: helpers + floors + insurance };
+}
+
+/** La catégorie peut-elle transporter ce chargement ? (sinon : raison, en clair) */
+export function cargoFits(vc: VehicleClass, cargo?: Cargo | null): string | null {
+  if (!cargo) return null;
+  if (cargo.weightKg && vc.capacityKg && cargo.weightKg > vc.capacityKg) return `charge maximale ${vc.capacityKg} kg`;
+  if (cargo.volumeM3 && vc.volumeM3 && cargo.volumeM3 > vc.volumeM3) return `volume maximal ${vc.volumeM3} m³`;
+  if ((cargo.helpers ?? 0) > vc.maxHelpers) return vc.maxHelpers ? `${vc.maxHelpers} déménageurs maximum` : 'sans déménageurs';
+  return null;
 }
 
 @Injectable()
@@ -89,8 +117,12 @@ export class PricingService {
   async quotes(
     tenant: Tenant,
     userId: string,
-    p: { pickupLat: number; pickupLng: number; dropoffLat: number; dropoffLng: number; promoCode?: string; stops?: { lat: number; lng: number }[] },
-  ): Promise<{ cityId: string; quotes: Quote[] }> {
+    p: {
+      pickupLat: number; pickupLng: number; dropoffLat: number; dropoffLng: number; promoCode?: string;
+      stops?: { lat: number; lng: number }[]; serviceType?: ServiceType; cargo?: Cargo | null;
+    },
+  ): Promise<{ cityId: string; quotes: Quote[]; unavailable: { vehicleClassCode: string; name: string; reason: string }[] }> {
+    const service = p.serviceType ?? 'ride';
     const city = await this.cityFor(tenant.id, p.pickupLat, p.pickupLng);
     // itinéraire passant par les arrêts éventuels : somme des tronçons
     const points = [{ lat: p.pickupLat, lng: p.pickupLng }, ...(p.stops ?? []), { lat: p.dropoffLat, lng: p.dropoffLng }];
@@ -102,12 +134,21 @@ export class PricingService {
     }
     // chaque arrêt compte 3 minutes d'attente
     route.durationS += (p.stops?.length ?? 0) * 180;
-    const classes = await this.classes.find({ where: { tenantId: tenant.id, cityId: city.id, active: true }, order: { sortOrder: 'ASC' } });
-    if (!classes.length) throw new NotFoundException('Aucun service disponible dans cette ville');
+    const all = await this.classes.find({ where: { tenantId: tenant.id, cityId: city.id, active: true }, order: { sortOrder: 'ASC' } });
+    const classes = all.filter((vc) => (vc.services ?? ['ride', 'delivery']).includes(service));
+    if (!classes.length) throw new NotFoundException('Ce service n’est pas disponible dans cette ville');
     const quotes: Quote[] = [];
+    const unavailable: { vehicleClassCode: string; name: string; reason: string }[] = [];
     for (const vc of classes) {
+      const misfit = cargoFits(vc, p.cargo);
+      if (misfit) {
+        unavailable.push({ vehicleClassCode: vc.code, name: vc.name, reason: misfit });
+        continue;
+      }
       const surge = await this.surgeFor(tenant, city.id, vc.code);
-      const before = this.computeFare(vc, route.distanceM, route.durationS, surge);
+      const extras = cargoExtras(vc, p.cargo);
+      // la majoration s'applique au trajet, pas aux déménageurs ni à l'assurance
+      const before = roundTo(this.computeFare(vc, route.distanceM, route.durationS, surge) + extras.total, vc.roundTo);
       const { discount } = await this.promoDiscount(tenant.id, userId, p.promoCode, before);
       quotes.push({
         vehicleClassCode: vc.code,
@@ -121,15 +162,23 @@ export class PricingService {
         durationS: route.durationS,
         currency: tenant.currency,
         minOffer: roundTo((before * tenant.negotiationMinPct) / 100, vc.roundTo),
+        description: vc.description,
+        capacityKg: vc.capacityKg ?? null,
+        volumeM3: vc.volumeM3 ?? null,
+        maxHelpers: vc.maxHelpers,
+        extras,
       });
     }
-    return { cityId: city.id, quotes };
+    if (!quotes.length && unavailable.length) {
+      throw new BadRequestException({ message: 'Aucun véhicule ne peut transporter ce chargement', code: 'CARGO_TOO_LARGE', unavailable });
+    }
+    return { cityId: city.id, quotes, unavailable };
   }
 
   /** Prix final à l'arrivée : recalculé sur la distance/durée réelles, plafonné à +25 % du devis */
   async finalFare(ride: Ride, actualDistanceM: number, actualDurationS: number): Promise<number> {
     const vc = await this.classes.findOneByOrFail({ tenantId: ride.tenantId, cityId: ride.cityId, code: ride.vehicleClassCode });
-    const recomputed = this.computeFare(vc, actualDistanceM, actualDurationS, ride.surgeMultiplier) - ride.discount;
+    const recomputed = this.computeFare(vc, actualDistanceM, actualDurationS, ride.surgeMultiplier) + (ride.extras?.total ?? 0) - ride.discount;
     const capped = Math.min(Math.max(recomputed, ride.estimatedFare), Math.round(ride.estimatedFare * 1.25));
     return roundTo(Math.max(capped, 0), vc.roundTo);
   }
@@ -137,7 +186,7 @@ export class PricingService {
   /** Prix sur le trajet réellement parcouru (fin anticipée), sans plancher sur le devis */
   async actualFare(ride: Ride, actualDistanceM: number, actualDurationS: number): Promise<number> {
     const vc = await this.classes.findOneByOrFail({ tenantId: ride.tenantId, cityId: ride.cityId, code: ride.vehicleClassCode });
-    const fare = this.computeFare(vc, actualDistanceM, actualDurationS, ride.surgeMultiplier) - ride.discount;
+    const fare = this.computeFare(vc, actualDistanceM, actualDurationS, ride.surgeMultiplier) + (ride.extras?.total ?? 0) - ride.discount;
     return roundTo(Math.min(Math.max(fare, 0), ride.estimatedFare), vc.roundTo);
   }
 

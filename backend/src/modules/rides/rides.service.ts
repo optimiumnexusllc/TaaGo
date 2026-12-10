@@ -23,6 +23,7 @@ import {
 import { DispatchService } from '../dispatch/dispatch.service';
 import { DriverLocationsService } from '../geo/driver-locations.service';
 import { InjectRedis } from '../geo/redis.provider';
+import { FilesService } from '../files/files.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PaymentsService } from '../payments/payments.service';
 import { PricingService } from '../pricing/pricing.service';
@@ -62,6 +63,7 @@ export class RidesService {
     private readonly locations: DriverLocationsService,
     private readonly rt: RealtimeGateway,
     private readonly notifications: NotificationsService,
+    private readonly files: FilesService,
   ) {}
 
   // --------------------------------------------------------------- passager
@@ -84,6 +86,11 @@ export class RidesService {
     const serviceType = dto.serviceType ?? 'ride';
     const pricingMode = dto.pricingMode ?? 'fixed';
     if (serviceType === 'delivery' && !f.delivery) throw new BadRequestException('Livraison de colis non disponible');
+    if (serviceType === 'moving' && !f.moving) throw new BadRequestException('Déménagement non disponible');
+    if (serviceType === 'freight' && !f.freight) throw new BadRequestException('Fret non disponible');
+    const heavy = serviceType === 'moving' || serviceType === 'freight';
+    if (heavy && !dto.cargo?.description?.trim()) throw new BadRequestException({ message: 'Décrivez ce qu’il faut transporter', code: 'CARGO_REQUIRED' });
+    if (serviceType === 'freight' && !dto.cargo?.weightKg) throw new BadRequestException({ message: 'Indiquez le poids approximatif du chargement', code: 'CARGO_WEIGHT_REQUIRED' });
     if (pricingMode === 'offer' && !f.negotiation) throw new BadRequestException('Prix proposé non disponible');
     if (dto.stops?.length && !f.multiStop) throw new BadRequestException('Arrêts non disponibles');
     if (serviceType === 'delivery' && (!dto.recipientPhone || !dto.recipientName)) throw new BadRequestException('Nom et téléphone du destinataire requis');
@@ -93,7 +100,9 @@ export class RidesService {
       if (!f.scheduled) throw new BadRequestException('Réservation à l’avance non disponible');
       scheduledAt = new Date(dto.scheduledAt);
       const delta = scheduledAt.getTime() - Date.now();
-      if (delta < 20 * 60_000 || delta > 7 * 86400_000) throw new BadRequestException('Réservez entre 20 minutes et 7 jours à l’avance');
+      // déménagements et transports de marchandises se planifient plus longtemps à l'avance
+      const maxDays = heavy ? 30 : 7;
+      if (delta < 20 * 60_000 || delta > maxDays * 86400_000) throw new BadRequestException(`Réservez entre 20 minutes et ${maxDays} jours à l’avance`);
       if (pricingMode === 'offer') throw new BadRequestException('Le prix proposé n’est pas disponible pour une réservation');
     }
 
@@ -134,8 +143,11 @@ export class RidesService {
         riderPhone: phone(dto.riderPhone),
         recipientName: dto.recipientName,
         recipientPhone: phone(dto.recipientPhone),
-        packageDescription: dto.packageDescription,
-        deliveryCode: serviceType === 'delivery' ? randomPin(4) : undefined,
+        packageDescription: dto.packageDescription ?? dto.cargo?.description,
+        // code remis à l'arrivée : prouve la livraison (colis, déménagement, fret)
+        deliveryCode: serviceType !== 'ride' ? randomPin(4) : undefined,
+        cargo: dto.cargo ? { ...dto.cargo, description: dto.cargo.description.trim() } : null,
+        extras: q.extras?.total ? q.extras : null,
         pickupLat: dto.pickupLat,
         pickupLng: dto.pickupLng,
         pickupAddress: dto.pickupAddress ?? '',
@@ -316,7 +328,7 @@ export class RidesService {
     if (ride.riderPhone) {
       await sms(ride.riderPhone, `${app} : ${passenger?.firstName || 'Un proche'} vous a commandé une course. Chauffeur ${driver?.user?.firstName ?? ''}, ${veh}. Code de démarrage : ${ride.startPin}. Suivi : ${track}`);
     }
-    if (ride.serviceType === 'delivery' && ride.recipientPhone) {
+    if (ride.serviceType !== 'ride' && ride.recipientPhone) {
       await sms(ride.recipientPhone, `${app} : un colis arrive pour vous (${ride.packageDescription ?? 'colis'}). Donnez le code ${ride.deliveryCode} au livreur à la remise. Suivi : ${track}`);
     }
   }
@@ -337,16 +349,42 @@ export class RidesService {
   async start(user: AuthUser, rideId: string, pin: string) {
     const ride = await this.ownRideAsDriver(user, rideId);
     if (pin !== ride.startPin) throw new BadRequestException('Code incorrect : demandez le code au passager');
+    if (this.needsProof(ride) && !ride.proofPhotos?.some((p) => p.stage === 'pickup')) {
+      throw new BadRequestException({ message: 'Photographiez le chargement avant de partir', code: 'PROOF_REQUIRED', stage: 'pickup' });
+    }
     await this.redis.del(`ridedist:${ride.id}`, `ridelast:${ride.id}`, `rideanchor:${ride.id}`);
     await this.redis.set(`ridemove:${ride.id}`, String(Date.now()), 'EX', 6 * 3600);
     await this.transition(ride, RideStatus.IN_PROGRESS, { startedAt: new Date() });
     return this.view(rideId, user);
   }
 
+  /** Déménagement et fret : photo du chargement au départ et à l'arrivée (litiges, assurance) */
+  private needsProof(ride: Ride) {
+    return ride.serviceType === 'moving' || ride.serviceType === 'freight';
+  }
+
+  /** Photo preuve prise par le chauffeur (chiffrée au repos, 8 maximum par course) */
+  async addProof(user: AuthUser, rideId: string, stage: 'pickup' | 'dropoff', file?: Express.Multer.File) {
+    const ride = await this.ownRideAsDriver(user, rideId);
+    if (!file) throw new BadRequestException('Photo manquante');
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)) throw new BadRequestException('Une photo est attendue');
+    const allowed = stage === 'pickup' ? [RideStatus.ARRIVED, RideStatus.IN_PROGRESS] : [RideStatus.IN_PROGRESS];
+    if (!allowed.includes(ride.status)) throw new BadRequestException(stage === 'pickup' ? 'Arrivez d’abord au point de chargement' : 'Démarrez d’abord la course');
+    if ((ride.proofPhotos?.length ?? 0) >= 8) throw new BadRequestException('8 photos maximum par course');
+    const name = await this.files.save(file.buffer, file.mimetype);
+    const photos = [...(ride.proofPhotos ?? []), { stage, file: name, at: new Date().toISOString() }];
+    await this.rides.update({ id: ride.id }, { proofPhotos: photos });
+    this.rt.toUser(ride.passengerId, 'ride:proof', { rideId: ride.id, stage });
+    return this.view(ride.id, user);
+  }
+
   async complete(user: AuthUser, rideId: string, deliveryCode?: string) {
     const ride = await this.ownRideAsDriver(user, rideId);
     if (ride.status !== RideStatus.IN_PROGRESS) throw new BadRequestException('La course n’a pas démarré');
-    if (ride.serviceType === 'delivery' && deliveryCode !== ride.deliveryCode) {
+    if (this.needsProof(ride) && !ride.proofPhotos?.some((p) => p.stage === 'dropoff')) {
+      throw new BadRequestException({ message: 'Photographiez le chargement livré avant de terminer', code: 'PROOF_REQUIRED', stage: 'dropoff' });
+    }
+    if (ride.serviceType !== 'ride' && deliveryCode !== ride.deliveryCode) {
       throw new BadRequestException('Code de livraison incorrect : demandez-le au destinataire');
     }
     const tracked = Number(await this.redis.get(`ridedist:${ride.id}`)) || 0;
@@ -702,6 +740,9 @@ export class RidesService {
       recipientPhone: showPhone(ride.recipientPhone),
       packageDescription: ride.packageDescription,
       deliveryCode: isPassenger ? ride.deliveryCode : undefined,
+      cargo: ride.cargo ?? null,
+      extras: ride.extras ?? null,
+      proofPhotos: (ride.proofPhotos ?? []).map((p) => ({ stage: p.stage, at: p.at, url: this.files.signedUrl(p.file) })),
       tip: ride.tip,
       creditUsed: ride.creditUsed,
       driver: driver

@@ -78,8 +78,8 @@ export class AdminController {
     private readonly locations: DriverLocationsService,
     private readonly ridesService: RidesService,
     private readonly wallet: WalletService,
-    private readonly files: FilesService,
     private readonly sessions: SessionsService,
+    private readonly files: FilesService,
   ) {}
 
   private log(u: AuthUser, action: string, entity: string, entityId: string, data: Record<string, unknown> = {}, tenantId?: string | null) {
@@ -351,6 +351,14 @@ export class AdminController {
       if (features.licenseCheck && d.licenseVerification !== 'verified') {
         throw new BadRequestException({ message: 'Vérifiez d’abord le permis auprès de l’autorité (onglet Conformité)', code: 'LICENSE_NOT_VERIFIED' });
       }
+      // véhicules lourds : catégorie de permis adaptée (C pour un porteur, CE pour une semi-remorque…)
+      const heavy = await this.classes.find({ where: { tenantId: d.tenantId, code: In(d.vehicleClassCodes) } });
+      const held = (d.licenseCategory ?? '').toUpperCase().split(/[\s,;/]+/).filter(Boolean);
+      for (const vc of heavy) {
+        if (vc.licenseCategories?.length && !vc.licenseCategories.some((c) => held.includes(c.toUpperCase()))) {
+          throw new BadRequestException({ message: `${vc.name} : permis ${vc.licenseCategories.join(' ou ')} requis (déclaré : ${d.licenseCategory || 'aucun'})`, code: 'LICENSE_CATEGORY' });
+        }
+      }
       const today = new Date().toISOString().slice(0, 10);
       if (d.licenseExpiry && d.licenseExpiry < today) throw new BadRequestException({ message: 'Permis expiré', code: 'LICENSE_EXPIRED' });
       if (d.insuranceExpiry && d.insuranceExpiry < today) throw new BadRequestException({ message: 'Assurance expirée', code: 'INSURANCE_EXPIRED' });
@@ -421,7 +429,7 @@ export class AdminController {
     const where: FindOptionsWhere<Ride> = {};
     if (tenantId) where.tenantId = tenantId;
     if (status === 'active') where.status = In(ACTIVE_RIDE_STATUSES);
-    else if (status === 'delivery') where.serviceType = 'delivery';
+    else if (status === 'delivery' || status === 'moving' || status === 'freight') where.serviceType = status;
     else if (status === 'offer') where.pricingMode = 'offer';
     else if (status === 'flagged') where.flags = Raw((a) => `cardinality(${a}) > 0`);
     else if (status) where.status = status as RideStatus;
@@ -440,7 +448,9 @@ export class AdminController {
     if (!r) throw new NotFoundException();
     assertTenantAccess(u, r.tenantId);
     const payments = await this.payments.find({ where: { rideId: id }, order: { createdAt: 'DESC' } });
-    return { ...r, payments };
+    // photos preuves : liens signés à durée limitée, jamais le nom interne du fichier chiffré
+    const proofPhotos = (r.proofPhotos ?? []).map((p) => ({ stage: p.stage, at: p.at, url: this.files.signedUrl(p.file) }));
+    return { ...r, proofPhotos, payments };
   }
 
   @Post('rides/:id/cancel')

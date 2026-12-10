@@ -26,6 +26,8 @@ export default function Rides() {
           <option value="completed">Terminées</option>
           <option value="scheduled">Réservées</option>
           <option value="delivery">Colis</option>
+          <option value="moving">Déménagements</option>
+          <option value="freight">Fret</option>
           <option value="offer">Prix proposé</option>
           <option value="flagged">À vérifier (fraude ?)</option>
           <option value="no_driver">Sans chauffeur</option>
@@ -45,7 +47,7 @@ export default function Rides() {
                 <td>{r.pickupAddress || '—'}<br /><span className="muted">→ {r.dropoffAddress || '—'}</span></td>
                 <td>{r.passenger?.firstName || r.passenger?.phone}</td>
                 <td>{r.driver ? r.driver.user?.firstName || r.driver.user?.phone : '—'}</td>
-                <td>{r.vehicleClassCode}{r.serviceType === 'delivery' && <> <span className="badge info">colis</span></>}{r.pricingMode === 'offer' && <> <span className="badge warn">négocié</span></>}{r.scheduledAt && <div className="muted">prévue {dt(r.scheduledAt)}</div>}</td>
+                <td>{r.vehicleClassCode}{r.serviceType !== 'ride' && <> <span className="badge info">{({ delivery: 'colis', moving: 'déménagement', freight: 'fret' } as any)[r.serviceType]}</span></>}{r.pricingMode === 'offer' && <> <span className="badge warn">négocié</span></>}{r.scheduledAt && <div className="muted">prévue {dt(r.scheduledAt)}</div>}</td>
                 <td>{money(r.finalFare ?? r.estimatedFare, currency)}</td>
                 <td>{PAY_LABEL[r.paymentMethod]}<br /><Status s={r.paymentStatus} /></td>
                 <td><Status s={r.status} />{r.flags?.length > 0 && <div><span className="badge bad" title={r.flags.join(', ')}>à vérifier</span></div>}</td>

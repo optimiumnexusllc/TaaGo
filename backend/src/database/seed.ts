@@ -81,15 +81,25 @@ async function main() {
   const bamako = await city(mali.id, 'Bamako', 12.6392, -8.0029, 30);
   await city(ci.id, 'Abidjan', 5.3600, -4.0083, 35);
 
-  const grid = [
+  const grid: (Partial<VehicleClass> & { code: string; baseFare: number })[] = [
     { code: 'moto', name: 'Moto', description: 'Moto-taxi, rapide dans les embouteillages', seats: 1, baseFare: 200, perKm: 100, perMinute: 10, minimumFare: 500, cancellationFee: 200, sortOrder: 1 },
     { code: 'eco', name: 'Éco', description: 'Voiture économique', seats: 4, baseFare: 500, perKm: 250, perMinute: 20, minimumFare: 1000, cancellationFee: 500, sortOrder: 2 },
     { code: 'confort', name: 'Confort', description: 'Voiture climatisée récente', seats: 4, baseFare: 1000, perKm: 350, perMinute: 30, minimumFare: 2000, cancellationFee: 1000, sortOrder: 3 },
-    { code: 'tricycle', name: 'Tricycle', description: 'Petits transports de marchandises', seats: 1, baseFare: 500, perKm: 200, perMinute: 10, minimumFare: 1000, cancellationFee: 300, sortOrder: 4 },
+    { code: 'tricycle', name: 'Tricycle', description: 'Petits transports de marchandises', seats: 1, baseFare: 500, perKm: 200, perMinute: 10, minimumFare: 1000, cancellationFee: 300, sortOrder: 4,
+      services: ['ride', 'delivery', 'moving'], capacityKg: 500, volumeM3: 3, maxHelpers: 1, helperFee: 2000, floorFee: 500 },
+    // ---- utilitaires : livraison volumineuse, déménagement, fret
+    { code: 'fourgon', name: 'Camionnette', description: 'Fourgon 12 m³ : petit déménagement, électroménager, livraisons', seats: 2, baseFare: 5000, perKm: 400, perMinute: 25, minimumFare: 10000, cancellationFee: 2500, sortOrder: 10,
+      services: ['delivery', 'moving'], capacityKg: 1200, volumeM3: 12, maxHelpers: 2, helperFee: 3000, floorFee: 1000, insuranceRateBps: 100 },
+    { code: 'camion_dem', name: 'Camion de déménagement', description: 'Camion 20 m³ avec hayon, jusqu’à 4 déménageurs', seats: 2, baseFare: 15000, perKm: 600, perMinute: 40, minimumFare: 30000, cancellationFee: 7500, sortOrder: 11,
+      services: ['moving', 'freight'], capacityKg: 3500, volumeM3: 20, maxHelpers: 4, helperFee: 3000, floorFee: 1500, insuranceRateBps: 100, licenseCategories: ['C', 'CE'] },
+    { code: 'porteur_10t', name: 'Camion porteur 10 t', description: 'Matériaux, marchandises, palettes', seats: 2, baseFare: 25000, perKm: 900, perMinute: 30, minimumFare: 50000, cancellationFee: 15000, sortOrder: 12,
+      services: ['freight'], capacityKg: 10000, volumeM3: 40, maxHelpers: 2, helperFee: 3000, insuranceRateBps: 80, licenseCategories: ['C', 'CE'] },
+    { code: 'semi_remorque', name: 'Semi-remorque 30 t', description: 'Gros volumes, conteneurs, longues distances', seats: 2, baseFare: 60000, perKm: 1500, perMinute: 30, minimumFare: 150000, cancellationFee: 40000, sortOrder: 13,
+      services: ['freight'], capacityKg: 30000, volumeM3: 90, maxHelpers: 0, helperFee: 0, insuranceRateBps: 60, licenseCategories: ['CE'] },
   ];
   for (const g of grid) {
     if (!(await classes.findOneBy({ cityId: bamako.id, code: g.code }))) {
-      await classes.save(classes.create({ ...g, tenantId: mali.id, cityId: bamako.id, bookingFee: 0, roundTo: 50 }));
+      await classes.save(classes.create({ ...g, tenantId: mali.id, cityId: bamako.id, bookingFee: 0, roundTo: g.baseFare >= 5000 ? 500 : 50 }));
     }
   }
   const surges = ds.getRepository(SurgeRule);
