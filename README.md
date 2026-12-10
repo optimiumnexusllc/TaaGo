@@ -16,7 +16,7 @@ Plateforme complète de réservation de courses pour Bamako et l'Afrique de l'Ou
   <a href="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/ci.yml/badge.svg"/></a>
   <a href="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/deploy.yml"><img alt="Déploiement" src="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/deploy.yml/badge.svg"/></a>
   <a href="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/android.yml"><img alt="Android" src="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/android.yml/badge.svg"/></a>
-  <img alt="Tests" src="https://img.shields.io/badge/tests%20e2e-167%20r%C3%A9ussis-2EA44F"/>
+  <img alt="Tests" src="https://img.shields.io/badge/tests%20e2e-185%20r%C3%A9ussis-2EA44F"/>
   <img alt="Installation" src="https://img.shields.io/badge/installation-1%20commande-00F5A8"/>
   <img alt="Pays" src="https://img.shields.io/badge/lancement-Mali-F59E0B"/>
 </p>
@@ -172,6 +172,27 @@ Ces ajouts répondent aux points où les grandes plateformes sont le plus critiq
 | **Permis poids lourd** | Un chauffeur ne peut être validé sur un camion sans la catégorie exigée (C, CE) |
 | **Réservation longue** | Déménagements et fret réservables jusqu'à 30 jours à l'avance ; prix négociable pour les gros transports |
 | **Options de marque** | Déménagement et fret activables séparément pour chaque marque et chaque pays |
+
+## Paiement à la livraison (contre-remboursement)
+
+C'est le premier besoin des boutiques en ligne et des vendeurs sur WhatsApp et Facebook à Bamako : le client paie le colis à la livraison.
+
+```
+Boutique ── commande le colis + « 25 000 à encaisser » ──▶ TaaGo ── SMS au destinataire (montant + code)
+Livreur ── encaisse 25 000 en espèces, saisit le code ──▶ portefeuille livreur −25 000 (argent détenu pour la boutique)
+Boutique ── solde commerçant +24 750 (frais 1 %, min. 100) ──▶ demande de reversement Orange Money / Moov / Wave
+Équipe ── envoie, saisit la référence (ou refuse avec motif : montant restitué)
+```
+
+| | |
+|---|---|
+| **Côté boutique** | Montant à encaisser saisi avec le destinataire ; écran *Paiement à la livraison* : solde, mouvements, reversements vers son mobile money |
+| **Côté livreur** | Montant affiché dans l'offre **avant** d'accepter ; à la remise, l'app demande de confirmer l'encaissement avant le code du destinataire |
+| **Comptabilité** | Écritures dans une seule transaction, encaissement impossible à rejouer, frais séparés au journal, montant retenu dès la demande de reversement (pas de double demande) |
+| **Back-office** | Page *Reversements commerçants* : envoyer puis saisir la référence mobile money, ou refuser avec un motif (montant restitué automatiquement) |
+| **Réglages** | Option activable par marque ; frais (%) et minimum par colis réglés par le super-admin |
+
+> L'argent encaissé est retenu sur le portefeuille du livreur : il le reverse en rechargeant son portefeuille par mobile money, comme pour les commissions des courses en espèces. Un livreur dont le solde passe sous le seuil autorisé ne reçoit plus de courses avant d'avoir reversé.
 
 ## Historique des versions
 
@@ -367,7 +388,7 @@ Le code est prêt, mais ces éléments ne peuvent pas être fournis par le logic
 
 ## Tests réalisés
 
-`npm run test:e2e` lance sept suites (167 vérifications ; `e2e-trust.js` en compte 38 pour la version 7, `e2e-logistics.js` 25 pour la version 8). La première, `e2e-ride-flow.js`, déroule 22 vérifications de bout en bout sur une vraie base de données :
+`npm run test:e2e` lance huit suites (185 vérifications ; `e2e-trust.js` en compte 38 pour la version 7, `e2e-logistics.js` 25 pour la version 8, `e2e-cod.js` 18 pour le paiement à la livraison). La première, `e2e-ride-flow.js`, déroule 22 vérifications de bout en bout sur une vraie base de données :
 - configuration de la marque, connexion OTP passager et chauffeur ;
 - validation du chauffeur, devis ;
 - offre en temps réel, acceptation, refus d'un mauvais code de démarrage ;

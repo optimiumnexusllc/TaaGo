@@ -24,6 +24,7 @@ import { DispatchService } from '../dispatch/dispatch.service';
 import { DriverLocationsService } from '../geo/driver-locations.service';
 import { InjectRedis } from '../geo/redis.provider';
 import { FilesService } from '../files/files.service';
+import { MerchantService } from '../merchant/merchant.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PaymentsService } from '../payments/payments.service';
 import { PricingService } from '../pricing/pricing.service';
@@ -64,6 +65,7 @@ export class RidesService {
     private readonly rt: RealtimeGateway,
     private readonly notifications: NotificationsService,
     private readonly files: FilesService,
+    private readonly merchant: MerchantService,
   ) {}
 
   // --------------------------------------------------------------- passager
@@ -90,6 +92,11 @@ export class RidesService {
     if (serviceType === 'freight' && !f.freight) throw new BadRequestException('Fret non disponible');
     const heavy = serviceType === 'moving' || serviceType === 'freight';
     if (heavy && !dto.cargo?.description?.trim()) throw new BadRequestException({ message: 'Décrivez ce qu’il faut transporter', code: 'CARGO_REQUIRED' });
+    if (dto.codAmount) {
+      if (!f.cashOnDelivery) throw new BadRequestException('Paiement à la livraison non disponible');
+      if (serviceType !== 'delivery') throw new BadRequestException({ message: 'Le paiement à la livraison concerne les colis', code: 'COD_DELIVERY_ONLY' });
+      if (!dto.recipientPhone) throw new BadRequestException('Téléphone du destinataire requis pour le paiement à la livraison');
+    }
     if (serviceType === 'freight' && !dto.cargo?.weightKg) throw new BadRequestException({ message: 'Indiquez le poids approximatif du chargement', code: 'CARGO_WEIGHT_REQUIRED' });
     if (pricingMode === 'offer' && !f.negotiation) throw new BadRequestException('Prix proposé non disponible');
     if (dto.stops?.length && !f.multiStop) throw new BadRequestException('Arrêts non disponibles');
@@ -148,6 +155,7 @@ export class RidesService {
         deliveryCode: serviceType !== 'ride' ? randomPin(4) : undefined,
         cargo: dto.cargo ? { ...dto.cargo, description: dto.cargo.description.trim() } : null,
         extras: q.extras?.total ? q.extras : null,
+        codAmount: serviceType === 'delivery' ? dto.codAmount ?? null : null,
         pickupLat: dto.pickupLat,
         pickupLng: dto.pickupLng,
         pickupAddress: dto.pickupAddress ?? '',
@@ -329,7 +337,8 @@ export class RidesService {
       await sms(ride.riderPhone, `${app} : ${passenger?.firstName || 'Un proche'} vous a commandé une course. Chauffeur ${driver?.user?.firstName ?? ''}, ${veh}. Code de démarrage : ${ride.startPin}. Suivi : ${track}`);
     }
     if (ride.serviceType !== 'ride' && ride.recipientPhone) {
-      await sms(ride.recipientPhone, `${app} : un colis arrive pour vous (${ride.packageDescription ?? 'colis'}). Donnez le code ${ride.deliveryCode} au livreur à la remise. Suivi : ${track}`);
+      const cod = ride.codAmount ? ` Montant à régler au livreur : ${ride.codAmount} ${ride.currency}.` : '';
+      await sms(ride.recipientPhone, `${app} : un colis arrive pour vous (${ride.packageDescription ?? 'colis'}).${cod} Donnez le code ${ride.deliveryCode} au livreur à la remise. Suivi : ${track}`);
     }
   }
 
@@ -431,6 +440,8 @@ export class RidesService {
       flags,
     });
     const done = await this.load(rideId);
+    // paiement à la livraison : montant encaissé par le livreur, crédité au commerçant
+    if (done.codAmount) await this.merchant.collect(done);
     if (done.promoCode) await this.promos.increment({ tenantId: done.tenantId, code: done.promoCode }, 'usedCount', 1);
     if (flags.length) this.rt.toAdmins(done.tenantId, 'ride:flagged', { rideId: done.id, flags });
     if (finalFare === 0 && done.paymentMethod !== PaymentMethod.CASH) {
@@ -742,6 +753,8 @@ export class RidesService {
       deliveryCode: isPassenger ? ride.deliveryCode : undefined,
       cargo: ride.cargo ?? null,
       extras: ride.extras ?? null,
+      codAmount: ride.codAmount ?? null,
+      codCollectedAt: ride.codCollectedAt ?? null,
       proofPhotos: (ride.proofPhotos ?? []).map((p) => ({ stage: p.stage, at: p.at, url: this.files.signedUrl(p.file) })),
       tip: ride.tip,
       creditUsed: ride.creditUsed,

@@ -55,7 +55,7 @@ const STATUS: Record<string, [string, string]> = {
   in_progress: ['En cours', 'info'], completed: ['Terminée', 'ok'], cancelled_by_passenger: ['Annulée (passager)', 'bad'],
   cancelled_by_driver: ['Annulée (chauffeur)', 'bad'], cancelled_by_admin: ['Annulée (support)', 'bad'], no_driver: ['Aucun chauffeur', 'bad'],
   pending: ['En attente', 'warn'], approved: ['Validé', 'ok'], rejected: ['Refusé', 'bad'], suspended: ['Suspendu', 'bad'],
-  succeeded: ['Payé', 'ok'], failed: ['Échec', 'bad'], processing: ['En cours', 'warn'], cancelled: ['Annulé', 'bad'], refunded: ['Remboursé', 'info'],
+  succeeded: ['Payé', 'ok'], paid: ['Payé', 'ok'], failed: ['Échec', 'bad'], processing: ['En cours', 'warn'], cancelled: ['Annulé', 'bad'], refunded: ['Remboursé', 'info'],
 };
 export function Status({ s }: { s: string }) {
   const [label, cls] = STATUS[s] ?? [s, ''];

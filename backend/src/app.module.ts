@@ -31,6 +31,7 @@ import { RoutingModule } from './modules/routing/routing.module';
 import { TenantsModule } from './modules/tenants/tenants.module';
 import { WalletModule } from './modules/wallet/wallet.module';
 import { TrustModule } from './modules/trust/trust.module';
+import { MerchantModule } from './modules/merchant/merchant.module';
 
 @Controller()
 class HealthController {
@@ -100,6 +101,7 @@ class HealthController {
     AdminModule,
     FilesModule,
     TrustModule,
+    MerchantModule,
   ],
   controllers: [HealthController],
   providers: [

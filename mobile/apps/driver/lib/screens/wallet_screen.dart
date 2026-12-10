@@ -4,7 +4,7 @@ import 'package:taago_core/taago_core.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 const _labels = {
-  'ride_earning': 'Course payée en ligne', 'commission': 'Commission', 'fleet_share': 'Part du parc', 'topup': 'Recharge',
+  'cod_collected': 'Paiement à la livraison encaissé (à reverser)', 'ride_earning': 'Course payée en ligne', 'commission': 'Commission', 'fleet_share': 'Part du parc', 'topup': 'Recharge',
   'payout': 'Retrait', 'bonus': 'Bonus', 'adjustment': 'Ajustement',
 };
 
