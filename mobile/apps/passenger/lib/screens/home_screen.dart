@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:taago_core/taago_core.dart';
 import 'history_screen.dart';
 import 'profile_screen.dart';
+import 'merchant_screen.dart';
 import 'referral_screen.dart';
 import 'ride_screen.dart';
 
@@ -40,6 +41,7 @@ class _HomeScreenState extends State<HomeScreen> {
   DateTime? _scheduledAt;
   String? _riderName, _riderPhone;
   String? _recipientName, _recipientPhone, _package;
+  int? _cod; // paiement à la livraison : montant encaissé par le livreur pour moi
 
   TenantConfig get c => widget.config;
   Features get f => c.features;
@@ -169,7 +171,7 @@ class _HomeScreenState extends State<HomeScreen> {
         if (_offerMode) ...{'pricingMode': 'offer', 'offeredFare': _offer},
         if (_scheduledAt != null) 'scheduledAt': _scheduledAt!.toUtc().toIso8601String(),
         if (_riderPhone != null) ...{'riderName': _riderName, 'riderPhone': _riderPhone},
-        if (_service == 'delivery') ...{'recipientName': _recipientName, 'recipientPhone': _recipientPhone, 'packageDescription': _package},
+        if (_service == 'delivery') ...{'recipientName': _recipientName, 'recipientPhone': _recipientPhone, 'packageDescription': _package, if (_cod != null) 'codAmount': _cod},
         // déménagement / fret : contact à l'arrivée facultatif (il reçoit le code de livraison)
         if (_heavy && _recipientPhone != null) ...{'recipientName': _recipientName, 'recipientPhone': _recipientPhone},
       });
@@ -202,6 +204,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _scheduledAt = null;
         _riderName = _riderPhone = null;
         _recipientName = _recipientPhone = _package = null;
+        _cod = null;
         _offerMode = false;
       });
 
@@ -245,7 +248,16 @@ class _HomeScreenState extends State<HomeScreen> {
     final phone = await _input(_heavy ? 'Téléphone du contact' : 'Téléphone du destinataire', 'Il recevra le code de livraison par SMS', type: TextInputType.phone, initial: _recipientPhone);
     if (phone == null || phone.isEmpty) return;
     final pkg = _heavy ? null : await _input('Contenu du colis', 'Ex. documents, vêtements…', initial: _package);
-    setState(() { _recipientName = name; _recipientPhone = phone; _package = pkg; });
+    int? cod;
+    if (!_heavy && f.cashOnDelivery) {
+      final v = await _input('Paiement à la livraison', 'Montant que le livreur encaisse pour vous (laisser vide sinon)', type: TextInputType.number, initial: _cod?.toString());
+      cod = int.tryParse((v ?? '').replaceAll(RegExp(r'\D'), ''));
+      if (cod != null && (cod < 100 || cod > 5000000)) {
+        if (mounted) toast(context, 'Montant entre 100 et 5 000 000');
+        cod = null;
+      }
+    }
+    setState(() { _recipientName = name; _recipientPhone = phone; _package = pkg; _cod = cod; });
   }
 
   Future<void> _schedule() async {
@@ -288,6 +300,7 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Align(alignment: Alignment.bottomLeft, child: BrandLogo(branding: b, height: 40)),
           ),
           ListTile(leading: const Icon(Icons.history), title: Text(tr('history')), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HistoryScreen(config: c)))),
+          if (f.cashOnDelivery) ListTile(leading: const Icon(Icons.storefront), title: const Text('Paiement à la livraison'), subtitle: const Text('Mon solde commerçant'), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MerchantScreen(config: c)))),
           ListTile(leading: const Icon(Icons.card_giftcard), title: const Text('Parrainer un ami'), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ReferralScreen(config: c)))),
           ListTile(leading: const Icon(Icons.person), title: Text(tr('profile')), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen()))),
           ListTile(leading: const Icon(Icons.support_agent), title: Text(tr('support')), onTap: () => openWhatsapp(c.supportWhatsapp ?? c.supportPhone)),
@@ -468,7 +481,7 @@ class _HomeScreenState extends State<HomeScreen> {
       Wrap(spacing: 6, runSpacing: 4, children: [
         if (f.scheduled) InputChip(avatar: const Icon(Icons.schedule, size: 18), label: Text(_scheduledAt == null ? 'Maintenant' : 'Le ${_scheduledAt!.day}/${_scheduledAt!.month} à ${_scheduledAt!.hour}h${_scheduledAt!.minute.toString().padLeft(2, '0')}'), onPressed: _schedule, onDeleted: _scheduledAt == null ? null : () => setState(() => _scheduledAt = null)),
         if (_service == 'ride') InputChip(avatar: const Icon(Icons.person_add_alt, size: 18), label: Text(_riderName == null ? 'Pour moi' : 'Pour $_riderName'), onPressed: _forSomeone, onDeleted: _riderName == null ? null : () => setState(() => _riderName = _riderPhone = null)),
-        if (_service == 'delivery') InputChip(avatar: const Icon(Icons.inventory_2, size: 18), label: Text(_recipientName == null ? 'Destinataire' : 'À $_recipientName'), onPressed: _deliverySheet),
+        if (_service == 'delivery') InputChip(avatar: const Icon(Icons.inventory_2, size: 18), label: Text(_recipientName == null ? 'Destinataire' : 'À $_recipientName${_cod != null ? ' · encaisser ${formatMoney(_cod!, c.currency)}' : ''}'), onPressed: _deliverySheet),
         if (_heavy) InputChip(avatar: Icon(serviceInfo[_service]!.$2, size: 18), label: Text(cargoSummary(_cargo).isEmpty ? 'Chargement' : cargoSummary(_cargo)), onPressed: _editCargo),
         if (_heavy) InputChip(avatar: const Icon(Icons.person_pin_circle_outlined, size: 18), label: Text(_recipientName == null ? 'Contact à l’arrivée' : 'À $_recipientName'), onPressed: _deliverySheet),
         if (!_offerMode) InputChip(avatar: const Icon(Icons.local_offer_outlined, size: 18), label: Text(_promo ?? tr('promo')), onPressed: _askPromo),

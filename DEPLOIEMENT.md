@@ -48,7 +48,7 @@ Chaque modification suit le même chemin, sans geste manuel sur le serveur :
 
 ```mermaid
 flowchart LR
-  A[Push sur main] --> CI{Tests<br/>167 vérifications}
+  A[Push sur main] --> CI{Tests<br/>185 vérifications}
   T[Tag vX.Y.Z] --> CI
   CI -- échec --> X[⛔ Arrêt :<br/>rien n'est publié]
   CI -- succès --> IMG[Images Docker<br/>api + admin<br/>ghcr.io]
@@ -64,7 +64,7 @@ flowchart LR
 
 | Étape | Ce qui se passe | Où |
 |---|---|---|
-| Tests | Compilation, 167 vérifications de bout en bout sur Postgres et Redis réels, shellcheck, validation du compose | `.github/workflows/ci.yml` |
+| Tests | Compilation, 185 vérifications de bout en bout sur Postgres et Redis réels, shellcheck, validation du compose | `.github/workflows/ci.yml` |
 | Images | Une image API et une image back-office par version (`sha-1a2b3c4` ou `v1.4.0`), avec SBOM et provenance | `deploy.yml`, job « Images Docker » |
 | Sécurité | Trivy bloque toute faille **critique** pour laquelle un correctif existe | `deploy.yml` |
 | Déploiement | Configuration copiée depuis le dépôt, puis `deploy.sh` exécuté sur le serveur | `deploy/scripts/deploy.sh` |

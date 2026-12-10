@@ -85,6 +85,8 @@ export enum WalletTxType {
   INCENTIVE = 'incentive', // prime d'objectif
   REFERRAL = 'referral', // prime de parrainage
   ADJUSTMENT = 'adjustment',
+  /** contre-remboursement encaissé en espèces par le livreur (débit : il le doit au commerçant) */
+  COD_COLLECTED = 'cod_collected',
 }
 
 // ---------------------------------------------------------------------------
@@ -126,6 +128,8 @@ export interface TenantFeatures {
   moving: boolean;
   /** Fret : camions porteurs et semi-remorques */
   freight: boolean;
+  /** Paiement à la livraison : le livreur encaisse le prix de l'article pour l'expéditeur */
+  cashOnDelivery: boolean;
 }
 
 /** Services proposés par la plateforme */
@@ -179,6 +183,7 @@ export const DEFAULT_FEATURES: TenantFeatures = {
   licenseCheck: true,
   moving: true,
   freight: true,
+  cashOnDelivery: true,
 };
 
 export interface PaymentProviderConfig {
@@ -204,6 +209,9 @@ export class Tenant {
   @Column('jsonb', { default: [] }) paymentProviders!: PaymentProviderConfig[];
   /** Commission plateforme en points de base (2000 = 20 %) */
   @Column({ type: 'int', default: 1500 }) commissionBps!: number;
+  /** Frais de contre-remboursement retenus au commerçant (points de base : 100 = 1 %) et minimum */
+  @Column({ type: 'int', default: 100 }) codFeeBps!: number;
+  @Column({ type: 'int', default: 100 }) codFeeMin!: number;
   /** Solde mini du portefeuille chauffeur pour rester en ligne (négatif autorisé) */
   @Column({ type: 'int', default: -5000 }) driverMinBalance!: number;
   @Column('jsonb', { default: DEFAULT_FEATURES }) features!: TenantFeatures;
@@ -323,6 +331,8 @@ export class User {
   @Column({ default: false }) referralRewarded!: boolean;
   /** Crédit passager (parrainage, gestes commerciaux), déduit automatiquement de la course suivante */
   @Column({ type: 'int', default: 0 }) creditBalance!: number;
+  /** Solde commerçant : contre-remboursements encaissés, moins frais et reversements */
+  @Column({ type: 'int', default: 0 }) merchantBalance!: number;
   /** Identité vérifiée par selfie (passager) */
   @Column({ type: 'timestamptz', nullable: true }) selfieVerifiedAt?: Date | null;
   @CreateDateColumn() createdAt!: Date;
@@ -433,6 +443,9 @@ export class Ride {
   /** Chargement (déménagement, fret) et suppléments facturés */
   @Column('jsonb', { nullable: true }) cargo?: Cargo | null;
   @Column('jsonb', { nullable: true }) extras?: CargoExtras | null;
+  /** Contre-remboursement : montant à encaisser auprès du destinataire, et date d'encaissement */
+  @Column({ type: 'int', nullable: true }) codAmount?: number | null;
+  @Column({ type: 'timestamptz', nullable: true }) codCollectedAt?: Date | null;
   /** Photos preuves (chargement, livraison) : fichiers chiffrés */
   @Column('jsonb', { default: [] }) proofPhotos!: ProofPhoto[];
   /** fixed = prix calculé ; offer = prix proposé par le passager et négocié */
@@ -717,7 +730,43 @@ export class Dispute {
   @CreateDateColumn() createdAt!: Date;
 }
 
+/** Journal du solde commerçant (contre-remboursements) : chaque mouvement, signé */
+@Entity('merchant_transactions')
+@Index(['userId', 'createdAt'])
+export class MerchantTransaction {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column('uuid') tenantId!: string;
+  @Column('uuid') userId!: string;
+  @Column('uuid', { nullable: true }) rideId?: string | null;
+  @Column('uuid', { nullable: true }) payoutId?: string | null;
+  @Column() type!: 'cod' | 'fee' | 'payout' | 'payout_reversal' | 'adjustment';
+  @Column({ type: 'int' }) amount!: number;
+  @Column({ type: 'int' }) balanceAfter!: number;
+  @Column({ type: 'varchar', nullable: true }) note?: string | null;
+  @CreateDateColumn() createdAt!: Date;
+}
+
+/** Demande de reversement du solde commerçant vers mobile money */
+@Entity('merchant_payouts')
+@Index(['tenantId', 'status', 'createdAt'])
+export class MerchantPayout {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column('uuid') tenantId!: string;
+  @Index() @Column('uuid') userId!: string;
+  @Column({ type: 'int' }) amount!: number;
+  @Column() method!: string;
+  @Column() phone!: string;
+  @Column({ default: 'pending' }) status!: 'pending' | 'paid' | 'rejected';
+  /** Référence de la transaction mobile money (ou motif du refus) */
+  @Column({ type: 'varchar', nullable: true }) reference?: string | null;
+  @Column('uuid', { nullable: true }) processedBy?: string | null;
+  @Column({ type: 'timestamptz', nullable: true }) processedAt?: Date | null;
+  @CreateDateColumn() createdAt!: Date;
+}
+
 export const ALL_ENTITIES = [
+  MerchantTransaction,
+  MerchantPayout,
   SelfieCheck,
   CallLog,
   Dispute,

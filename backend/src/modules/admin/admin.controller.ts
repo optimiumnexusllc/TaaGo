@@ -182,6 +182,8 @@ export class AdminController {
     if (u.role !== UserRole.SUPERADMIN) {
       // un admin de marque ne change pas les paramètres financiers de la plateforme
       delete patch.commissionBps;
+      delete patch.codFeeBps;
+      delete patch.codFeeMin;
       delete patch.active;
     }
     await this.tenantsRepo.update({ id }, patch);

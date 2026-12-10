@@ -116,6 +116,7 @@ export class DispatchService implements OnModuleDestroy {
         serviceType: ride.serviceType,
         cargo: ride.cargo ?? null,
         scheduledAt: ride.scheduledAt ?? null,
+        codAmount: ride.codAmount ?? null,
       };
       this.rt.toDriver(d.id, 'ride:offer', offer);
       const u = await this.users.findOne({ where: { id: d.userId } });
@@ -180,6 +181,7 @@ export class DispatchService implements OnModuleDestroy {
         serviceType: ride.serviceType,
         cargo: ride.cargo ?? null,
         scheduledAt: ride.scheduledAt ?? null,
+        codAmount: ride.codAmount ?? null,
         offeredFare: ride.offeredFare,
         recommendedFare: ride.recommendedFare,
         currency: ride.currency,

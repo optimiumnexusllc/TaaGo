@@ -300,6 +300,20 @@ class _DriverHomeState extends State<DriverHome> {
       if (!await captureProof(context, r.id, 'dropoff')) return;
       await _loadCurrent();
     }
+    // paiement à la livraison : l'argent doit être en main avant de remettre le colis
+    final cod = r.raw['codAmount'] as int?;
+    if (cod != null) {
+      final got = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          icon: const Icon(Icons.payments_outlined, size: 40),
+          title: Text('Encaissez ${formatMoney(cod, r.currency)}'),
+          content: const Text('Le destinataire paie le colis maintenant, en espèces. Ce montant sera retenu sur votre portefeuille : vous le reversez en rechargeant votre portefeuille par mobile money.'),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Pas encore')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('J’ai encaissé'))],
+        ),
+      );
+      if (got != true || !mounted) return;
+    }
     if (r.serviceType != 'ride') {
       final ctl = TextEditingController();
       code = await showDialog<String>(
@@ -422,6 +436,7 @@ class _DriverHomeState extends State<DriverHome> {
       header,
       fare,
       if (r.serviceType == 'delivery') Text('📦 Colis pour ${r.raw['recipientName'] ?? ''} · ${r.raw['packageDescription'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w600)),
+      if (r.raw['codAmount'] != null) Text('💵 À encaisser auprès du destinataire : ${formatMoney(r.raw['codAmount'] as int, r.currency)}', style: const TextStyle(fontWeight: FontWeight.w800, color: Colors.deepOrange)),
       if (r.raw['cargo'] != null) ...[
         Text('${r.serviceType == 'moving' ? '🛋️ Déménagement' : '🚛 Fret'} : ${r.raw['cargo']['description']}', style: const TextStyle(fontWeight: FontWeight.w700)),
         Text(cargoSummary(Map<String, dynamic>.from(r.raw['cargo']))),
@@ -514,6 +529,7 @@ class _DriverHomeState extends State<DriverHome> {
                   Text('à ${((o['distanceToPickupM'] as num) / 1000).toStringAsFixed(1)} km'),
                 ]),
                 Text('📍 ${o['pickup']['address']}\n🏁 ${o['dropoff']['address']} · ${((o['tripDistanceM'] as num) / 1000).toStringAsFixed(1)} km'),
+                if (o['codAmount'] != null) Text('💵 À encaisser à la livraison : ${formatMoney(o['codAmount'] as int, o['currency'])} (retenu sur votre portefeuille)', style: const TextStyle(fontWeight: FontWeight.w800, color: Colors.deepOrange)),
                 if (o['cargo'] != null) Text('${o['cargo']['description']}\n${cargoSummary(Map<String, dynamic>.from(o['cargo']))}', style: const TextStyle(fontWeight: FontWeight.w600)),
                 if (o['scheduledAt'] != null) Text('🗓️ Prévu le ${DateTime.parse(o['scheduledAt']).toLocal().toString().substring(0, 16)}'),
                 const SizedBox(height: 8),

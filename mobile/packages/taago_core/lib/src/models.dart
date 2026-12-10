@@ -46,9 +46,10 @@ class PaymentOption {
 class Features {
   final bool negotiation, delivery, scheduled, multiStop, driverSubscriptions, tips, chat;
   final bool maskedCalls, driverSelfie, riderSelfie, licenseCheck;
-  final bool moving, freight;
+  final bool moving, freight, cashOnDelivery;
   Features(Map<String, dynamic> j)
-      : moving = j['moving'] ?? false,
+      : cashOnDelivery = j['cashOnDelivery'] ?? false,
+        moving = j['moving'] ?? false,
         freight = j['freight'] ?? false,
         maskedCalls = j['maskedCalls'] ?? false,
         driverSelfie = j['driverSelfie'] ?? false,

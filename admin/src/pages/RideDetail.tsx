@@ -32,6 +32,8 @@ export default function RideDetail() {
         r.cargo.floorsDropoff != null && `arrivée : ${r.cargo.floorsDropoff}e étage${r.cargo.elevatorDropoff ? ' (ascenseur)' : ''}`,
         r.cargo.declaredValue && `valeur déclarée ${money(r.cargo.declaredValue, currency)}`].filter(Boolean).join(' · ')}</div>
     </div>] as [string, any]] : []),
+    ...(r.codAmount ? [['Paiement à la livraison', <>{money(r.codAmount, currency)} à encaisser auprès du destinataire {r.codCollectedAt
+      ? <span className="badge ok">encaissé {dt(r.codCollectedAt)}</span> : <span className="badge warn">non encaissé</span>}</>] as [string, any]] : []),
     ...(r.extras?.total ? [['Suppléments', `${money(r.extras.total, currency)} (déménageurs ${money(r.extras.helpers, currency)} · étages ${money(r.extras.floors, currency)} · assurance ${money(r.extras.insurance, currency)})`] as [string, any]] : []),
     ...(r.proofPhotos?.length ? [['Photos preuves', <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>{r.proofPhotos.map((p: any, i: number) => (
       <a key={i} href={p.url} target="_blank" rel="noreferrer" style={{ textAlign: 'center' }}>

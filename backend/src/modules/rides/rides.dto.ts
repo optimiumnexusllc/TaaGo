@@ -70,6 +70,8 @@ export class CreateRideDto extends QuoteDto {
   @IsOptional() @IsString() @MaxLength(80) recipientName?: string;
   @IsOptional() @IsString() @MaxLength(20) recipientPhone?: string;
   @IsOptional() @IsString() @MaxLength(200) packageDescription?: string;
+  /** Paiement à la livraison : montant que le livreur encaisse auprès du destinataire pour l'expéditeur */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(100) @Max(5_000_000) codAmount?: number;
 }
 
 export class RateDto {

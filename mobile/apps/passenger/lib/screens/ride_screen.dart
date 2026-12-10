@@ -304,6 +304,15 @@ class _RideScreenState extends State<RideScreen> {
                     : 'Code de livraison : ${_ride.deliveryCode} — à donner au chauffeur une fois tout déchargé',
                 textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700)),
             ),
+          if (_ride.raw['codAmount'] != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                _ride.raw['codCollectedAt'] != null
+                    ? '💵 ${formatMoney(_ride.raw['codAmount'] as int, _ride.currency)} encaissés : crédités sur votre solde commerçant'
+                    : '💵 Le livreur encaissera ${formatMoney(_ride.raw['codAmount'] as int, _ride.currency)} auprès du destinataire',
+                textAlign: TextAlign.center),
+            ),
           if (_ride.raw['cargo'] != null)
             Padding(
               padding: const EdgeInsets.only(top: 6),
