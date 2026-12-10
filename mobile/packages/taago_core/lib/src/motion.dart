@@ -42,7 +42,7 @@ class _AuroraBackgroundState extends State<AuroraBackground> with SingleTickerPr
         alignment: a,
         child: ImageFiltered(
           imageFilter: ImageFilter.blur(sigmaX: 80, sigmaY: 80),
-          child: Container(width: size, height: size, decoration: BoxDecoration(shape: BoxShape.circle, color: c.withOpacity(opacity))),
+          child: Container(width: size, height: size, decoration: BoxDecoration(shape: BoxShape.circle, color: c.withValues(alpha: opacity))),
         ),
       );
 }
@@ -51,7 +51,7 @@ class _GridPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final p = Paint()
-      ..color = Colors.white.withOpacity(.035)
+      ..color = Colors.white.withValues(alpha: .035)
       ..strokeWidth = 1;
     for (double x = 0; x < size.width; x += 44) canvas.drawLine(Offset(x, 0), Offset(x, size.height * .6), p);
     for (double y = 0; y < size.height * .6; y += 44) canvas.drawLine(Offset(0, y), Offset(size.width, y), p);
@@ -75,7 +75,7 @@ class GlassCard extends StatelessWidget {
           child: Container(
             padding: padding,
             decoration: BoxDecoration(
-              color: Palette.surface.withOpacity(.78),
+              color: Palette.surface.withValues(alpha: .78),
               borderRadius: BorderRadius.circular(radius),
               border: Border.all(color: Palette.line),
             ),
@@ -125,7 +125,7 @@ class _GradientButtonState extends State<GradientButton> with SingleTickerProvid
             decoration: BoxDecoration(
               gradient: brandGradient(widget.branding),
               borderRadius: BorderRadius.circular(18),
-              boxShadow: [BoxShadow(color: widget.branding.primary.withOpacity(.45), blurRadius: 24, offset: const Offset(0, 8), spreadRadius: -6)],
+              boxShadow: [BoxShadow(color: widget.branding.primary.withValues(alpha: .45), blurRadius: 24, offset: const Offset(0, 8), spreadRadius: -6)],
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(18),
@@ -137,7 +137,7 @@ class _GradientButtonState extends State<GradientButton> with SingleTickerProvid
                       translation: Offset(-1.5 + _shine.value * 3, 0),
                       child: Transform.rotate(
                         angle: -.35,
-                        child: Container(width: 60, decoration: BoxDecoration(gradient: LinearGradient(colors: [Colors.white.withOpacity(0), Colors.white.withOpacity(.35), Colors.white.withOpacity(0)]))),
+                        child: Container(width: 60, decoration: BoxDecoration(gradient: LinearGradient(colors: [Colors.white.withValues(alpha: 0), Colors.white.withValues(alpha: .35), Colors.white.withValues(alpha: 0)]))),
                       ),
                     ),
                   ),
@@ -199,11 +199,11 @@ class _RadarPainter extends CustomPainter {
     final r = size.width / 2;
     for (var i = 0; i < 3; i++) {
       final p = (t + i / 3) % 1;
-      canvas.drawCircle(c, r * p, Paint()..color = color.withOpacity((1 - p) * .5)..style = PaintingStyle.stroke..strokeWidth = 2);
+      canvas.drawCircle(c, r * p, Paint()..color = color.withValues(alpha: (1 - p) * .5)..style = PaintingStyle.stroke..strokeWidth = 2);
     }
     // balayage
     final sweep = Paint()
-      ..shader = SweepGradient(colors: [color.withOpacity(0), color.withOpacity(.35)], stops: const [.75, 1], transform: GradientRotation(t * 2 * math.pi)).createShader(Rect.fromCircle(center: c, radius: r));
+      ..shader = SweepGradient(colors: [color.withValues(alpha: 0), color.withValues(alpha: .35)], stops: const [.75, 1], transform: GradientRotation(t * 2 * math.pi)).createShader(Rect.fromCircle(center: c, radius: r));
     canvas.drawCircle(c, r * .92, sweep);
     canvas.drawCircle(c, 9, Paint()..color = color);
   }
@@ -285,7 +285,7 @@ class _PulsingDotState extends State<PulsingDot> with SingleTickerProviderStateM
           Container(
             width: 18 + 26 * _c.value,
             height: 18 + 26 * _c.value,
-            decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: widget.color.withOpacity(1 - _c.value), width: 2)),
+            decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: widget.color.withValues(alpha: 1 - _c.value), width: 2)),
           ),
           Container(
             width: widget.icon == null ? 16 : 32,
@@ -362,7 +362,7 @@ class _LogoPainter extends CustomPainter {
     drawPartial(stem, Curves.easeOutCubic.transform(((t - .3) / .4).clamp(0, 1)));
     final dot = Curves.elasticOut.transform(((t - .65) / .35).clamp(0, 1));
     final dotColor = driver ? Palette.emerald : Palette.sun;
-    canvas.drawCircle(const Offset(256, 398), 40 * dot, Paint()..color = dotColor.withOpacity(.3)..style = PaintingStyle.stroke..strokeWidth = 10);
+    canvas.drawCircle(const Offset(256, 398), 40 * dot, Paint()..color = dotColor.withValues(alpha: .3)..style = PaintingStyle.stroke..strokeWidth = 10);
     canvas.drawCircle(const Offset(256, 398), 24 * dot, Paint()..color = dotColor);
   }
 

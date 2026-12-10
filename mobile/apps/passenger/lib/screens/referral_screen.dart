@@ -21,7 +21,7 @@ class ReferralScreen extends StatelessWidget {
               const SizedBox(height: 20),
               Container(
                 padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(color: config.branding.secondary.withOpacity(.2), borderRadius: BorderRadius.circular(14)),
+                decoration: BoxDecoration(color: config.branding.secondary.withValues(alpha: .2), borderRadius: BorderRadius.circular(14)),
                 child: Text(r['code'], textAlign: TextAlign.center, style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w900, letterSpacing: 6)),
               ),
               const SizedBox(height: 16),

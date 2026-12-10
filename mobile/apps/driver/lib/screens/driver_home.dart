@@ -67,8 +67,8 @@ class _DriverHomeState extends State<DriverHome> {
                 point: LatLng((z['lat'] as num).toDouble(), (z['lng'] as num).toDouble()),
                 radius: 280,
                 useRadiusInMeter: true,
-                color: Palette.sun.withOpacity(.12 + .3 * (z['intensity'] as num).toDouble()),
-                borderColor: Palette.sun.withOpacity(.6),
+                color: Palette.sun.withValues(alpha: .12 + .3 * (z['intensity'] as num).toDouble()),
+                borderColor: Palette.sun.withValues(alpha: .6),
                 borderStrokeWidth: 1,
               ),
           ]);
@@ -242,7 +242,7 @@ class _DriverHomeState extends State<DriverHome> {
     try {
       final res = await Api.I.post('/rides/${r.id}/no-show');
       if (!mounted) return;
-      final fee = (res['fee'] as num?) ?? 0;
+      final fee = ((res['fee'] as num?) ?? 0).toInt();
       toast(context, fee > 0 ? 'Course close · ${formatMoney(fee, r.currency)} de frais d’attente pour vous' : 'Course close sans pénalité');
       setState(() => _ride = null);
     } on ApiException catch (e) {
@@ -320,8 +320,8 @@ class _DriverHomeState extends State<DriverHome> {
     return Scaffold(
       appBar: AppBar(
         title: Text(_online ? 'En ligne' : 'Hors ligne'),
-        backgroundColor: Palette.night.withOpacity(.6),
-        flexibleSpace: AnimatedContainer(duration: const Duration(milliseconds: 500), decoration: BoxDecoration(gradient: LinearGradient(colors: _online ? [b.primary.withOpacity(.35), b.secondary.withOpacity(.15)] : [Palette.surface, Palette.night]))),
+        backgroundColor: Palette.night.withValues(alpha: .6),
+        flexibleSpace: AnimatedContainer(duration: const Duration(milliseconds: 500), decoration: BoxDecoration(gradient: LinearGradient(colors: _online ? [b.primary.withValues(alpha: .35), b.secondary.withValues(alpha: .15)] : [Palette.surface, Palette.night]))),
         actions: [
           IconButton(icon: const Icon(Icons.account_balance_wallet), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => WalletScreen(config: c)))),
           PopupMenuButton<String>(onSelected: (v) {
