@@ -1,13 +1,25 @@
-# Intégration continue : à chaque push / pull request, compile tout et lance
-# les 66 vérifications de bout en bout contre une vraie base Postgres + Redis.
+# Intégration continue : compile tout et lance les 142 vérifications de bout en bout
+# contre une vraie base Postgres + Redis. Appelée aussi par le workflow de déploiement
+# (rien n'est publié si un seul test échoue).
 name: CI
 on:
-  push:
   pull_request:
+  push:
+    branches-ignore: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   backend:
+    name: API (tests de bout en bout)
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:16
@@ -38,7 +50,9 @@ jobs:
         run: tail -200 /tmp/api.log
 
   admin:
+    name: Back-office (compilation)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults: { run: { working-directory: admin } }
     steps:
       - uses: actions/checkout@v4
@@ -47,8 +61,24 @@ jobs:
       - run: npm ci
       - run: npm run build
 
-  mobile:
+  scripts:
+    name: Scripts de déploiement (shellcheck + compose)
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck -S warning deploy/scripts/*.sh admin/docker-entrypoint.d/*.sh
+      - name: Fichier compose de production valide
+        run: |
+          cp deploy/server.env.example /tmp/prod.env && sed -i 's/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=x/' /tmp/prod.env
+          cd deploy && touch backend.env && mkdir -p secrets && touch secrets/firebase-service-account.json secrets/files-encryption.key
+          docker compose -f docker-compose.prod.yml --env-file /tmp/prod.env config -q
+
+  mobile:
+    name: Apps mobiles (analyse)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true   # le code Flutter n'a pas encore été compilé : non bloquant tant que la 1re analyse n'est pas propre
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2

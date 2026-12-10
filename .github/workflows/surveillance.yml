@@ -1,0 +1,52 @@
+# Surveillance de la production toutes les 15 minutes, gratuite (GitHub Actions).
+# Panne → ticket GitHub (notification e-mail/mobile des personnes qui suivent le dépôt).
+# Rétablissement → le ticket est fermé automatiquement.
+# Activation : variables du dépôt PRODUCTION_API_URL et PRODUCTION_ADMIN_URL.
+name: Surveillance
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: surveillance
+  cancel-in-progress: false
+
+jobs:
+  disponibilite:
+    if: ${{ vars.PRODUCTION_API_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        name: Contrôles
+        continue-on-error: true
+        run: |
+          bash deploy/scripts/smoke-test.sh "${{ vars.PRODUCTION_API_URL }}" "${{ vars.PRODUCTION_ADMIN_URL }}" | tee resultat.txt
+          host=$(sed -E 's#https?://([^/]+).*#\1#' <<< "${{ vars.PRODUCTION_API_URL }}")
+          end=$(echo | openssl s_client -servername "$host" -connect "$host:443" 2>/dev/null | openssl x509 -noout -enddate | cut -d= -f2)
+          days=$(( ($(date -d "$end" +%s) - $(date +%s)) / 86400 ))
+          echo "Certificat HTTPS : expire dans $days jours" | tee -a resultat.txt
+          (( days > 14 ))
+      - name: Ouvrir ou fermer le ticket d'incident
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OUTCOME: ${{ steps.check.outcome }}
+        run: |
+          title="🚨 Production indisponible ou dégradée"
+          num=$(gh issue list --state open --label incident --search "$title in:title" --json number -q '.[0].number')
+          if [[ $OUTCOME == failure ]]; then
+            # shellcheck disable=SC2016  # les accents graves forment un bloc de code Markdown
+            body=$(printf 'Contrôle du %s (UTC)\n\n```\n%s\n```\n\n[Exécution](%s/%s/actions/runs/%s)' "$(date -u '+%F %T')" "$(cat resultat.txt)" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")
+            gh label create incident --color B60205 --description "Panne de production" 2>/dev/null || true
+            if [[ -z $num ]]; then gh issue create --title "$title" --label incident --body "$body"; else gh issue comment "$num" --body "$body"; fi
+            exit 1
+          elif [[ -n $num ]]; then
+            gh issue close "$num" --comment "✅ Service rétabli le $(date -u '+%F %T') (UTC)."
+          fi

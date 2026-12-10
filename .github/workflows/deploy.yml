@@ -1,0 +1,199 @@
+# Chaîne de livraison TaaGo
+#
+#   push sur main ──► tests (CI) ──► images Docker (ghcr.io) ──► analyse de sécurité ──► PRÉPRODUCTION
+#   tag vX.Y.Z    ──► tests (CI) ──► images Docker (ghcr.io) ──► analyse de sécurité ──► PRODUCTION (après approbation)
+#   manuel        ──► déploie une version déjà construite sur l'environnement choisi (ou revient en arrière)
+#
+# Réglages GitHub (une fois) : voir DEPLOIEMENT.md
+#   Environnements « staging » et « production » avec les secrets SSH_HOST, SSH_USER, SSH_PRIVATE_KEY,
+#   SSH_KNOWN_HOSTS et les variables API_URL, ADMIN_URL. Approbation obligatoire sur « production ».
+#   Variables du dépôt STAGING_ENABLED / PRODUCTION_ENABLED = true pour activer chaque cible.
+name: Déploiement
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environnement cible
+        type: choice
+        options: [staging, production]
+        default: staging
+      version:
+        description: "Version à déployer (ex. sha-1a2b3c4, v1.4.0). Vide = construire le commit courant."
+        required: false
+
+permissions:
+  contents: read
+
+# un seul déploiement par environnement à la fois ; on n'interrompt jamais un déploiement en cours
+concurrency:
+  group: deploy-${{ github.event.inputs.environment || (startsWith(github.ref, 'refs/tags/') && 'production' || 'staging') }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}
+
+jobs:
+  tests:
+    if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.version == '' }}
+    uses: ./.github/workflows/ci.yml
+
+  images:
+    name: Images Docker
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    strategy:
+      matrix:
+        component: [api, admin]
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        name: Numéro de version
+        run: |
+          if [[ $GITHUB_REF == refs/tags/v* ]]; then echo "version=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else echo "version=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"; fi
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE_PREFIX }}/taago-${{ matrix.component }}
+          tags: |
+            type=raw,value=${{ steps.v.outputs.version }}
+            type=raw,value=main,enable=${{ github.ref == 'refs/heads/main' }}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+      - name: Construction et publication
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.component == 'api' && 'backend' || 'admin' }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: APP_VERSION=${{ steps.v.outputs.version }}
+          cache-from: type=gha,scope=${{ matrix.component }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.component }}
+          provenance: true
+          sbom: true
+      - name: Analyse de vulnérabilités (bloquante si CRITIQUE corrigeable)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ env.IMAGE_PREFIX }}/taago-${{ matrix.component }}:${{ steps.v.outputs.version }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+
+  cible:
+    name: Choix de la cible
+    needs: images
+    if: ${{ always() && (needs.images.result == 'success' || needs.images.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    outputs:
+      environment: ${{ steps.c.outputs.environment }}
+      version: ${{ steps.c.outputs.version }}
+      enabled: ${{ steps.c.outputs.enabled }}
+    steps:
+      - id: c
+        env:
+          INPUT_ENV: ${{ github.event.inputs.environment }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          BUILT: ${{ needs.images.outputs.version }}
+          STAGING_ENABLED: ${{ vars.STAGING_ENABLED }}
+          PRODUCTION_ENABLED: ${{ vars.PRODUCTION_ENABLED }}
+        run: |
+          if [[ -n $INPUT_ENV ]]; then envname=$INPUT_ENV
+          elif [[ $GITHUB_REF == refs/tags/v* ]]; then envname=production
+          else envname=staging; fi
+          version=${INPUT_VERSION:-$BUILT}
+          [[ $version =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::Version invalide : $version"; exit 1; }
+          enabled=false
+          [[ $envname == staging && $STAGING_ENABLED == true ]] && enabled=true
+          [[ $envname == production && $PRODUCTION_ENABLED == true ]] && enabled=true
+          [[ $enabled == false ]] && echo "::notice::Cible « $envname » non activée (variable ${envname^^}_ENABLED) : images publiées, pas de déploiement."
+          { echo "environment=$envname"; echo "version=$version"; echo "enabled=$enabled"; } >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Déploiement (${{ needs.cible.outputs.environment }})
+    needs: cible
+    if: ${{ always() && needs.cible.result == 'success' && needs.cible.outputs.enabled == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    environment:
+      name: ${{ needs.cible.outputs.environment }}
+      url: ${{ vars.ADMIN_URL }}
+    env:
+      VERSION: ${{ needs.cible.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Accès SSH au serveur
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          [[ -n $SSH_PRIVATE_KEY && -n $SSH_KNOWN_HOSTS ]] || { echo "::error::Secrets SSH_PRIVATE_KEY / SSH_KNOWN_HOSTS manquants dans l'environnement"; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf 'Host cible\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/id_deploy\n  StrictHostKeyChecking yes\n  ServerAliveInterval 15\n' \
+            "${{ secrets.SSH_HOST }}" "${{ secrets.SSH_USER || 'deploy' }}" > ~/.ssh/config
+      - name: Configuration serveur (compose, Caddy, scripts) versionnée dans le dépôt
+        run: |
+          scp -q deploy/docker-compose.prod.yml cible:/opt/taago/docker-compose.yml
+          scp -q deploy/Caddyfile cible:/opt/taago/Caddyfile
+          scp -q deploy/scripts/*.sh cible:/opt/taago/scripts/
+          ssh cible 'chmod 750 /opt/taago/scripts/*.sh'
+      - name: Connexion du serveur au registre (jeton éphémère de ce job)
+        run: ssh cible 'docker login ghcr.io -u "${{ github.actor }}" --password-stdin' <<< "${{ secrets.GITHUB_TOKEN }}"
+      - name: Déploiement avec retour arrière automatique
+        # VERSION est validée (lettres, chiffres, . _ -) : son expansion côté client est voulue
+        run: |
+          # shellcheck disable=SC2029
+          ssh cible "/opt/taago/scripts/deploy.sh '$VERSION'"
+      - name: Déconnexion du registre
+        if: always()
+        run: ssh cible 'docker logout ghcr.io' || true
+      - name: Contrôles depuis Internet (DNS, certificat, version)
+        if: ${{ vars.API_URL != '' && vars.ADMIN_URL != '' }}
+        run: bash deploy/scripts/smoke-test.sh "${{ vars.API_URL }}" "${{ vars.ADMIN_URL }}" "$VERSION"
+      - name: Journal du déploiement
+        if: failure()
+        run: ssh cible 'tail -n 120 /opt/taago/deploy.log' || true
+      - name: Résumé
+        if: always()
+        run: |
+          {
+            echo "### ${{ job.status == 'success' && '✅' || '❌' }} $VERSION → ${{ needs.cible.outputs.environment }}"
+            echo "- API : ${{ vars.API_URL }}"
+            echo "- Back-office : ${{ vars.ADMIN_URL }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Note de version GitHub
+    needs: deploy
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && needs.deploy.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" --generate-notes --verify-tag --title "TaaGo $GITHUB_REF_NAME"

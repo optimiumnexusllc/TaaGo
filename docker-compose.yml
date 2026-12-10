@@ -1,4 +1,5 @@
-# Déploiement sur un serveur (VPS) : API + back-office + Postgres + Redis + HTTPS automatique.
+# Construction et lancement LOCAUX (essai sur une machine). En production, le déploiement
+# automatisé utilise deploy/docker-compose.prod.yml et les images de ghcr.io : voir DEPLOIEMENT.md.
 #   cp backend/.env.example backend/.env   # puis remplir
 #   docker compose up -d --build
 #   docker compose exec api node dist/database/seed.js
@@ -30,10 +31,10 @@ services:
     volumes: [uploads:/data/uploads]
 
   admin:
-    build:
-      context: ./admin
-      args: { VITE_API_URL: "https://${API_DOMAIN}" }
+    build: ./admin
     restart: unless-stopped
+    environment:
+      API_URL: https://${API_DOMAIN}
 
   caddy:
     image: caddy:2-alpine

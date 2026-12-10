@@ -1,0 +1,103 @@
+# Production / préproduction : images construites et testées par GitHub Actions (ghcr.io).
+# Copié sur le serveur dans /opt/taago/docker-compose.yml par le workflow de déploiement.
+# Variables lues dans /opt/taago/.env : IMAGE_PREFIX, TAAGO_VERSION, POSTGRES_PASSWORD, API_DOMAIN, ADMIN_DOMAIN.
+name: taago
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "20m", max-file: "5" }
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: taago
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?définir POSTGRES_PASSWORD dans .env}
+      POSTGRES_DB: taago
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U taago -d taago"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    shm_size: 256mb
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: *logging
+
+  api:
+    image: ${IMAGE_PREFIX:?définir IMAGE_PREFIX}/taago-api:${TAAGO_VERSION:?définir TAAGO_VERSION}
+    restart: unless-stopped
+    init: true
+    env_file: ./backend.env
+    environment:
+      FCM_SERVICE_ACCOUNT_FILE: /run/secrets/firebase_sa
+      FILES_ENCRYPTION_KEY_FILE: /run/secrets/files_key
+      DATABASE_URL: postgres://taago:${POSTGRES_PASSWORD}@postgres:5432/taago
+      REDIS_URL: redis://redis:6379
+      PUBLIC_URL: https://${API_DOMAIN}
+    secrets: [firebase_sa, files_key]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    volumes: [uploads:/data/uploads]
+    stop_grace_period: 30s
+    logging: *logging
+
+  admin:
+    image: ${IMAGE_PREFIX}/taago-admin:${TAAGO_VERSION}
+    restart: unless-stopped
+    environment:
+      API_URL: https://${API_DOMAIN:?définir API_DOMAIN}
+    logging: *logging
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      API_DOMAIN: ${API_DOMAIN}
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN:?définir ADMIN_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on: [api, admin]
+    logging: *logging
+
+  # Sauvegardes quotidiennes : 7 jours + 4 semaines + 6 mois. Copie hors serveur : scripts/backup-offsite.sh
+  backup:
+    image: prodrigestivill/postgres-backup-local:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: taago
+      POSTGRES_USER: taago
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      SCHEDULE: "@daily"
+      BACKUP_KEEP_DAYS: 7
+      BACKUP_KEEP_WEEKS: 4
+      BACKUP_KEEP_MONTHS: 6
+    volumes: [./backups:/backups]
+    depends_on: [postgres]
+    logging: *logging
+
+volumes: { pgdata: {}, redisdata: {}, uploads: {}, caddydata: {}, caddyconfig: {} }
+
+secrets:
+  firebase_sa:
+    file: ./secrets/firebase-service-account.json
+  files_key:
+    file: ./secrets/files-encryption.key

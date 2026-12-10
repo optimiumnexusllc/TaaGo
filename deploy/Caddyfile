@@ -1,0 +1,30 @@
+# HTTPS automatique (Let's Encrypt), compression, en-têtes de sécurité, journaux JSON.
+{
+	email {$ACME_EMAIL}
+}
+
+(securite) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+	encode zstd gzip
+	log {
+		output stdout
+		format json
+	}
+}
+
+{$API_DOMAIN} {
+	import securite
+	reverse_proxy api:3000 {
+		health_uri /health
+		health_interval 10s
+	}
+}
+
+{$ADMIN_DOMAIN} {
+	import securite
+	reverse_proxy admin:80
+}

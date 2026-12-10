@@ -54,7 +54,7 @@ class HealthController {
     };
     const [database, redis] = await Promise.all([check(() => this.ds.query('select 1')), check(() => this.redis.ping())]);
     const ok = database.ok && redis.ok;
-    res.status(ok ? 200 : 503).json({ status: ok ? 'ok' : 'degraded', database, redis, dataRegion: process.env.DATA_REGION ?? null, uptimeS: Math.round(process.uptime()) });
+    res.status(ok ? 200 : 503).json({ status: ok ? 'ok' : 'degraded', database, redis, dataRegion: process.env.DATA_REGION ?? null, version: process.env.APP_VERSION ?? 'dev', uptimeS: Math.round(process.uptime()) });
   }
 }
 

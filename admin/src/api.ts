@@ -1,7 +1,11 @@
 import { io, Socket } from 'socket.io-client';
 
-/** URL de l'API : même origine par défaut (reverse proxy), sinon VITE_API_URL */
-export const API_URL: string = (import.meta as any).env?.VITE_API_URL ?? '';
+/**
+ * URL de l'API, lue au DÉMARRAGE du conteneur (public/config.js, réécrit par
+ * l'image Docker depuis la variable API_URL) : une même image sert la
+ * préproduction et la production. Repli : VITE_API_URL, puis même origine.
+ */
+export const API_URL: string = ((window as any).__APP_CONFIG__?.apiUrl || (import.meta as any).env?.VITE_API_URL || '').replace(/\/$/, '');
 
 type Tokens = { accessToken: string; refreshToken: string };
 const KEY = 'taago_admin_session';

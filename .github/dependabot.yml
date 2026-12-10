@@ -1,0 +1,25 @@
+# Mises à jour automatiques des dépendances : une pull request par semaine et par écosystème,
+# testée par la CI avant toute fusion.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /backend
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 5
+    groups:
+      mineures: { update-types: [minor, patch] }
+  - package-ecosystem: npm
+    directory: /admin
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 5
+    groups:
+      mineures: { update-types: [minor, patch] }
+  - package-ecosystem: docker
+    directories: [/backend, /admin]
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+  - package-ecosystem: pub
+    directories: [/mobile/packages/taago_core, /mobile/apps/passenger, /mobile/apps/driver]
+    schedule: { interval: monthly }

@@ -13,6 +13,8 @@ Plateforme complète de réservation de courses pour Bamako et l'Afrique de l'Ou
   <img alt="Flutter" src="https://img.shields.io/badge/Apps-Flutter-02569B?logo=flutter&logoColor=white"/>
   <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white"/>
   <img alt="Redis" src="https://img.shields.io/badge/Redis-temps%20r%C3%A9el-DC382D?logo=redis&logoColor=white"/>
+  <a href="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/ci.yml/badge.svg"/></a>
+  <a href="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/deploy.yml"><img alt="Déploiement" src="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/deploy.yml/badge.svg"/></a>
   <img alt="Tests" src="https://img.shields.io/badge/tests%20e2e-142%20r%C3%A9ussis-2EA44F"/>
   <img alt="Pays" src="https://img.shields.io/badge/lancement-Mali-F59E0B"/>
 </p>
@@ -23,6 +25,7 @@ Plateforme complète de réservation de courses pour Bamako et l'Afrique de l'Ou
   <a href="#-architecture">Architecture</a> ·
   <a href="#démarrage-local">Démarrage</a> ·
   <a href="#mise-en-production">Production</a> ·
+  <a href="DEPLOIEMENT.md">Déploiement</a> ·
   <a href="CONFIANCE-ET-SOUVERAINETE.md">Confiance &amp; souveraineté</a> ·
   <a href="SECURITY.md">Sécurité</a>
 </p>
@@ -117,7 +120,9 @@ taago/
 ├── mobile/    Apps Flutter : packages/taago_core (partagé), apps/passenger, apps/driver
 ├── brand/     Logos, icônes, favicons, images de partage
 ├── docs/      Captures d'écran
-├── docker-compose.yml + Caddyfile   Déploiement serveur avec HTTPS automatique
+├── deploy/    Production : compose, Caddy, scripts (serveur, déploiement, retour arrière, sauvegardes)
+├── .github/   CI, déploiement continu, surveillance, apps Android, Dependabot
+├── Makefile   Raccourcis (make aide)
 ```
 
 > 🌍 **Marque sœur** : [Hanyago](https://github.com/optimiumnexusllc/Hanyago), la même plateforme adaptée au Niger.
@@ -284,6 +289,15 @@ Compte de développement : `admin@taago.local` / `ChangezMoi2026!` (à remplacer
 4. Créez un compte **admin** pour l'équipe locale : elle ne verra que sa marque.
 
 ## Mise en production
+
+Le déploiement est **entièrement automatisé** : tests → images Docker → analyse de sécurité → préproduction à chaque push sur `main`, production à chaque tag `vX.Y.Z` après votre approbation, retour arrière automatique en cas d'échec, surveillance toutes les 15 minutes. Mise en place et usage quotidien : **[DEPLOIEMENT.md](DEPLOIEMENT.md)**.
+
+```bash
+make release VERSION=v1.0.0     # publie une version (production après approbation)
+make retour-arriere SERVER=deploy@IP
+```
+
+Essai local sur une seule machine, sans la chaîne automatisée :
 
 ```bash
 cp .env.example .env && cp backend/.env.example backend/.env   # remplir les deux
