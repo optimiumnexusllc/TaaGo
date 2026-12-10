@@ -19,6 +19,7 @@ RUN apk upgrade --no-cache && apk add --no-cache nginx \
  && ln -sf /dev/stdout /var/log/nginx/access.log && ln -sf /dev/stderr /var/log/nginx/error.log \
  && rm -f /etc/nginx/http.d/default.conf
 COPY nginx.conf /etc/nginx/http.d/taago.conf
+COPY securite-headers.conf /etc/nginx/securite-headers.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY docker-entrypoint.d/40-app-config.sh /usr/local/bin/app-config.sh
 RUN chmod +x /usr/local/bin/app-config.sh && nginx -t
