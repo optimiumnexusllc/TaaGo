@@ -29,11 +29,21 @@ for f in .env backend.env docker-compose.yml Caddyfile secrets/files-encryption.
 done
 
 PREVIOUS=$(current_version)
-log "Déploiement $VERSION (précédente : ${PREVIOUS:-aucune})"
+REQUESTED=$VERSION
 
 # 1. images d'abord : si le téléchargement échoue, rien n'a changé
 TAAGO_VERSION=$VERSION compose pull --quiet api admin
 compose pull --quiet postgres redis caddy backup || true
+
+# une étiquette mobile (main, latest, 1.4) est résolue en version exacte (sha-… ou vX.Y.Z) lue dans
+# l'image : c'est elle qui est enregistrée, vérifiée et utilisée pour un éventuel retour arrière
+PREFIX=$(sed -n 's/^IMAGE_PREFIX=//p' .env)
+RESOLVED=$(docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$PREFIX/taago-api:$VERSION" 2>/dev/null | sed -n 's/^APP_VERSION=//p')
+if [[ -n $RESOLVED && $RESOLVED != "$VERSION" && $RESOLVED =~ ^[A-Za-z0-9._-]+$ ]]; then
+  for c in api admin; do docker tag "$PREFIX/taago-$c:$VERSION" "$PREFIX/taago-$c:$RESOLVED"; done
+  VERSION=$RESOLVED
+fi
+log "Déploiement $VERSION${REQUESTED:+ (demandé : $REQUESTED)} — précédente : ${PREVIOUS:-aucune}"
 
 # 2. base de données démarrée et sauvegardée AVANT les migrations de la nouvelle version
 compose up -d --wait postgres redis
