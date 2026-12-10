@@ -7,7 +7,7 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
-FROM nginx:1.28-alpine
+FROM nginx:1.29-alpine
 ARG APP_VERSION=dev
 LABEL org.opencontainers.image.title="taago-admin" \
       org.opencontainers.image.description="Back-office TaaGo" \
