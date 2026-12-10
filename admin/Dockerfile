@@ -7,12 +7,14 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
-FROM nginx:1.27-alpine
+FROM nginx:1.28-alpine
 ARG APP_VERSION=dev
 LABEL org.opencontainers.image.title="taago-admin" \
       org.opencontainers.image.description="Back-office TaaGo" \
       org.opencontainers.image.version=$APP_VERSION
 ENV APP_VERSION=$APP_VERSION
+# correctifs de sécurité du système (OpenSSL, Brotli…) à chaque construction
+RUN apk upgrade --no-cache
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY docker-entrypoint.d/40-app-config.sh /docker-entrypoint.d/40-app-config.sh
