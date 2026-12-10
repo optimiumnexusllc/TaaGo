@@ -38,9 +38,9 @@ jobs:
       JWT_SECRET: ci-secret
       PUBLIC_URL: http://localhost:3000
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm, cache-dependency-path: backend/package-lock.json }
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm, cache-dependency-path: backend/package-lock.json }
       - name: Outils Postgres et Redis (avec nouvelles tentatives réseau)
         run: |
           for _ in 1 2 3; do sudo apt-get -o Acquire::Retries=3 update -q && sudo apt-get -o Acquire::Retries=3 install -y -q redis-tools postgresql-client && break; sleep 15; done
@@ -59,9 +59,9 @@ jobs:
     timeout-minutes: 10
     defaults: { run: { working-directory: admin } }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm, cache-dependency-path: admin/package-lock.json }
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm, cache-dependency-path: admin/package-lock.json }
       - run: npm ci
       - run: npm run build
 
@@ -70,8 +70,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - run: shellcheck -S warning deploy/scripts/*.sh admin/docker-entrypoint.d/*.sh
+      - uses: actions/checkout@v7
+      - run: shellcheck -S warning deploy/*.sh deploy/scripts/*.sh mobile/scripts/*.sh admin/docker-entrypoint.d/*.sh
       - name: Fichier compose de production valide
         run: |
           cp deploy/server.env.example /tmp/prod.env && sed -i 's/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=x/' /tmp/prod.env
@@ -83,7 +83,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with: { channel: stable }
       - name: Analyse des trois projets Flutter

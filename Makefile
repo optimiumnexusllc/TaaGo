@@ -22,7 +22,7 @@ tests: ## Lance les 167 vérifications de bout en bout
 verifier: ## Contrôles rapides : types, shellcheck, workflows, compose de production
 	cd backend && npx tsc --noEmit -p .
 	cd admin && npx tsc --noEmit -p .
-	shellcheck -S warning deploy/scripts/*.sh admin/docker-entrypoint.d/*.sh
+	shellcheck -S warning deploy/*.sh deploy/scripts/*.sh mobile/scripts/*.sh admin/docker-entrypoint.d/*.sh
 	actionlint
 	cp deploy/server.env.example /tmp/prod.env && sed -i 's/^POSTGRES_PASSWORD=$$/POSTGRES_PASSWORD=x/' /tmp/prod.env
 	cd deploy && touch backend.env && mkdir -p secrets && touch secrets/firebase-service-account.json secrets/files-encryption.key \

@@ -26,7 +26,7 @@ class ReferralScreen extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               FilledButton.icon(
-                onPressed: () => Share.share('Essaie ${config.branding.appName} pour tes trajets ! Utilise mon code ${r['code']} à l’inscription.'),
+                onPressed: () => SharePlus.instance.share(ShareParams(text: 'Essaie ${config.branding.appName} pour tes trajets ! Utilise mon code ${r['code']} à l’inscription.')),
                 icon: const Icon(Icons.share),
                 label: const Text('Partager mon code'),
               ),

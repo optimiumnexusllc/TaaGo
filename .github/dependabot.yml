@@ -8,15 +8,29 @@ updates:
     open-pull-requests-limit: 5
     groups:
       mineures: { update-types: [minor, patch] }
+    # versions majeures (NestJS, TypeORM, Vite, React, TypeScript…) : migrations planifiées, pas en vrac
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: /admin
     schedule: { interval: weekly, day: monday }
     open-pull-requests-limit: 5
     groups:
       mineures: { update-types: [minor, patch] }
+    # versions majeures (NestJS, TypeORM, Vite, React, TypeScript…) : migrations planifiées, pas en vrac
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: docker
     directories: [/backend, /admin]
     schedule: { interval: weekly }
+    # Node : versions LTS paires uniquement (25, 27… sans support long)
+    ignore:
+      - dependency-name: node
+        versions: ["23.x", "25.x", "27.x", "29.x"]
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }
