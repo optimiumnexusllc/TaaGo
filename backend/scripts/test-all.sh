@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Lance les six suites de bout en bout contre une API locale fraîchement démarrée.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export OTP_DEV_FIXED_CODE=${OTP_DEV_FIXED_CODE:-123456} PAYMENTS_MOCK=true LONG_STOP_MINUTES=0.05 NO_SHOW_WAIT_MINUTES=0.02 CALLS_PROVIDER=mock FACE_MATCH_PROVIDER=mock
+export RESTART_CMD="bash scripts/restart-api.sh"
+# configuration de test : faux serveur Firebase local + secret Wave
+eval "$(node -e '
+const { generateKeyPairSync } = require("crypto");
+const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
+const sa = JSON.stringify({ client_email: "test@taago.iam", private_key: privateKey, project_id: "taago-test" });
+const q = (s) => "\x27" + s.replace(/\x27/g, "\x27\\\x27\x27") + "\x27";
+console.log("export FCM_SERVICE_ACCOUNT_JSON=" + q(sa));
+console.log("export FCM_TEST_PUBLIC_KEY=" + q(publicKey));
+')"
+# isolation : aucun chauffeur d'une suite précédente ne reste en ligne (base de TEST uniquement)
+reset() {
+  for pat in 'geo:*' 'online:*' 'busy:*' 'drv:*' 'drvride:*' 'drvdest:*' 'throttle:*' 'adminfail:*'; do
+    redis-cli --scan --pattern "$pat" | xargs -r redis-cli del >/dev/null
+  done
+  psql "$DATABASE_URL" -qc 'update drivers set online = false' >/dev/null 2>&1 || true
+  # suites historiques : selfie et vérification du permis désactivés (testés par e2e-trust)
+  psql "$DATABASE_URL" -qc "update tenants set features = features || '{\"driverSelfie\":false,\"licenseCheck\":false,\"riderSelfie\":false}'::jsonb" >/dev/null 2>&1 || true
+}
+export FILES_ENCRYPTION_KEY=$(openssl rand -hex 32)
+export FCM_TOKEN_URL=http://localhost:4555/token FCM_SEND_URL=http://localhost:4555/send WAVE_WEBHOOK_SECRET=test-wave-secret
+reset && bash scripts/restart-api.sh && node test/e2e-ride-flow.js
+reset && bash scripts/restart-api.sh && node test/e2e-features.js
+reset && bash scripts/restart-api.sh && node test/e2e-hardening.js
+reset && bash scripts/restart-api.sh && node test/e2e-fraud.js
+reset && bash scripts/restart-api.sh && node test/e2e-security.js
+reset && bash scripts/restart-api.sh && node test/e2e-trust.js

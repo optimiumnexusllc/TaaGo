@@ -1,0 +1,45 @@
+name: taago_driver
+description: Application chauffeur (white label)
+version: 1.0.0+1
+publish_to: none
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  taago_core:
+    path: ../../packages/taago_core
+  flutter_map: ^7.0.2
+  latlong2: ^0.9.1
+  geolocator: ^12.0.0
+  url_launcher: ^6.3.0
+  image_picker: ^1.1.2
+  http: ^1.2.1
+  intl: ^0.19.0
+  share_plus: ^9.0.0
+  wakelock_plus: ^1.2.5
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icon/
+
+# Icônes et écran de démarrage générés depuis la charte (voir brand/) :
+#   dart run flutter_launcher_icons && dart run flutter_native_splash:create
+dev_dependencies:
+  flutter_launcher_icons: ^0.14.1
+  flutter_native_splash: ^2.4.1
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: assets/icon/icon.png
+  adaptive_icon_background: "#05070D"
+  adaptive_icon_foreground: assets/icon/foreground.png
+  remove_alpha_ios: true
+
+flutter_native_splash:
+  color: "#05070D"
+  image: assets/icon/splash.png
+  android_12:
+    color: "#05070D"
+    image: assets/icon/splash.png

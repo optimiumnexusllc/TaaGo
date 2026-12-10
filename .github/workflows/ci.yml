@@ -1,0 +1,58 @@
+# Intégration continue : à chaque push / pull request, compile tout et lance
+# les 66 vérifications de bout en bout contre une vraie base Postgres + Redis.
+name: CI
+on:
+  push:
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_USER: taago, POSTGRES_PASSWORD: taago, POSTGRES_DB: taago }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U taago" --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+    defaults: { run: { working-directory: backend } }
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgres://taago:taago@localhost:5432/taago
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: ci-secret
+      PUBLIC_URL: http://localhost:3000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: backend/package-lock.json }
+      - run: sudo apt-get update && sudo apt-get install -y redis-tools postgresql-client
+      - run: npm ci
+      - run: npx tsc --noEmit -p .
+      - run: npm run build
+      - run: node dist/database/seed.js
+      - run: bash scripts/test-all.sh
+      - if: failure()
+        run: tail -200 /tmp/api.log
+
+  admin:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: admin } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: admin/package-lock.json }
+      - run: npm ci
+      - run: npm run build
+
+  mobile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable }
+      - run: cd mobile/packages/taago_core && flutter pub get && flutter analyze --no-fatal-infos
+      - run: cd mobile/apps/passenger && flutter pub get && flutter analyze --no-fatal-infos
+      - run: cd mobile/apps/driver && flutter pub get && flutter analyze --no-fatal-infos

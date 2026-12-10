@@ -1,0 +1,449 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:taago_core/taago_core.dart';
+import 'history_screen.dart';
+import 'profile_screen.dart';
+import 'referral_screen.dart';
+import 'ride_screen.dart';
+
+/// Accueil passager : course ou colis, départ / arrêts / destination sur la carte,
+/// lieux favoris, prix fixe ou « proposer mon prix », réservation, commande pour un proche.
+class HomeScreen extends StatefulWidget {
+  final TenantConfig config;
+  const HomeScreen({super.key, required this.config});
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+enum _Tap { pickup, stop, dropoff }
+
+class _HomeScreenState extends State<HomeScreen> {
+  final _map = MapController();
+  Place? _pickup, _dropoff;
+  final List<Place> _stops = [];
+  _Tap _tapMode = _Tap.dropoff;
+  List<Quote>? _quotes;
+  String? _selected;
+  late String _payment = widget.config.paymentMethods.first.method;
+  String? _promo;
+  bool _busy = false;
+  List<Map<String, dynamic>> _places = [];
+
+  // options
+  String _service = 'ride'; // ride | delivery
+  bool _offerMode = false;
+  int? _offer;
+  DateTime? _scheduledAt;
+  String? _riderName, _riderPhone;
+  String? _recipientName, _recipientPhone, _package;
+
+  TenantConfig get c => widget.config;
+  Features get f => c.features;
+
+  @override
+  void initState() {
+    super.initState();
+    _locate();
+    _resumeActiveRide();
+    _loadPlaces();
+  }
+
+  Future<void> _loadPlaces() async {
+    try {
+      final l = await Api.I.get('/me/places') as List;
+      setState(() => _places = l.map((e) => Map<String, dynamic>.from(e)).toList());
+    } catch (_) {}
+  }
+
+  Future<void> _resumeActiveRide() async {
+    try {
+      final r = await Api.I.get('/rides/current');
+      if (r != null && mounted) _openRide(RideView(Map<String, dynamic>.from(r)));
+    } catch (_) {}
+  }
+
+  Future<void> _locate() async {
+    try {
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
+      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) return;
+      final pos = await Geolocator.getCurrentPosition();
+      final p = LatLng(pos.latitude, pos.longitude);
+      setState(() => _pickup = Place('Ma position', p));
+      _map.move(p, 15);
+    } catch (_) {}
+  }
+
+  void _setPoint(Place p) {
+    setState(() {
+      switch (_tapMode) {
+        case _Tap.pickup:
+          _pickup = p;
+        case _Tap.stop:
+          if (_stops.length < 2) _stops.add(p);
+        case _Tap.dropoff:
+          _dropoff = p;
+      }
+      _tapMode = _Tap.dropoff;
+      _quotes = null;
+    });
+    if (_pickup != null && _dropoff != null) _quote();
+  }
+
+  void _onTap(TapPosition _, LatLng p) {
+    final label = switch (_tapMode) { _Tap.pickup => 'Point de départ choisi', _Tap.stop => 'Arrêt ${_stops.length + 1}', _Tap.dropoff => 'Destination choisie' };
+    if (_pickup == null) _tapMode = _Tap.pickup;
+    _setPoint(Place(label, p));
+  }
+
+  Map<String, dynamic> get _trip => {
+        'pickupLat': _pickup!.point.latitude,
+        'pickupLng': _pickup!.point.longitude,
+        'dropoffLat': _dropoff!.point.latitude,
+        'dropoffLng': _dropoff!.point.longitude,
+        if (_stops.isNotEmpty) 'stops': _stops.map((s) => {'lat': s.point.latitude, 'lng': s.point.longitude, 'address': s.label}).toList(),
+        if (_promo != null && !_offerMode) 'promoCode': _promo,
+      };
+
+  Quote? get _q => _quotes?.firstWhere((q) => q.code == _selected, orElse: () => _quotes!.first);
+
+  Future<void> _quote() async {
+    setState(() => _busy = true);
+    try {
+      final r = await Api.I.post('/rides/quote', _trip);
+      final qs = (r['quotes'] as List).map((q) => Quote.fromJson(Map<String, dynamic>.from(q))).toList();
+      setState(() {
+        _quotes = qs;
+        if (!qs.any((q) => q.code == _selected)) _selected = _service == 'delivery' && qs.any((q) => q.code == 'moto') ? 'moto' : qs.first.code;
+        _offer = _q!.fare;
+      });
+    } catch (e) {
+      if (mounted) toast(context, e.toString());
+      if (e is ApiException && _promo != null) setState(() => _promo = null);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _order() async {
+    if (_service == 'delivery' && (_recipientPhone == null || _recipientName == null)) {
+      await _deliverySheet();
+      if (_recipientPhone == null) return;
+    }
+    setState(() => _busy = true);
+    try {
+      final r = await Api.I.post('/rides', {
+        ..._trip,
+        'vehicleClassCode': _selected,
+        'paymentMethod': _payment,
+        'pickupAddress': _pickup!.label,
+        'dropoffAddress': _dropoff!.label,
+        'serviceType': _service,
+        if (_offerMode) ...{'pricingMode': 'offer', 'offeredFare': _offer},
+        if (_scheduledAt != null) 'scheduledAt': _scheduledAt!.toUtc().toIso8601String(),
+        if (_riderPhone != null) ...{'riderName': _riderName, 'riderPhone': _riderPhone},
+        if (_service == 'delivery') ...{'recipientName': _recipientName, 'recipientPhone': _recipientPhone, 'packageDescription': _package},
+      });
+      final ride = RideView(Map<String, dynamic>.from(r));
+      if (ride.status == 'scheduled') {
+        if (mounted) toast(context, 'Course réservée ✔ Nous chercherons un chauffeur 15 min avant.');
+        _reset();
+      } else {
+        _openRide(ride);
+      }
+    } on ApiException catch (e) {
+      if (e.body?['code'] == 'SELFIE_REQUIRED' && mounted) {
+        setState(() => _busy = false);
+        if (await ensureSelfie(context, reason: 'Une seule fois : un selfie protège les chauffeurs et rend la communauté plus sûre.')) return _order();
+        return;
+      }
+      if (mounted) toast(context, e.message);
+    } catch (e) {
+      if (mounted) toast(context, e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _reset() => setState(() {
+        _dropoff = null;
+        _stops.clear();
+        _quotes = null;
+        _promo = null;
+        _scheduledAt = null;
+        _riderName = _riderPhone = null;
+        _recipientName = _recipientPhone = _package = null;
+        _offerMode = false;
+      });
+
+  void _openRide(RideView r) async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => RideScreen(config: c, initial: r)));
+    if (mounted) _reset();
+  }
+
+  // ---------------------------------------------------------------- options
+  Future<String?> _input(String title, String hint, {TextInputType type = TextInputType.text, String? initial}) {
+    final ctl = TextEditingController(text: initial);
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: TextField(controller: ctl, keyboardType: type, autofocus: true, decoration: InputDecoration(hintText: hint)),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx, ''), child: const Text('Effacer')), FilledButton(onPressed: () => Navigator.pop(ctx, ctl.text.trim()), child: const Text('OK'))],
+      ),
+    );
+  }
+
+  Future<void> _askPromo() async {
+    final v = await _input(tr('promo'), 'BIENVENUE', initial: _promo);
+    if (v == null) return;
+    setState(() => _promo = v.isEmpty ? null : v.toUpperCase());
+    if (_dropoff != null) _quote();
+  }
+
+  Future<void> _forSomeone() async {
+    final name = await _input('Pour qui ?', 'Prénom', initial: _riderName);
+    if (name == null) return;
+    if (name.isEmpty) return setState(() => _riderName = _riderPhone = null);
+    final phone = await _input('Son numéro', 'Il recevra les infos du chauffeur par SMS', type: TextInputType.phone, initial: _riderPhone);
+    if (phone == null || phone.isEmpty) return;
+    setState(() { _riderName = name; _riderPhone = phone; });
+  }
+
+  Future<void> _deliverySheet() async {
+    final name = await _input('Destinataire', 'Prénom et nom', initial: _recipientName);
+    if (name == null || name.isEmpty) return;
+    final phone = await _input('Téléphone du destinataire', 'Il recevra le code de remise par SMS', type: TextInputType.phone, initial: _recipientPhone);
+    if (phone == null || phone.isEmpty) return;
+    final pkg = await _input('Contenu du colis', 'Ex. documents, vêtements…', initial: _package);
+    setState(() { _recipientName = name; _recipientPhone = phone; _package = pkg; });
+  }
+
+  Future<void> _schedule() async {
+    final now = DateTime.now();
+    final d = await showDatePicker(context: context, firstDate: now, lastDate: now.add(const Duration(days: 7)), initialDate: now);
+    if (d == null || !mounted) return;
+    final t = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(now.add(const Duration(hours: 1))));
+    if (t == null) return;
+    final at = DateTime(d.year, d.month, d.day, t.hour, t.minute);
+    if (at.isBefore(now.add(const Duration(minutes: 20)))) return toast(context, 'Réservez au moins 20 minutes à l’avance');
+    setState(() { _scheduledAt = at; _offerMode = false; });
+  }
+
+  Future<void> _savePlace(Place p) async {
+    final kind = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(leading: const Icon(Icons.home), title: const Text('Maison'), onTap: () => Navigator.pop(ctx, 'home')),
+        ListTile(leading: const Icon(Icons.work), title: const Text('Travail'), onTap: () => Navigator.pop(ctx, 'work')),
+        ListTile(leading: const Icon(Icons.star), title: const Text('Autre lieu'), onTap: () => Navigator.pop(ctx, 'other')),
+      ])),
+    );
+    if (kind == null) return;
+    final label = kind == 'home' ? 'Maison' : kind == 'work' ? 'Travail' : (await _input('Nom du lieu', 'Ex. Marché, Église…') ?? '');
+    if (label.isEmpty) return;
+    await Api.I.post('/me/places', {'kind': kind, 'label': label, 'address': p.label, 'lat': p.point.latitude, 'lng': p.point.longitude});
+    _loadPlaces();
+  }
+
+  // ---------------------------------------------------------------- UI
+  @override
+  Widget build(BuildContext context) {
+    final b = c.branding;
+    final center = _pickup?.point ?? c.cities.first.center;
+    return Scaffold(
+      drawer: Drawer(
+        child: ListView(children: [
+          DrawerHeader(
+            decoration: BoxDecoration(gradient: LinearGradient(colors: [b.primary.withOpacity(.25), Palette.violet.withOpacity(.2)])),
+            child: Align(alignment: Alignment.bottomLeft, child: BrandLogo(branding: b, height: 40)),
+          ),
+          ListTile(leading: const Icon(Icons.history), title: Text(tr('history')), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HistoryScreen(config: c)))),
+          ListTile(leading: const Icon(Icons.card_giftcard), title: const Text('Parrainer un ami'), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ReferralScreen(config: c)))),
+          ListTile(leading: const Icon(Icons.person), title: Text(tr('profile')), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen()))),
+          ListTile(leading: const Icon(Icons.support_agent), title: Text(tr('support')), onTap: () => openWhatsapp(c.supportWhatsapp ?? c.supportPhone)),
+          ListTile(leading: const Icon(Icons.logout), title: Text(tr('logout')), onTap: () { Realtime.I.disconnect(); Api.I.logout(); }),
+        ]),
+      ),
+      body: Stack(children: [
+        BrandMap(
+          controller: _map,
+          center: center,
+          onTap: _onTap,
+          markers: [
+            if (_pickup != null) Marker(point: _pickup!.point, width: 60, height: 60, child: PulsingDot(color: b.primary)),
+            for (final s in _stops) pin(s.point, Colors.orange.shade800, Icons.adjust, size: 30),
+            if (_dropoff != null) pin(_dropoff!.point, Colors.red.shade700, Icons.location_on),
+          ],
+          lines: _pickup != null && _dropoff != null
+              ? [Polyline(points: [_pickup!.point, ..._stops.map((s) => s.point), _dropoff!.point], color: b.primary, strokeWidth: 4)]
+              : [],
+        ),
+        SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(children: [
+              Builder(builder: (ctx) => FloatingActionButton.small(heroTag: 'menu', backgroundColor: Palette.surface, onPressed: () => Scaffold.of(ctx).openDrawer(), child: const Icon(Icons.menu))),
+              const SizedBox(width: 8),
+              if (f.delivery)
+                SegmentedButton<String>(
+                  style: SegmentedButton.styleFrom(backgroundColor: Palette.surface, selectedBackgroundColor: b.primary.withOpacity(.2)),
+                  segments: const [ButtonSegment(value: 'ride', label: Text('Course'), icon: Icon(Icons.local_taxi)), ButtonSegment(value: 'delivery', label: Text('Colis'), icon: Icon(Icons.inventory_2))],
+                  selected: {_service},
+                  onSelectionChanged: (v) => setState(() { _service = v.first; if (_quotes != null) _quote(); }),
+                ),
+              const Spacer(),
+              FloatingActionButton.small(heroTag: 'loc', backgroundColor: Palette.surface, onPressed: _locate, child: const Icon(Icons.gps_fixed)),
+            ]),
+          ),
+        ),
+        Align(alignment: Alignment.bottomCenter, child: _sheet()),
+      ]),
+    );
+  }
+
+  Widget _sheet() {
+    final b = c.branding;
+    return Container(
+      decoration: BoxDecoration(
+        color: Palette.surface.withOpacity(.96),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        border: const Border(top: BorderSide(color: Palette.line)),
+        boxShadow: [BoxShadow(blurRadius: 40, color: b.primary.withOpacity(.12), offset: const Offset(0, -10))],
+      ),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            ListTile(
+              dense: true,
+              leading: Icon(Icons.circle, color: b.primary, size: 14),
+              title: Text(_pickup?.label ?? tr('pickup')),
+              trailing: TextButton(onPressed: () => setState(() => _tapMode = _Tap.pickup), child: Text(_tapMode == _Tap.pickup ? 'Touchez la carte' : 'Modifier')),
+            ),
+            for (var i = 0; i < _stops.length; i++)
+              ListTile(dense: true, leading: Icon(Icons.adjust, color: Colors.orange.shade800, size: 16), title: Text(_stops[i].label), trailing: IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () => setState(() { _stops.removeAt(i); if (_dropoff != null) _quote(); }))),
+            ListTile(
+              dense: true,
+              leading: Icon(Icons.location_on, color: Colors.red.shade700),
+              title: Text(_dropoff?.label ?? (_service == 'delivery' ? 'Où livrer le colis ?' : tr('where_to')), style: TextStyle(fontWeight: _dropoff == null ? FontWeight.w800 : FontWeight.normal, fontSize: _dropoff == null ? 18 : 14)),
+              subtitle: _dropoff == null ? const Text('Touchez la carte ou choisissez un favori') : null,
+              trailing: _dropoff != null
+                  ? Row(mainAxisSize: MainAxisSize.min, children: [
+                      IconButton(tooltip: 'Enregistrer en favori', icon: const Icon(Icons.star_border), onPressed: () => _savePlace(_dropoff!)),
+                      if (f.multiStop && _stops.length < 2) IconButton(tooltip: 'Ajouter un arrêt', icon: const Icon(Icons.add_location_alt_outlined), onPressed: () { setState(() => _tapMode = _Tap.stop); toast(context, 'Touchez la carte pour placer l’arrêt'); }),
+                    ])
+                  : null,
+            ),
+            if (_dropoff == null && _places.isNotEmpty)
+              SizedBox(
+                height: 40,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: _places.map((p) => Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ActionChip(
+                          avatar: Icon(p['kind'] == 'home' ? Icons.home : p['kind'] == 'work' ? Icons.work : Icons.star, size: 18),
+                          label: Text(p['label']),
+                          onPressed: () { _tapMode = _Tap.dropoff; _setPoint(Place(p['label'], LatLng((p['lat'] as num).toDouble(), (p['lng'] as num).toDouble()))); },
+                        ),
+                      )).toList(),
+                ),
+              ),
+            if (_busy && _quotes == null) const Padding(padding: EdgeInsets.all(12), child: Column(children: [Shimmer(height: 84), SizedBox(height: 10), Shimmer(height: 52)])),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 400),
+              curve: Curves.easeOutCubic,
+              child: _quotes == null ? const SizedBox(width: double.infinity) : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _orderPanel()),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _orderPanel() {
+    final b = c.branding;
+    final q = _q!;
+    return [
+      const Divider(),
+      SizedBox(
+        height: 100,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          children: _quotes!.map((x) {
+            final sel = x.code == _selected;
+            return GestureDetector(
+              onTap: () => setState(() { _selected = x.code; _offer = x.fare; }),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 300),
+                curve: Curves.easeOutCubic,
+                width: 124,
+                margin: const EdgeInsets.only(right: 10),
+                padding: const EdgeInsets.all(10),
+                transform: Matrix4.translationValues(0, sel ? -4 : 0, 0),
+                decoration: BoxDecoration(
+                  color: sel ? b.primary.withOpacity(.12) : Palette.night2,
+                  border: Border.all(color: sel ? b.primary : Palette.line, width: sel ? 1.6 : 1),
+                  borderRadius: BorderRadius.circular(18),
+                  boxShadow: sel ? [BoxShadow(color: b.primary.withOpacity(.35), blurRadius: 18, spreadRadius: -4)] : [],
+                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Icon(x.code == 'moto' ? Icons.two_wheeler : x.code == 'tricycle' ? Icons.local_shipping : Icons.directions_car, color: b.primary),
+                  Text(x.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  Text(formatMoney(x.fare, x.currency), style: const TextStyle(fontWeight: FontWeight.w800)),
+                  if (x.surge > 1) const Text('Forte demande', style: TextStyle(fontSize: 11, color: Colors.orange)),
+                ]),
+              ),
+            );
+          }).toList(),
+        ),
+      ),
+      if (f.negotiation && _scheduledAt == null) ...[
+        const SizedBox(height: 6),
+        SegmentedButton<bool>(
+          segments: const [ButtonSegment(value: false, label: Text('Prix fixe')), ButtonSegment(value: true, label: Text('Proposer mon prix'))],
+          selected: {_offerMode},
+          onSelectionChanged: (v) => setState(() { _offerMode = v.first; _offer = q.fare; }),
+        ),
+        if (_offerMode) ...[
+          Row(children: [
+            IconButton.filledTonal(onPressed: (_offer ?? q.fare) - 100 >= q.minOffer ? () => setState(() => _offer = (_offer ?? q.fare) - 100) : null, icon: const Icon(Icons.remove)),
+            Expanded(child: Text(formatMoney(_offer ?? q.fare, q.currency), textAlign: TextAlign.center, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900))),
+            IconButton.filledTonal(onPressed: () => setState(() => _offer = (_offer ?? q.fare) + 100), icon: const Icon(Icons.add)),
+          ]),
+          Text(
+            (_offer ?? q.fare) < q.fare ? 'En dessous du prix conseillé (${formatMoney(q.fare, q.currency)}) : l’attente peut être plus longue' : 'Prix attractif : les chauffeurs répondront vite',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12, color: (_offer ?? q.fare) < q.fare ? Colors.orange.shade800 : Colors.green.shade700),
+          ),
+        ],
+      ],
+      const SizedBox(height: 8),
+      Wrap(spacing: 6, runSpacing: 4, children: [
+        if (f.scheduled) InputChip(avatar: const Icon(Icons.schedule, size: 18), label: Text(_scheduledAt == null ? 'Maintenant' : 'Le ${_scheduledAt!.day}/${_scheduledAt!.month} à ${_scheduledAt!.hour}h${_scheduledAt!.minute.toString().padLeft(2, '0')}'), onPressed: _schedule, onDeleted: _scheduledAt == null ? null : () => setState(() => _scheduledAt = null)),
+        if (_service == 'ride') InputChip(avatar: const Icon(Icons.person_add_alt, size: 18), label: Text(_riderName == null ? 'Pour moi' : 'Pour $_riderName'), onPressed: _forSomeone, onDeleted: _riderName == null ? null : () => setState(() => _riderName = _riderPhone = null)),
+        if (_service == 'delivery') InputChip(avatar: const Icon(Icons.inventory_2, size: 18), label: Text(_recipientName == null ? 'Destinataire' : 'À $_recipientName'), onPressed: _deliverySheet),
+        if (!_offerMode) InputChip(avatar: const Icon(Icons.local_offer_outlined, size: 18), label: Text(_promo ?? tr('promo')), onPressed: _askPromo),
+      ]),
+      const SizedBox(height: 6),
+      DropdownButtonFormField<String>(
+        value: _payment,
+        decoration: InputDecoration(labelText: tr('payment_method'), isDense: true),
+        items: c.paymentMethods.map((p) => DropdownMenuItem(value: p.method, child: Text(p.label))).toList(),
+        onChanged: (v) => setState(() => _payment = v!),
+      ),
+      const SizedBox(height: 10),
+      GradientButton(
+        branding: c.branding,
+        busy: _busy,
+        icon: _service == 'delivery' ? Icons.inventory_2 : Icons.bolt,
+        onPressed: _order,
+        label: _scheduledAt != null ? 'Réserver' : _offerMode ? 'Proposer ${formatMoney(_offer ?? q.fare, q.currency)}' : _service == 'delivery' ? 'Envoyer le colis' : tr('order'),
+      ),
+    ];
+  }
+}

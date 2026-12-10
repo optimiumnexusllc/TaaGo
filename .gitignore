@@ -1,0 +1,13 @@
+node_modules
+dist
+.env
+uploads
+*.log
+secrets/
+backups/
+
+# sauvegardes Redis locales
+dump.rdb
+# Flutter
+.dart_tool/
+build/

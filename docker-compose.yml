@@ -1,0 +1,81 @@
+# Déploiement sur un serveur (VPS) : API + back-office + Postgres + Redis + HTTPS automatique.
+#   cp backend/.env.example backend/.env   # puis remplir
+#   docker compose up -d --build
+#   docker compose exec api node dist/database/seed.js
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: taago
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?définir POSTGRES_PASSWORD}
+      POSTGRES_DB: taago
+    volumes: [pgdata:/var/lib/postgresql/data]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redisdata:/data]
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    env_file: ./backend/.env
+    environment:
+      FCM_SERVICE_ACCOUNT_FILE: /run/secrets/firebase_sa
+      FILES_ENCRYPTION_KEY_FILE: /run/secrets/files_key
+    secrets: [firebase_sa, files_key]
+    depends_on: [postgres, redis]
+    volumes: [uploads:/data/uploads]
+
+  admin:
+    build:
+      context: ./admin
+      args: { VITE_API_URL: "https://${API_DOMAIN}" }
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?ex. api.taago.ml}
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN:?ex. admin.taago.ml}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on: [api, admin]
+
+  # Sauvegardes automatiques de la base : chaque nuit, 7 jours + 4 semaines + 6 mois conservés.
+  # Copiez régulièrement ./backups hors du serveur (stockage objet, autre machine).
+  backup:
+    image: prodrigestivill/postgres-backup-local:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: taago
+      POSTGRES_USER: taago
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      SCHEDULE: "@daily"
+      BACKUP_KEEP_DAYS: 7
+      BACKUP_KEEP_WEEKS: 4
+      BACKUP_KEEP_MONTHS: 6
+    volumes: [./backups:/backups]
+    depends_on: [postgres]
+
+  # Itinéraires gratuits (OpenStreetMap). Préparer d'abord les données : voir README.
+  # osrm:
+  #   image: ghcr.io/project-osrm/osrm-backend
+  #   command: osrm-routed --algorithm mld /data/west-africa.osrm
+  #   volumes: [./osrm-data:/data]
+  #   restart: unless-stopped
+
+volumes: { pgdata: {}, redisdata: {}, uploads: {}, caddydata: {} }
+
+# Secrets : fichiers hors du dépôt, lisibles par le seul conteneur de l'API (voir SECURITY.md)
+secrets:
+  firebase_sa:
+    file: ./secrets/firebase-service-account.json
+  files_key:
+    file: ./secrets/files-encryption.key

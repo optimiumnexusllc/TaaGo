@@ -1,0 +1,682 @@
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  Index,
+  JoinColumn,
+  ManyToOne,
+  OneToOne,
+  PrimaryGeneratedColumn,
+  UpdateDateColumn,
+} from 'typeorm';
+
+/**
+ * Convention monétaire : tous les montants sont des ENTIERS en unités mineures
+ * de la devise du tenant (XOF/XAF n'ont pas de décimales : 1 = 1 FCFA ;
+ * GHS/NGN/KES : 1 = 1 pesewa/kobo/cent). Voir Tenant.currencyDecimals.
+ */
+
+export enum UserRole {
+  PASSENGER = 'passenger',
+  DRIVER = 'driver',
+  FLEET_MANAGER = 'fleet_manager',
+  ADMIN = 'admin', // administrateur d'une marque / d'un pays
+  SUPPORT = 'support',
+  SUPERADMIN = 'superadmin', // opérateur de la plateforme (toutes marques)
+}
+
+export enum DriverStatus {
+  PENDING = 'pending',
+  APPROVED = 'approved',
+  REJECTED = 'rejected',
+  SUSPENDED = 'suspended',
+}
+
+export enum RideStatus {
+  SCHEDULED = 'scheduled',
+  SEARCHING = 'searching',
+  ACCEPTED = 'accepted',
+  ARRIVED = 'arrived',
+  IN_PROGRESS = 'in_progress',
+  COMPLETED = 'completed',
+  CANCELLED_BY_PASSENGER = 'cancelled_by_passenger',
+  CANCELLED_BY_DRIVER = 'cancelled_by_driver',
+  CANCELLED_BY_ADMIN = 'cancelled_by_admin',
+  NO_DRIVER = 'no_driver',
+}
+
+export const ACTIVE_RIDE_STATUSES = [
+  RideStatus.SEARCHING,
+  RideStatus.ACCEPTED,
+  RideStatus.ARRIVED,
+  RideStatus.IN_PROGRESS,
+];
+
+export enum PaymentMethod {
+  CASH = 'cash',
+  ORANGE_MONEY = 'orange_money',
+  MOOV_MONEY = 'moov_money',
+  WAVE = 'wave',
+  MTN_MOMO = 'mtn_momo',
+  AIRTEL_MONEY = 'airtel_money',
+  MPESA = 'mpesa',
+  CARD = 'card',
+  WALLET = 'wallet',
+}
+
+export enum PaymentStatus {
+  PENDING = 'pending',
+  PROCESSING = 'processing',
+  SUCCEEDED = 'succeeded',
+  FAILED = 'failed',
+  CANCELLED = 'cancelled',
+  REFUNDED = 'refunded',
+}
+
+export enum WalletTxType {
+  RIDE_EARNING = 'ride_earning', // part chauffeur d'une course payée électroniquement
+  COMMISSION = 'commission', // commission plateforme (débit)
+  FLEET_SHARE = 'fleet_share', // part reversée au gestionnaire de parc
+  TOPUP = 'topup', // rechargement par le chauffeur
+  PAYOUT = 'payout', // retrait vers mobile money
+  BONUS = 'bonus',
+  TIP = 'tip', // pourboire (100 % au chauffeur)
+  SUBSCRIPTION = 'subscription', // achat d'un forfait sans commission
+  INCENTIVE = 'incentive', // prime d'objectif
+  REFERRAL = 'referral', // prime de parrainage
+  ADJUSTMENT = 'adjustment',
+}
+
+// ---------------------------------------------------------------------------
+// White label : une "marque" (tenant) = un pays / un partenaire
+// ---------------------------------------------------------------------------
+export interface Branding {
+  appName: string;
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor?: string;
+  logoUrl?: string;
+  iconUrl?: string;
+  splashUrl?: string;
+  fontFamily?: string;
+  website?: string;
+  legalName?: string;
+  termsUrl?: string;
+  privacyUrl?: string;
+}
+
+/** Fonctionnalités activables par marque */
+export interface TenantFeatures {
+  negotiation: boolean; // le passager propose son prix, les chauffeurs font des offres
+  delivery: boolean; // envoi de colis
+  scheduled: boolean; // réservation à l'avance
+  multiStop: boolean; // arrêts intermédiaires
+  driverSubscriptions: boolean; // forfaits chauffeur sans commission
+  tips: boolean;
+  chat: boolean;
+  /** Appels passager/chauffeur via la plateforme, numéros jamais révélés */
+  maskedCalls: boolean;
+  /** Selfie de contrôle du chauffeur avant de passer en ligne */
+  driverSelfie: boolean;
+  /** Selfie du passager avant sa première course (friction : désactivé par défaut) */
+  riderSelfie: boolean;
+  /** Permis vérifié auprès de l'autorité obligatoire pour valider un chauffeur */
+  licenseCheck: boolean;
+}
+
+export const DEFAULT_FEATURES: TenantFeatures = {
+  negotiation: true,
+  delivery: true,
+  scheduled: true,
+  multiStop: true,
+  driverSubscriptions: true,
+  tips: true,
+  chat: true,
+  maskedCalls: true,
+  driverSelfie: true,
+  riderSelfie: false,
+  licenseCheck: true,
+};
+
+export interface PaymentProviderConfig {
+  method: PaymentMethod;
+  provider: string; // 'cash' | 'cinetpay' | 'wave' | 'orange_money' | 'mock' ...
+  enabled: boolean;
+  label?: string;
+}
+
+@Entity('tenants')
+export class Tenant {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Index({ unique: true }) @Column() slug!: string;
+  @Column() name!: string;
+  @Column({ length: 2 }) countryCode!: string; // ISO 3166-1 alpha-2 (ML, CI, SN...)
+  @Column({ length: 3 }) currency!: string; // XOF, XAF, GHS, NGN...
+  @Column({ type: 'int', default: 0 }) currencyDecimals!: number;
+  @Column({ default: 'fr' }) defaultLocale!: string;
+  @Column('text', { array: true, default: '{fr}' }) locales!: string[];
+  @Column({ default: 'Africa/Bamako' }) timezone!: string;
+  @Column({ default: '+223' }) phonePrefix!: string;
+  @Column('jsonb') branding!: Branding;
+  @Column('jsonb', { default: [] }) paymentProviders!: PaymentProviderConfig[];
+  /** Commission plateforme en points de base (2000 = 20 %) */
+  @Column({ type: 'int', default: 1500 }) commissionBps!: number;
+  /** Solde mini du portefeuille chauffeur pour rester en ligne (négatif autorisé) */
+  @Column({ type: 'int', default: -5000 }) driverMinBalance!: number;
+  @Column('jsonb', { default: DEFAULT_FEATURES }) features!: TenantFeatures;
+  /** Prix minimum qu'un passager peut proposer, en % du prix recommandé */
+  @Column({ type: 'int', default: 70 }) negotiationMinPct!: number;
+  /** Crédit offert au parrain quand son filleul termine sa 1re course */
+  @Column({ type: 'int', default: 500 }) referralRewardPassenger!: number;
+  /** Prime au chauffeur parrain quand le filleul chauffeur atteint N courses */
+  @Column({ type: 'int', default: 5000 }) referralRewardDriver!: number;
+  @Column({ type: 'int', default: 20 }) referralDriverRides!: number;
+  @Column({ nullable: true }) supportPhone?: string;
+  @Column({ nullable: true }) supportWhatsapp?: string;
+  @Column({ nullable: true }) supportEmail?: string;
+  /** Conformité : raison sociale et numéro d'autorisation d'exploiter (affichés aux usagers) */
+  @Column({ nullable: true }) legalName?: string;
+  @Column({ nullable: true }) operatorLicenseRef?: string;
+  /** Durée de validité d'un selfie chauffeur, en heures */
+  @Column({ type: 'int', default: 12 }) selfieValidityHours!: number;
+  @Column({ default: true }) active!: boolean;
+  @CreateDateColumn() createdAt!: Date;
+  @UpdateDateColumn() updatedAt!: Date;
+}
+
+@Entity('cities')
+export class City {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Index() @Column('uuid') tenantId!: string;
+  @ManyToOne(() => Tenant, { onDelete: 'CASCADE' }) @JoinColumn({ name: 'tenantId' }) tenant?: Tenant;
+  @Column() name!: string;
+  @Column('double precision') centerLat!: number;
+  @Column('double precision') centerLng!: number;
+  @Column('double precision', { default: 30 }) radiusKm!: number;
+  @Column({ default: true }) active!: boolean;
+}
+
+/** Catégorie de service : moto-taxi, tricycle, éco, confort, van… avec sa grille tarifaire */
+@Entity('vehicle_classes')
+@Index(['tenantId', 'cityId', 'code'], { unique: true })
+export class VehicleClass {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column('uuid') tenantId!: string;
+  @Column('uuid') cityId!: string;
+  @ManyToOne(() => City, { onDelete: 'CASCADE' }) @JoinColumn({ name: 'cityId' }) city?: City;
+  @Column() code!: string; // moto, tricycle, eco, confort, van
+  @Column() name!: string;
+  @Column({ nullable: true }) description?: string;
+  @Column({ nullable: true }) iconUrl?: string;
+  @Column({ type: 'int', default: 4 }) seats!: number;
+  @Column({ type: 'int' }) baseFare!: number;
+  @Column({ type: 'int' }) perKm!: number;
+  @Column({ type: 'int' }) perMinute!: number;
+  @Column({ type: 'int' }) minimumFare!: number;
+  @Column({ type: 'int', default: 0 }) bookingFee!: number;
+  @Column({ type: 'int', default: 0 }) cancellationFee!: number;
+  /** Arrondi du prix affiché (ex. 25 ou 50 FCFA) */
+  @Column({ type: 'int', default: 50 }) roundTo!: number;
+  @Column({ type: 'int', default: 0 }) sortOrder!: number;
+  @Column({ default: true }) active!: boolean;
+}
+
+/** Majoration (heures de pointe, pluie, évènement) par ville et catégorie */
+@Entity('surge_rules')
+export class SurgeRule {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Index() @Column('uuid') tenantId!: string;
+  @Column('uuid') cityId!: string;
+  @Column({ nullable: true }) vehicleClassCode?: string;
+  @Column() label!: string;
+  @Column('double precision') multiplier!: number;
+  /** Jours ISO 1 (lundi) → 7 (dimanche). Vide = tous les jours */
+  @Column('int', { array: true, default: '{}' }) daysOfWeek!: number[];
+  @Column({ nullable: true }) startTime?: string; // "07:00"
+  @Column({ nullable: true }) endTime?: string; // "09:30"
+  @Column({ default: true }) active!: boolean;
+}
+
+@Entity('users')
+@Index(['tenantId', 'phone'], { unique: true })
+export class User {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column('uuid', { nullable: true }) tenantId?: string | null; // null = superadmin
+  @Column({ nullable: true }) phone?: string;
+  @Column({ nullable: true }) email?: string;
+  @Column({ nullable: true, select: false }) passwordHash?: string;
+  @Column({ default: '' }) firstName!: string;
+  @Column({ default: '' }) lastName!: string;
+  @Column({ type: 'enum', enum: UserRole, default: UserRole.PASSENGER }) role!: UserRole;
+  @Column({ default: 'fr' }) locale!: string;
+  @Column('double precision', { default: 5 }) rating!: number;
+  @Column({ type: 'int', default: 0 }) ratingCount!: number;
+  @Column({ nullable: true }) avatarUrl?: string;
+  @Column({ nullable: true }) pushToken?: string;
+  @Column({ nullable: true }) emergencyContactPhone?: string;
+  @Column({ default: false }) blocked!: boolean;
+  /** Incrémentée à chaque déconnexion globale, blocage ou suppression : invalide tous les jetons émis avant */
+  @Column({ type: 'int', default: 0 }) tokenVersion!: number;
+  /** Double authentification du back-office (secret TOTP chiffré au repos) */
+  @Column({ type: 'varchar', nullable: true, select: false }) totpSecret?: string | null;
+  @Column({ default: false }) totpEnabled!: boolean;
+  @Column({ type: 'timestamptz', nullable: true }) deletedAt?: Date | null;
+  @Index() @Column({ nullable: true }) referralCode?: string;
+  @Column('uuid', { nullable: true }) referredById?: string | null;
+  @Column({ default: false }) referralRewarded!: boolean;
+  /** Crédit passager (parrainage, gestes commerciaux), déduit automatiquement de la course suivante */
+  @Column({ type: 'int', default: 0 }) creditBalance!: number;
+  /** Identité vérifiée par selfie (passager) */
+  @Column({ type: 'timestamptz', nullable: true }) selfieVerifiedAt?: Date | null;
+  @CreateDateColumn() createdAt!: Date;
+  @UpdateDateColumn() updatedAt!: Date;
+}
+
+@Entity('otp_codes')
+export class OtpCode {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Index() @Column() phone!: string;
+  @Column('uuid') tenantId!: string;
+  @Column() codeHash!: string;
+  @Column({ type: 'int', default: 0 }) attempts!: number;
+  @Column({ type: 'timestamptz' }) expiresAt!: Date;
+  @Column({ default: false }) used!: boolean;
+  @CreateDateColumn() createdAt!: Date;
+}
+
+/** Parc / flotte partenaire (propriétaire de plusieurs véhicules et chauffeurs) */
+@Entity('fleets')
+export class Fleet {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Index() @Column('uuid') tenantId!: string;
+  @Column() name!: string;
+  @Column('uuid', { nullable: true }) managerUserId?: string;
+  @Column({ nullable: true }) phone?: string;
+  /** Part du revenu chauffeur reversée au parc, en points de base */
+  @Column({ type: 'int', default: 0 }) shareBps!: number;
+  @Column({ type: 'int', default: 0 }) walletBalance!: number;
+  @Column({ default: true }) active!: boolean;
+  @CreateDateColumn() createdAt!: Date;
+}
+
+export interface DriverDocument {
+  type: 'id_card' | 'driving_license' | 'vehicle_registration' | 'insurance' | 'vtc_permit' | 'photo' | 'other';
+  url: string;
+  expiresAt?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  note?: string;
+}
+
+@Entity('drivers')
+export class Driver {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Index({ unique: true }) @Column('uuid') userId!: string;
+  @OneToOne(() => User) @JoinColumn({ name: 'userId' }) user?: User;
+  @Index() @Column('uuid') tenantId!: string;
+  @Column('uuid', { nullable: true }) cityId?: string;
+  @Column('uuid', { nullable: true }) fleetId?: string | null;
+  @ManyToOne(() => Fleet, { nullable: true }) @JoinColumn({ name: 'fleetId' }) fleet?: Fleet;
+  @Column({ type: 'enum', enum: DriverStatus, default: DriverStatus.PENDING }) status!: DriverStatus;
+  @Column({ default: false }) online!: boolean;
+  @Column('text', { array: true, default: '{}' }) vehicleClassCodes!: string[];
+  @Column({ nullable: true }) licenseNumber?: string;
+  @Column({ nullable: true }) vehicleMake?: string;
+  @Column({ nullable: true }) vehicleModel?: string;
+  @Column({ nullable: true }) vehicleColor?: string;
+  @Column({ nullable: true }) vehiclePlate?: string;
+  @Column({ type: 'int', nullable: true }) vehicleYear?: number;
+  @Column('jsonb', { default: [] }) documents!: DriverDocument[];
+  @Column({ type: 'int', default: 0 }) walletBalance!: number;
+  /** Forfait sans commission actif jusqu'à cette date */
+  @Column({ type: 'timestamptz', nullable: true }) subscriptionUntil?: Date | null;
+  @Column({ nullable: true }) payoutPhone?: string;
+  @Column({ type: 'enum', enum: PaymentMethod, nullable: true }) payoutMethod?: PaymentMethod;
+  @Column('double precision', { nullable: true }) lastLat?: number;
+  @Column('double precision', { nullable: true }) lastLng?: number;
+  @Column({ type: 'timestamptz', nullable: true }) lastSeenAt?: Date;
+  @Column({ type: 'int', default: 0 }) completedRides!: number;
+  @Column({ type: 'int', default: 0 }) offersReceived!: number;
+  @Column({ type: 'int', default: 0 }) offersAccepted!: number;
+  /** Courses acceptées puis annulées par le chauffeur (fiabilité) */
+  @Column({ type: 'int', default: 0 }) cancellations!: number;
+  @Column({ nullable: true }) rejectionReason?: string;
+  /** Conformité : échéances du permis et de l'assurance */
+  @Column({ type: 'date', nullable: true }) licenseExpiry?: string | null;
+  @Column({ type: 'varchar', nullable: true }) licenseCategory?: string | null;
+  @Column({ type: 'date', nullable: true }) insuranceExpiry?: string | null;
+  /** Vérification du permis auprès de l'autorité (DNTTMF au Mali, DVLA au Ghana…) */
+  @Column({ default: 'unverified' }) licenseVerification!: 'unverified' | 'verified' | 'rejected';
+  @Column({ type: 'timestamptz', nullable: true }) licenseVerifiedAt?: Date | null;
+  /** Référence de la vérification (n° de réponse de l'autorité, identifiant de registre) */
+  @Column({ type: 'varchar', nullable: true }) licenseVerifiedRef?: string | null;
+  @Column('uuid', { nullable: true }) licenseVerifiedBy?: string | null;
+  /** Dernier selfie de contrôle validé (ou en revue) */
+  @Column({ type: 'timestamptz', nullable: true }) selfieCheckedAt?: Date | null;
+  @CreateDateColumn() createdAt!: Date;
+  @UpdateDateColumn() updatedAt!: Date;
+}
+
+@Entity('rides')
+@Index(['tenantId', 'status'])
+@Index(['driverId', 'status'])
+@Index(['passengerId', 'status'])
+@Index(['tenantId', 'createdAt'])
+export class Ride {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Index() @Column('uuid') tenantId!: string;
+  @Column('uuid') cityId!: string;
+  @Index() @Column('uuid') passengerId!: string;
+  @ManyToOne(() => User) @JoinColumn({ name: 'passengerId' }) passenger?: User;
+  @Index() @Column('uuid', { nullable: true }) driverId?: string | null;
+  @ManyToOne(() => Driver, { nullable: true }) @JoinColumn({ name: 'driverId' }) driver?: Driver;
+  @Column() vehicleClassCode!: string;
+  @Column({ type: 'enum', enum: RideStatus, default: RideStatus.SEARCHING }) status!: RideStatus;
+  /** ride = transport de personnes ; delivery = colis */
+  @Column({ default: 'ride' }) serviceType!: 'ride' | 'delivery';
+  /** fixed = prix calculé ; offer = prix proposé par le passager et négocié */
+  @Column({ default: 'fixed' }) pricingMode!: 'fixed' | 'offer';
+  @Column({ type: 'int', nullable: true }) offeredFare?: number | null;
+  @Column({ type: 'int', nullable: true }) recommendedFare?: number | null;
+  @Column('jsonb', { default: [] }) stops!: { lat: number; lng: number; address?: string }[];
+  @Index() @Column({ type: 'timestamptz', nullable: true }) scheduledAt?: Date | null;
+  /** Course commandée pour un proche */
+  @Column({ nullable: true }) riderName?: string;
+  @Column({ nullable: true }) riderPhone?: string;
+  /** Colis */
+  @Column({ nullable: true }) recipientName?: string;
+  @Column({ nullable: true }) recipientPhone?: string;
+  @Column({ nullable: true }) packageDescription?: string;
+  @Column({ length: 4, nullable: true }) deliveryCode?: string;
+  @Column({ type: 'int', default: 0 }) tip!: number;
+  @Column({ type: 'int', default: 0 }) creditUsed!: number;
+  /** Signaux de fraude ou d'anomalie relevés automatiquement (revue par le support) */
+  @Column('text', { array: true, default: '{}' }) flags!: string[];
+
+  @Column('double precision') pickupLat!: number;
+  @Column('double precision') pickupLng!: number;
+  @Column({ default: '' }) pickupAddress!: string;
+  @Column('double precision') dropoffLat!: number;
+  @Column('double precision') dropoffLng!: number;
+  @Column({ default: '' }) dropoffAddress!: string;
+  @Column({ nullable: true }) passengerNote?: string;
+
+  @Column({ type: 'int' }) estimatedDistanceM!: number;
+  @Column({ type: 'int' }) estimatedDurationS!: number;
+  @Column({ type: 'int' }) estimatedFare!: number;
+  @Column({ type: 'int', nullable: true }) finalFare?: number;
+  @Column({ type: 'int', nullable: true }) actualDistanceM?: number;
+  @Column('double precision', { default: 1 }) surgeMultiplier!: number;
+  @Column({ nullable: true }) promoCode?: string;
+  @Column({ type: 'int', default: 0 }) discount!: number;
+  @Column({ type: 'int', nullable: true }) commission?: number;
+  @Column({ type: 'int', nullable: true }) fleetShare?: number;
+  @Column({ type: 'int', nullable: true }) driverEarning?: number;
+  @Column({ length: 3 }) currency!: string;
+
+  @Column({ type: 'enum', enum: PaymentMethod, default: PaymentMethod.CASH }) paymentMethod!: PaymentMethod;
+  @Column({ type: 'enum', enum: PaymentStatus, default: PaymentStatus.PENDING }) paymentStatus!: PaymentStatus;
+
+  /** Code à 4 chiffres donné par le passager au chauffeur pour démarrer (sécurité) */
+  @Column({ length: 4 }) startPin!: string;
+  /** Lien de partage du trajet (suivi par un proche) */
+  @Index({ unique: true }) @Column() shareToken!: string;
+
+  @Column({ type: 'int', nullable: true }) passengerRating?: number; // note donnée AU chauffeur
+  @Column({ nullable: true }) passengerComment?: string;
+  @Column({ type: 'int', nullable: true }) driverRating?: number; // note donnée AU passager
+  @Column({ nullable: true }) cancelReason?: string;
+  @Column({ type: 'int', default: 0 }) cancellationFeeCharged!: number;
+
+  @Column({ type: 'timestamptz', nullable: true }) acceptedAt?: Date;
+  @Column({ type: 'timestamptz', nullable: true }) arrivedAt?: Date;
+  @Column({ type: 'timestamptz', nullable: true }) startedAt?: Date;
+  @Column({ type: 'timestamptz', nullable: true }) completedAt?: Date;
+  @Column({ type: 'timestamptz', nullable: true }) cancelledAt?: Date;
+  @CreateDateColumn() createdAt!: Date;
+  @UpdateDateColumn() updatedAt!: Date;
+}
+
+@Entity('payments')
+@Index(['status', 'createdAt'])
+export class Payment {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Index() @Column('uuid') tenantId!: string;
+  @Index() @Column('uuid', { nullable: true }) rideId?: string | null;
+  @Column('uuid') userId!: string;
+  /** ride | driver_topup | driver_payout */
+  @Column({ default: 'ride' }) purpose!: string;
+  @Column({ type: 'enum', enum: PaymentMethod }) method!: PaymentMethod;
+  @Column() provider!: string;
+  @Column({ type: 'int' }) amount!: number;
+  @Column({ length: 3 }) currency!: string;
+  @Column({ type: 'enum', enum: PaymentStatus, default: PaymentStatus.PENDING }) status!: PaymentStatus;
+  @Index({ unique: true }) @Column() reference!: string; // notre référence unique
+  @Column({ nullable: true }) providerRef?: string;
+  @Column({ nullable: true }) checkoutUrl?: string;
+  @Column({ nullable: true }) payerPhone?: string;
+  @Column({ nullable: true }) failureReason?: string;
+  @Column('jsonb', { default: {} }) raw!: Record<string, unknown>;
+  @CreateDateColumn() createdAt!: Date;
+  @UpdateDateColumn() updatedAt!: Date;
+}
+
+@Entity('wallet_transactions')
+export class WalletTransaction {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Index() @Column('uuid') tenantId!: string;
+  @Index() @Column('uuid', { nullable: true }) driverId?: string | null;
+  @Column('uuid', { nullable: true }) fleetId?: string | null;
+  @Column({ type: 'enum', enum: WalletTxType }) type!: WalletTxType;
+  /** Montant signé : positif = crédit, négatif = débit */
+  @Column({ type: 'int' }) amount!: number;
+  @Column({ type: 'int' }) balanceAfter!: number;
+  @Column('uuid', { nullable: true }) rideId?: string | null;
+  @Column('uuid', { nullable: true }) paymentId?: string | null;
+  @Column({ nullable: true }) note?: string;
+  @Column('uuid', { nullable: true }) createdBy?: string | null;
+  @CreateDateColumn() createdAt!: Date;
+}
+
+@Entity('promo_codes')
+@Index(['tenantId', 'code'], { unique: true })
+export class PromoCode {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column('uuid') tenantId!: string;
+  @Column() code!: string;
+  @Column({ type: 'int', default: 0 }) percentOff!: number; // 0-100
+  @Column({ type: 'int', default: 0 }) amountOff!: number;
+  @Column({ type: 'int', nullable: true }) maxDiscount?: number;
+  @Column({ type: 'int', nullable: true }) maxUses?: number;
+  @Column({ type: 'int', default: 1 }) maxUsesPerUser!: number;
+  @Column({ type: 'int', default: 0 }) usedCount!: number;
+  @Column({ type: 'timestamptz', nullable: true }) validUntil?: Date;
+  @Column({ default: true }) active!: boolean;
+}
+
+/** Alerte SOS déclenchée pendant une course */
+@Entity('sos_alerts')
+export class SosAlert {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  /** sos = déclenché par un utilisateur ; long_stop = arrêt anormal détecté */
+  @Column({ default: 'sos' }) type!: string;
+  @Index() @Column('uuid') tenantId!: string;
+  @Column('uuid') rideId!: string;
+  @Column('uuid') userId!: string;
+  @Column('double precision', { nullable: true }) lat?: number;
+  @Column('double precision', { nullable: true }) lng?: number;
+  @Column({ default: false }) resolved!: boolean;
+  @Column({ nullable: true }) resolutionNote?: string;
+  @CreateDateColumn() createdAt!: Date;
+}
+
+/** Journal d'audit des actions du back-office */
+@Entity('audit_logs')
+export class AuditLog {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Index() @Column('uuid', { nullable: true }) tenantId?: string | null;
+  @Column('uuid') actorId!: string;
+  @Column() action!: string;
+  @Column({ nullable: true }) entity?: string;
+  @Column({ nullable: true }) entityId?: string;
+  @Column('jsonb', { default: {} }) data!: Record<string, unknown>;
+  @CreateDateColumn() createdAt!: Date;
+}
+
+/** Offre d'un chauffeur sur une course à prix proposé */
+@Entity('ride_bids')
+@Index(['rideId', 'driverId'], { unique: true })
+export class RideBid {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Index() @Column('uuid') rideId!: string;
+  @Column('uuid') driverId!: string;
+  @ManyToOne(() => Driver) @JoinColumn({ name: 'driverId' }) driver?: Driver;
+  @Column({ type: 'int' }) amount!: number;
+  @Column({ type: 'int', default: 0 }) distanceToPickupM!: number;
+  @Column({ default: 'pending' }) status!: 'pending' | 'accepted' | 'rejected' | 'withdrawn';
+  @CreateDateColumn() createdAt!: Date;
+  @UpdateDateColumn() updatedAt!: Date;
+}
+
+@Entity('ride_messages')
+export class RideMessage {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Index() @Column('uuid') rideId!: string;
+  @Column('uuid') senderId!: string;
+  @Column() senderRole!: 'passenger' | 'driver' | 'support';
+  @Column({ length: 500 }) text!: string;
+  @CreateDateColumn() createdAt!: Date;
+}
+
+@Entity('saved_places')
+export class SavedPlace {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Index() @Column('uuid') userId!: string;
+  @Column({ default: 'other' }) kind!: 'home' | 'work' | 'other';
+  @Column() label!: string;
+  @Column({ default: '' }) address!: string;
+  @Column('double precision') lat!: number;
+  @Column('double precision') lng!: number;
+  @CreateDateColumn() createdAt!: Date;
+}
+
+/** Forfait chauffeur : 0 % de commission pendant la durée achetée */
+@Entity('subscription_plans')
+export class SubscriptionPlan {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Index() @Column('uuid') tenantId!: string;
+  @Column() name!: string;
+  @Column({ type: 'int' }) durationHours!: number;
+  @Column({ type: 'int' }) price!: number;
+  @Column({ type: 'int', default: 0 }) sortOrder!: number;
+  @Column({ default: true }) active!: boolean;
+}
+
+/** Objectif chauffeur : X courses sur une période = prime */
+@Entity('incentive_programs')
+export class IncentiveProgram {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Index() @Column('uuid') tenantId!: string;
+  @Column('uuid', { nullable: true }) cityId?: string | null;
+  @Column() name!: string;
+  @Column({ nullable: true }) description?: string;
+  @Column({ type: 'int' }) ridesTarget!: number;
+  @Column({ type: 'int' }) bonus!: number;
+  @Column({ type: 'timestamptz' }) startsAt!: Date;
+  @Column({ type: 'timestamptz' }) endsAt!: Date;
+  @Column({ default: true }) active!: boolean;
+}
+
+@Entity('incentive_payouts')
+@Index(['programId', 'driverId'], { unique: true })
+export class IncentivePayout {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column('uuid') programId!: string;
+  @Column('uuid') driverId!: string;
+  @Column({ type: 'int' }) amount!: number;
+  @CreateDateColumn() createdAt!: Date;
+}
+
+/** Selfie de contrôle (chauffeur avant service, passager avant 1re course) */
+@Entity('selfie_checks')
+@Index(['tenantId', 'status', 'createdAt'])
+export class SelfieCheck {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column('uuid') tenantId!: string;
+  @Index() @Column('uuid') userId!: string;
+  @Column('uuid', { nullable: true }) driverId?: string | null;
+  @Column() subject!: 'driver' | 'passenger';
+  /** Fichier chiffré (nom interne) */
+  @Column() file!: string;
+  /** Geste demandé, anti-rejeu (photo ancienne ou volée) */
+  @Column() challenge!: string;
+  /** passed = validé automatiquement ; review = à contrôler ; failed = refusé */
+  @Column() status!: 'passed' | 'review' | 'failed';
+  @Column('double precision', { nullable: true }) score?: number | null;
+  @Column() provider!: string;
+  @Column({ type: 'varchar', nullable: true }) note?: string | null;
+  @Column('uuid', { nullable: true }) reviewedBy?: string | null;
+  @Column({ type: 'timestamptz', nullable: true }) reviewedAt?: Date | null;
+  @CreateDateColumn() createdAt!: Date;
+}
+
+/** Journal des appels masqués : aucun numéro n'y est stocké */
+@Entity('call_logs')
+export class CallLog {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column('uuid') tenantId!: string;
+  @Index() @Column('uuid') rideId!: string;
+  @Column('uuid') callerUserId!: string;
+  @Column() callerRole!: 'passenger' | 'driver';
+  @Column() target!: 'driver' | 'passenger' | 'rider' | 'recipient';
+  @Column() provider!: string;
+  @Column({ type: 'varchar', nullable: true }) providerRef?: string | null;
+  @Column({ default: 'initiated' }) status!: string;
+  @CreateDateColumn() createdAt!: Date;
+}
+
+/** Contestation (chauffeur ou passager) : frais, note, signalement, pénalité… */
+@Entity('disputes')
+@Index(['tenantId', 'status', 'createdAt'])
+export class Dispute {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column('uuid') tenantId!: string;
+  @Index() @Column('uuid') userId!: string;
+  @Column() role!: 'driver' | 'passenger';
+  @Column('uuid', { nullable: true }) rideId?: string | null;
+  @Column('uuid', { nullable: true }) walletTransactionId?: string | null;
+  @Column() category!: 'fare' | 'commission' | 'cancellation' | 'rating' | 'penalty' | 'passenger_behaviour' | 'other';
+  @Column('text') message!: string;
+  @Column({ default: 'open' }) status!: 'open' | 'accepted' | 'rejected';
+  /** Montant remboursé/crédité si la contestation est acceptée */
+  @Column({ type: 'int', default: 0 }) refundAmount!: number;
+  @Column({ type: 'text', nullable: true }) resolution?: string | null;
+  @Column('uuid', { nullable: true }) resolvedBy?: string | null;
+  @Column({ type: 'timestamptz', nullable: true }) resolvedAt?: Date | null;
+  @CreateDateColumn() createdAt!: Date;
+}
+
+export const ALL_ENTITIES = [
+  SelfieCheck,
+  CallLog,
+  Dispute,
+  RideBid,
+  RideMessage,
+  SavedPlace,
+  SubscriptionPlan,
+  IncentiveProgram,
+  IncentivePayout,
+  Tenant,
+  City,
+  VehicleClass,
+  SurgeRule,
+  User,
+  OtpCode,
+  Fleet,
+  Driver,
+  Ride,
+  Payment,
+  WalletTransaction,
+  PromoCode,
+  SosAlert,
+  AuditLog,
+];

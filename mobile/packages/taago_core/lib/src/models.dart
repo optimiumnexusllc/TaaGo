@@ -1,0 +1,156 @@
+import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
+
+Color _hex(String? h, Color fallback) {
+  if (h == null || h.length < 7) return fallback;
+  return Color(int.parse('FF${h.substring(1, 7)}', radix: 16));
+}
+
+class Branding {
+  final String appName;
+  final Color primary;
+  final Color secondary;
+  final String? logoUrl;
+  final String? termsUrl;
+  final String? privacyUrl;
+  Branding({required this.appName, required this.primary, required this.secondary, this.logoUrl, this.termsUrl, this.privacyUrl});
+  factory Branding.fromJson(Map<String, dynamic> j) => Branding(
+        appName: j['appName'] ?? 'Taago',
+        primary: _hex(j['primaryColor'], const Color(0xFF0E7C66)),
+        secondary: _hex(j['secondaryColor'], const Color(0xFFF5B700)),
+        logoUrl: j['logoUrl'],
+        termsUrl: j['termsUrl'],
+        privacyUrl: j['privacyUrl'],
+      );
+}
+
+class VehicleClassInfo {
+  final String code, name;
+  final String? description;
+  final int seats;
+  VehicleClassInfo(this.code, this.name, this.description, this.seats);
+}
+
+class CityInfo {
+  final String id, name;
+  final LatLng center;
+  final List<VehicleClassInfo> classes;
+  CityInfo(this.id, this.name, this.center, this.classes);
+}
+
+class PaymentOption {
+  final String method, label;
+  PaymentOption(this.method, this.label);
+}
+
+class Features {
+  final bool negotiation, delivery, scheduled, multiStop, driverSubscriptions, tips, chat;
+  final bool maskedCalls, driverSelfie, riderSelfie, licenseCheck;
+  Features(Map<String, dynamic> j)
+      : maskedCalls = j['maskedCalls'] ?? false,
+        driverSelfie = j['driverSelfie'] ?? false,
+        riderSelfie = j['riderSelfie'] ?? false,
+        licenseCheck = j['licenseCheck'] ?? false,
+        negotiation = j['negotiation'] ?? false,
+        delivery = j['delivery'] ?? false,
+        scheduled = j['scheduled'] ?? false,
+        multiStop = j['multiStop'] ?? false,
+        driverSubscriptions = j['driverSubscriptions'] ?? false,
+        tips = j['tips'] ?? false,
+        chat = j['chat'] ?? false;
+}
+
+/// Configuration de la marque chargée au démarrage (GET /public/tenants/:slug/config)
+class TenantConfig {
+  final String slug, name, currency, phonePrefix, defaultLocale;
+  final int currencyDecimals;
+  final List<String> locales;
+  final Branding branding;
+  final List<PaymentOption> paymentMethods;
+  final List<CityInfo> cities;
+  final String? supportPhone, supportWhatsapp;
+  final Features features;
+  /// Conformité et souveraineté (écran « À propos »)
+  final String? legalName, operatorLicenseRef, dataRegion;
+  /// Serveur de tuiles cartographiques (auto-hébergeable)
+  final String mapTilesUrl;
+
+  TenantConfig.fromJson(Map<String, dynamic> j)
+      : slug = j['slug'],
+        name = j['name'],
+        currency = j['currency'],
+        currencyDecimals = j['currencyDecimals'] ?? 0,
+        phonePrefix = j['phonePrefix'],
+        defaultLocale = j['defaultLocale'] ?? 'fr',
+        locales = List<String>.from(j['locales'] ?? ['fr']),
+        branding = Branding.fromJson(j['branding']),
+        paymentMethods = (j['paymentMethods'] as List).map((p) => PaymentOption(p['method'], p['label'])).toList(),
+        cities = (j['cities'] as List)
+            .map((c) => CityInfo(
+                  c['id'],
+                  c['name'],
+                  LatLng((c['center']['lat'] as num).toDouble(), (c['center']['lng'] as num).toDouble()),
+                  (c['vehicleClasses'] as List).map((v) => VehicleClassInfo(v['code'], v['name'], v['description'], v['seats'] ?? 1)).toList(),
+                ))
+            .toList(),
+        supportPhone = j['support']?['phone'],
+        supportWhatsapp = j['support']?['whatsapp'],
+        features = Features(Map<String, dynamic>.from(j['features'] ?? {})),
+        legalName = j['legal']?['name'],
+        operatorLicenseRef = j['legal']?['operatorLicenseRef'],
+        dataRegion = j['legal']?['dataRegion'],
+        mapTilesUrl = j['map']?['tilesUrl'] ?? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+}
+
+class Quote {
+  final String code, name, currency;
+  final int fare, fareBeforeDiscount, discount, distanceM, durationS, seats, minOffer;
+  final double surge;
+  Quote.fromJson(Map<String, dynamic> j)
+      : code = j['vehicleClassCode'],
+        name = j['name'],
+        currency = j['currency'],
+        fare = j['fare'],
+        fareBeforeDiscount = j['fareBeforeDiscount'],
+        discount = j['discount'],
+        distanceM = j['distanceM'],
+        durationS = j['durationS'],
+        seats = j['seats'] ?? 1,
+        minOffer = j['minOffer'] ?? j['fare'],
+        surge = (j['surgeMultiplier'] as num).toDouble();
+}
+
+class Place {
+  final String label;
+  final LatLng point;
+  Place(this.label, this.point);
+}
+
+class RideView {
+  final Map<String, dynamic> raw;
+  RideView(this.raw);
+  String get id => raw['id'];
+  String get status => raw['status'];
+  LatLng get pickup => LatLng((raw['pickup']['lat'] as num).toDouble(), (raw['pickup']['lng'] as num).toDouble());
+  LatLng get dropoff => LatLng((raw['dropoff']['lat'] as num).toDouble(), (raw['dropoff']['lng'] as num).toDouble());
+  String get pickupAddress => raw['pickup']['address'] ?? '';
+  String get dropoffAddress => raw['dropoff']['address'] ?? '';
+  int get fare => (raw['finalFare'] ?? raw['estimatedFare']) as int;
+  String get currency => raw['currency'];
+  String? get startPin => raw['startPin'];
+  String? get shareToken => raw['shareToken'];
+  String get paymentMethod => raw['paymentMethod'];
+  String get paymentStatus => raw['paymentStatus'];
+  Map<String, dynamic>? get driver => raw['driver'];
+  Map<String, dynamic>? get passenger => raw['passenger'];
+  String get serviceType => raw['serviceType'] ?? 'ride';
+  String get pricingMode => raw['pricingMode'] ?? 'fixed';
+  String? get deliveryCode => raw['deliveryCode'];
+  List get stops => raw['stops'] ?? [];
+  bool get isActive => const ['searching', 'accepted', 'arrived', 'in_progress'].contains(status);
+  LatLng? get driverPosition {
+    final p = driver?['position'];
+    if (p == null) return null;
+    return LatLng((p['lat'] as num).toDouble(), (p['lng'] as num).toDouble());
+  }
+}
