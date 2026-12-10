@@ -28,7 +28,7 @@ jobs:
       run:
         working-directory: mobile/apps/${{ matrix.app }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Projet Android présent ?
         run: |
           [[ -d android ]] || { echo "::error::mobile/apps/${{ matrix.app }}/android absent : générez-le une fois (mobile/README.md, étape 1) et versionnez-le"; exit 1; }

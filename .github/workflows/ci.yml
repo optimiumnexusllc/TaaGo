@@ -38,7 +38,7 @@ jobs:
       JWT_SECRET: ci-secret
       PUBLIC_URL: http://localhost:3000
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: backend/package-lock.json }
       - name: Outils Postgres et Redis (avec nouvelles tentatives réseau)
@@ -59,7 +59,7 @@ jobs:
     timeout-minutes: 10
     defaults: { run: { working-directory: admin } }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: admin/package-lock.json }
       - run: npm ci
@@ -70,7 +70,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: shellcheck -S warning deploy/scripts/*.sh admin/docker-entrypoint.d/*.sh
       - name: Fichier compose de production valide
         run: |
@@ -83,7 +83,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with: { channel: stable }
       - name: Analyse des trois projets Flutter
