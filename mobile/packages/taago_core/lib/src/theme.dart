@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'models.dart';
 
@@ -55,7 +56,7 @@ ThemeData brandTheme(Branding b, {Brightness brightness = Brightness.dark}) {
       elevation: 0,
       titleTextStyle: TextStyle(fontFamily: kDisplayFont, package: 'taago_core', fontSize: 20, fontWeight: FontWeight.w700, color: dark ? Palette.ink : const Color(0xFF0B1220)),
     ),
-    cardTheme: CardTheme(
+    cardTheme: CardThemeData(
       color: dark ? Palette.surface.withOpacity(.85) : Colors.white,
       elevation: 0,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: const BorderSide(color: Palette.line)),
@@ -89,7 +90,7 @@ ThemeData brandTheme(Branding b, {Brightness brightness = Brightness.dark}) {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
     ),
     bottomSheetTheme: BottomSheetThemeData(backgroundColor: dark ? Palette.surface : Colors.white, showDragHandle: true),
-    dialogTheme: DialogTheme(backgroundColor: dark ? Palette.surface : Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24))),
+    dialogTheme: DialogThemeData(backgroundColor: dark ? Palette.surface : Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24))),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       backgroundColor: dark ? const Color(0xFF1A2438) : const Color(0xFF0B1220),

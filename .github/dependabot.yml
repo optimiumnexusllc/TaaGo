@@ -23,3 +23,9 @@ updates:
   - package-ecosystem: pub
     directories: [/mobile/packages/taago_core, /mobile/apps/passenger, /mobile/apps/driver]
     schedule: { interval: monthly }
+    groups:
+      flutter: { patterns: ["*"], update-types: [minor, patch] }
+    # versions majeures (ex. socket_io_client 3) : changements d'API, à migrer à la main
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
