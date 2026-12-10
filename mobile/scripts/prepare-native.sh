@@ -60,6 +60,11 @@ for name in ('build.gradle.kts', 'build.gradle'):
     t = open(g, encoding='utf-8').read()
     kts = name.endswith('.kts')
     t = re.sub(r'minSdk(Version)?\s*=?\s*flutter\.minSdkVersion', 'minSdk = 23' if kts else 'minSdkVersion 23', t)
+    # l'analyse « lint » d'Android plante sur certaines combinaisons Kotlin/AGP (bogue de l'outil,
+    # NoSuchMethodError) : elle n'est pas nécessaire pour produire un APK fonctionnel
+    if 'checkReleaseBuilds' not in t:
+        t = t.replace('android {', 'android {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }' if kts
+                      else 'android {\n    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }', 1)
     if 'key.properties' not in t:
         if kts:
             t = ('import java.util.Properties\n\n'
