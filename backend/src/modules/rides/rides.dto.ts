@@ -15,7 +15,22 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { PaymentMethod } from '../../database/entities';
+import { IsBoolean } from 'class-validator';
+import { PaymentMethod, SERVICE_TYPES, ServiceType } from '../../database/entities';
+
+/** Chargement : déménagement, fret, gros colis */
+export class CargoDto {
+  @IsString() @MaxLength(300) description!: string;
+  @IsOptional() @IsIn(['general', 'fragile', 'palettes', 'materiaux', 'vehicule', 'conteneur', 'refrigere']) cargoType?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(60000) weightKg?: number;
+  @IsOptional() @Type(() => Number) @Min(0.1) @Max(120) volumeM3?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(10) helpers?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(30) floorsPickup?: number;
+  @IsOptional() @IsBoolean() elevatorPickup?: boolean;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(30) floorsDropoff?: number;
+  @IsOptional() @IsBoolean() elevatorDropoff?: boolean;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(1_000_000_000) declaredValue?: number;
+}
 
 export class StopDto {
   @Type(() => Number) @IsLatitude() lat!: number;
@@ -31,6 +46,10 @@ export class QuoteDto {
   @IsOptional() @IsString() promoCode?: string;
   /** Arrêts intermédiaires (2 maximum) */
   @IsOptional() @IsArray() @ArrayMaxSize(2) @ValidateNested({ each: true }) @Type(() => StopDto) stops?: StopDto[];
+  /** ride (défaut), delivery (colis), moving (déménagement), freight (fret) */
+  @IsOptional() @IsIn(SERVICE_TYPES) serviceType?: ServiceType;
+  /** Chargement : obligatoire pour moving et freight */
+  @IsOptional() @ValidateNested() @Type(() => CargoDto) cargo?: CargoDto;
 }
 
 export class CreateRideDto extends QuoteDto {
@@ -39,8 +58,6 @@ export class CreateRideDto extends QuoteDto {
   @IsOptional() @IsString() @MaxLength(200) pickupAddress?: string;
   @IsOptional() @IsString() @MaxLength(200) dropoffAddress?: string;
   @IsOptional() @IsString() @MaxLength(300) note?: string;
-  /** ride (défaut) ou delivery (colis) */
-  @IsOptional() @IsIn(['ride', 'delivery']) serviceType?: 'ride' | 'delivery';
   /** fixed (défaut) ou offer (le passager propose son prix) */
   @IsOptional() @IsIn(['fixed', 'offer']) pricingMode?: 'fixed' | 'offer';
   @IsOptional() @IsInt() @Min(1) offeredFare?: number;
@@ -71,6 +88,10 @@ export class StartDto {
 export class CompleteDto {
   /** Code de livraison donné par le destinataire (colis) */
   @IsOptional() @IsString() deliveryCode?: string;
+}
+
+export class ProofDto {
+  @IsIn(['pickup', 'dropoff']) stage!: 'pickup' | 'dropoff';
 }
 
 export class SosDto {

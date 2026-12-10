@@ -16,7 +16,7 @@ api: ## Lance l'API en développement (Postgres et Redis locaux requis)
 admin: ## Lance le back-office en développement
 	cd admin && npm run dev
 
-tests: ## Lance les 142 vérifications de bout en bout
+tests: ## Lance les 167 vérifications de bout en bout
 	cd backend && npm run build && npm run test:e2e
 
 verifier: ## Contrôles rapides : types, shellcheck, workflows, compose de production

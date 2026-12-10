@@ -1,8 +1,9 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AuthUser, CurrentUser, Public, Roles } from '../../common/auth';
 import { UserRole } from '../../database/entities';
-import { BidDto, CompleteDto, CreateRideDto, MessageDto, QuoteDto, RaiseDto, RateDto, ReasonDto, SosDto, StartDto, TipDto } from './rides.dto';
+import { BidDto, CompleteDto, CreateRideDto, MessageDto, ProofDto, QuoteDto, RaiseDto, RateDto, ReasonDto, SosDto, StartDto, TipDto } from './rides.dto';
 import { RidesService } from './rides.service';
 
 @ApiTags('rides')
@@ -74,6 +75,11 @@ export class RidesController {
   }
   @Roles(UserRole.DRIVER) @Post(':id/accept') accept(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.rides.accept(u, id);
+  }
+  /** Photo preuve : chargement (stage=pickup) ou livraison (stage=dropoff), multipart « file » */
+  @Roles(UserRole.DRIVER) @Post(':id/proof') @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 8 * 1024 * 1024 } }))
+  proof(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ProofDto, @UploadedFile() file: Express.Multer.File) {
+    return this.rides.addProof(u, id, dto.stage, file);
   }
   @Roles(UserRole.DRIVER) @Post(':id/no-show') noShow(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.rides.noShow(u, id);

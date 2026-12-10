@@ -46,8 +46,11 @@ class PaymentOption {
 class Features {
   final bool negotiation, delivery, scheduled, multiStop, driverSubscriptions, tips, chat;
   final bool maskedCalls, driverSelfie, riderSelfie, licenseCheck;
+  final bool moving, freight;
   Features(Map<String, dynamic> j)
-      : maskedCalls = j['maskedCalls'] ?? false,
+      : moving = j['moving'] ?? false,
+        freight = j['freight'] ?? false,
+        maskedCalls = j['maskedCalls'] ?? false,
         driverSelfie = j['driverSelfie'] ?? false,
         riderSelfie = j['riderSelfie'] ?? false,
         licenseCheck = j['licenseCheck'] ?? false,
@@ -106,8 +109,17 @@ class Quote {
   final String code, name, currency;
   final int fare, fareBeforeDiscount, discount, distanceM, durationS, seats, minOffer;
   final double surge;
+  /// Utilitaires : description, capacité, suppléments (déménageurs, étages, assurance)
+  final String? description;
+  final int? capacityKg;
+  final double? volumeM3;
+  final int extrasTotal;
   Quote.fromJson(Map<String, dynamic> j)
-      : code = j['vehicleClassCode'],
+      : description = j['description'],
+        capacityKg = j['capacityKg'],
+        volumeM3 = (j['volumeM3'] as num?)?.toDouble(),
+        extrasTotal = (j['extras']?['total'] as num?)?.toInt() ?? 0,
+        code = j['vehicleClassCode'],
         name = j['name'],
         currency = j['currency'],
         fare = j['fare'],

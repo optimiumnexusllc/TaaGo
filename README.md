@@ -15,7 +15,7 @@ Plateforme complète de réservation de courses pour Bamako et l'Afrique de l'Ou
   <img alt="Redis" src="https://img.shields.io/badge/Redis-temps%20r%C3%A9el-DC382D?logo=redis&logoColor=white"/>
   <a href="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/ci.yml/badge.svg"/></a>
   <a href="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/deploy.yml"><img alt="Déploiement" src="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/deploy.yml/badge.svg"/></a>
-  <img alt="Tests" src="https://img.shields.io/badge/tests%20e2e-142%20r%C3%A9ussis-2EA44F"/>
+  <img alt="Tests" src="https://img.shields.io/badge/tests%20e2e-167%20r%C3%A9ussis-2EA44F"/>
   <img alt="Pays" src="https://img.shields.io/badge/lancement-Mali-F59E0B"/>
 </p>
 
@@ -35,7 +35,8 @@ Plateforme complète de réservation de courses pour Bamako et l'Afrique de l'Ou
 ## ✨ En bref
 
 - 💵 **Paiement local** : espèces, Orange Money, Moov Money, Wave, et d'autres moyens de paiement africains via un agrégateur.
-- 🏍️ **Tous les véhicules** : motos-taxis, tricycles, voitures éco et confort, livraison de colis.
+- 🏍️ **Tous les véhicules** : motos-taxis, tricycles, voitures éco et confort, camionnettes, camions de déménagement, porteurs 10 t, semi-remorques 30 t.
+- 📦 **Quatre services** : courses, **livraison de colis**, **déménagement** (déménageurs, étages, assurance) et **fret** (poids, volume, réservation jusqu'à 30 jours), avec photo du chargement et code de livraison.
 - 🤝 **Prix fixe ou négocié** : le passager propose son prix, les chauffeurs font une offre.
 - 🛡️ **Confiance** : appels masqués, selfie du chauffeur avant service, permis vérifiés, bouton SOS, suivi partagé.
 - ⚖️ **Équité** : forfaits sans commission, « passager absent » sans pénalité, contestations traitées par l'équipe.
@@ -155,6 +156,19 @@ Ces ajouts répondent aux points où les grandes plateformes sont le plus critiq
 | **Effet de réseau** | Carte des zones où des passagers attendent ou n'ont pas trouvé de chauffeur dans l'heure, mise à jour chaque minute dans l'app chauffeur |
 | **Souveraineté** | Région d'hébergement déclarée, serveur de cartes configurable (auto-hébergeable), polices embarquées dans l'app (plus aucun appel à Google Fonts), export complet de ses données par chaque utilisateur |
 | **Conformité** | Raison sociale et n° d'autorisation d'exploiter affichés dans les apps |
+
+## Version 8 : colis, déménagement, fret
+
+| | |
+|---|---|
+| **Quatre services** | Course, colis, déménagement, fret : chaque catégorie de véhicule déclare les services qu'elle assure, l'app ne propose que les véhicules adaptés |
+| **Flotte utilitaire** | Camionnette 12 m³ / 1,2 t, camion de déménagement 20 m³ / 3,5 t, porteur 10 t, semi-remorque 30 t (tarifs et capacités réglables dans *Villes & tarifs*) |
+| **Prix transparent** | Trajet + déménageurs (par personne) + étages sans ascenseur + assurance facultative en % de la valeur déclarée ; détail affiché avant de commander, conservé au prix final |
+| **Capacité** | Un véhicule trop petit (poids, volume, déménageurs) n'est pas proposé ; la raison est expliquée ; chargement hors flotte refusé clairement |
+| **Preuves** | Photo du chargement obligatoire avant le départ et à la livraison (chiffrées, liens signés), code de livraison remis par le client ou son contact à l'arrivée |
+| **Permis poids lourd** | Un chauffeur ne peut être validé sur un camion sans la catégorie exigée (C, CE) |
+| **Réservation longue** | Déménagements et fret réservables jusqu'à 30 jours à l'avance ; prix négociable pour les gros transports |
+| **Options de marque** | Déménagement et fret activables séparément pour chaque marque et chaque pays |
 
 ## Historique des versions
 
@@ -334,7 +348,7 @@ Le code est prêt, mais ces éléments ne peuvent pas être fournis par le logic
 
 ## Tests réalisés
 
-`npm run test:e2e` lance six suites (142 vérifications ; la 6e, `e2e-trust.js`, en compte 38 sur la version 7). La première, `e2e-ride-flow.js`, déroule 22 vérifications de bout en bout sur une vraie base de données :
+`npm run test:e2e` lance sept suites (167 vérifications ; `e2e-trust.js` en compte 38 pour la version 7, `e2e-logistics.js` 25 pour la version 8). La première, `e2e-ride-flow.js`, déroule 22 vérifications de bout en bout sur une vraie base de données :
 - configuration de la marque, connexion OTP passager et chauffeur ;
 - validation du chauffeur, devis ;
 - offre en temps réel, acceptation, refus d'un mauvais code de démarrage ;

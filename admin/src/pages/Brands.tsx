@@ -94,6 +94,8 @@ export default function Brands() {
               {([
                 ['negotiation', 'Prix proposé par le passager (offres des chauffeurs)'],
                 ['delivery', 'Envoi de colis'],
+                ['moving', 'Déménagement (camionnettes, camions, déménageurs)'],
+                ['freight', 'Fret (camions porteurs, semi-remorques)'],
                 ['scheduled', 'Réservation à l’avance'],
                 ['multiStop', 'Arrêts intermédiaires'],
                 ['driverSubscriptions', 'Forfaits chauffeur sans commission'],

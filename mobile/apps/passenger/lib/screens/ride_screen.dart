@@ -199,7 +199,7 @@ class _RideScreenState extends State<RideScreen> {
               markers: [
                 pin(_ride.pickup, b.primary, Icons.my_location, size: 32),
                 pin(_ride.dropoff, Colors.red.shade700, Icons.location_on),
-                if (_driverPos != null) vehicleMarker(_driverPos!, b.primary, icon: _ride.raw['vehicleClassCode'] == 'moto' ? Icons.two_wheeler : Icons.local_taxi),
+                if (_driverPos != null) vehicleMarker(_driverPos!, b.primary, icon: vehicleIcon(_ride.raw['vehicleClassCode'])),
               ],
             ),
           ),
@@ -295,10 +295,33 @@ class _RideScreenState extends State<RideScreen> {
               ]),
             ),
           const SizedBox(height: 8),
-          if (_ride.serviceType == 'delivery' && _ride.deliveryCode != null)
+          if (_ride.serviceType != 'ride' && _ride.deliveryCode != null)
             Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: Text('Code de remise du colis : ${_ride.deliveryCode} (envoyé au destinataire par SMS)', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700)),
+              child: Text(
+                _ride.serviceType == 'delivery'
+                    ? 'Code de remise du colis : ${_ride.deliveryCode} (envoyé au destinataire par SMS)'
+                    : 'Code de livraison : ${_ride.deliveryCode} — à donner au chauffeur une fois tout déchargé',
+                textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700)),
+            ),
+          if (_ride.raw['cargo'] != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text('${serviceInfo[_ride.serviceType]?.$1 ?? ''} : ${_ride.raw['cargo']['description']}\n${cargoSummary(Map<String, dynamic>.from(_ride.raw['cargo']))}', textAlign: TextAlign.center),
+            ),
+          if ((_ride.raw['proofPhotos'] as List?)?.isNotEmpty ?? false)
+            SizedBox(
+              height: 86,
+              child: ListView(scrollDirection: Axis.horizontal, children: [
+                for (final p in _ride.raw['proofPhotos'] as List)
+                  Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Column(children: [
+                      ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network(p['url'], width: 84, height: 60, fit: BoxFit.cover)),
+                      Text(p['stage'] == 'pickup' ? 'Chargement' : 'Livraison', style: const TextStyle(fontSize: 11)),
+                    ]),
+                  ),
+              ]),
             ),
           if (widget.config.features.chat)
             Padding(

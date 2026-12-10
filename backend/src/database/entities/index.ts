@@ -122,6 +122,47 @@ export interface TenantFeatures {
   riderSelfie: boolean;
   /** Permis vérifié auprès de l'autorité obligatoire pour valider un chauffeur */
   licenseCheck: boolean;
+  /** Déménagement (camionnette, camion, déménageurs) */
+  moving: boolean;
+  /** Fret : camions porteurs et semi-remorques */
+  freight: boolean;
+}
+
+/** Services proposés par la plateforme */
+export type ServiceType = 'ride' | 'delivery' | 'moving' | 'freight';
+export const SERVICE_TYPES: ServiceType[] = ['ride', 'delivery', 'moving', 'freight'];
+
+/** Chargement (déménagement, fret, gros colis) décrit par le client */
+export interface Cargo {
+  description: string;
+  /** general | fragile | palettes | materiaux | vehicule | conteneur | refrigere */
+  cargoType?: string;
+  weightKg?: number;
+  volumeM3?: number;
+  /** Déménageurs / manutentionnaires demandés */
+  helpers?: number;
+  /** Étages à monter/descendre (0 = rez-de-chaussée) et présence d'un ascenseur */
+  floorsPickup?: number;
+  elevatorPickup?: boolean;
+  floorsDropoff?: number;
+  elevatorDropoff?: boolean;
+  /** Valeur déclarée (assurance facultative, en unités de la devise) */
+  declaredValue?: number;
+}
+
+/** Détail des suppléments facturés (en unités de la devise) */
+export interface CargoExtras {
+  helpers: number;
+  floors: number;
+  insurance: number;
+  total: number;
+}
+
+/** Photo preuve (chargement au départ, livraison à l'arrivée) */
+export interface ProofPhoto {
+  stage: 'pickup' | 'dropoff';
+  file: string;
+  at: string;
 }
 
 export const DEFAULT_FEATURES: TenantFeatures = {
@@ -136,6 +177,8 @@ export const DEFAULT_FEATURES: TenantFeatures = {
   driverSelfie: true,
   riderSelfie: false,
   licenseCheck: true,
+  moving: true,
+  freight: true,
 };
 
 export interface PaymentProviderConfig {
@@ -219,6 +262,20 @@ export class VehicleClass {
   @Column({ type: 'int', default: 50 }) roundTo!: number;
   @Column({ type: 'int', default: 0 }) sortOrder!: number;
   @Column({ default: true }) active!: boolean;
+  /** Services assurés par cette catégorie (ride, delivery, moving, freight) */
+  @Column('text', { array: true, default: '{ride,delivery}' }) services!: ServiceType[];
+  /** Charge utile et volume (véhicules utilitaires) : au-delà, la catégorie n'est pas proposée */
+  @Column({ type: 'int', nullable: true }) capacityKg?: number | null;
+  @Column({ type: 'double precision', nullable: true }) volumeM3?: number | null;
+  /** Déménageurs : nombre maximum et prix par personne */
+  @Column({ type: 'int', default: 0 }) maxHelpers!: number;
+  @Column({ type: 'int', default: 0 }) helperFee!: number;
+  /** Supplément par étage sans ascenseur (départ + arrivée) */
+  @Column({ type: 'int', default: 0 }) floorFee!: number;
+  /** Assurance facultative : taux en points de base de la valeur déclarée (100 = 1 %) */
+  @Column({ type: 'int', default: 0 }) insuranceRateBps!: number;
+  /** Catégories de permis acceptées (ex. {C,CE}) ; vide = toutes */
+  @Column('text', { array: true, default: '{}' }) licenseCategories!: string[];
 }
 
 /** Majoration (heures de pointe, pluie, évènement) par ville et catégorie */
@@ -372,7 +429,12 @@ export class Ride {
   @Column() vehicleClassCode!: string;
   @Column({ type: 'enum', enum: RideStatus, default: RideStatus.SEARCHING }) status!: RideStatus;
   /** ride = transport de personnes ; delivery = colis */
-  @Column({ default: 'ride' }) serviceType!: 'ride' | 'delivery';
+  @Column({ default: 'ride' }) serviceType!: ServiceType;
+  /** Chargement (déménagement, fret) et suppléments facturés */
+  @Column('jsonb', { nullable: true }) cargo?: Cargo | null;
+  @Column('jsonb', { nullable: true }) extras?: CargoExtras | null;
+  /** Photos preuves (chargement, livraison) : fichiers chiffrés */
+  @Column('jsonb', { default: [] }) proofPhotos!: ProofPhoto[];
   /** fixed = prix calculé ; offer = prix proposé par le passager et négocié */
   @Column({ default: 'fixed' }) pricingMode!: 'fixed' | 'offer';
   @Column({ type: 'int', nullable: true }) offeredFare?: number | null;

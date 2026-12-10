@@ -30,3 +30,4 @@ reset && bash scripts/restart-api.sh && node test/e2e-hardening.js
 reset && bash scripts/restart-api.sh && node test/e2e-fraud.js
 reset && bash scripts/restart-api.sh && node test/e2e-security.js
 reset && bash scripts/restart-api.sh && node test/e2e-trust.js
+reset && bash scripts/restart-api.sh && node test/e2e-logistics.js

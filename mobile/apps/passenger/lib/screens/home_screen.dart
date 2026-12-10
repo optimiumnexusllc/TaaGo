@@ -32,7 +32,9 @@ class _HomeScreenState extends State<HomeScreen> {
   List<Map<String, dynamic>> _places = [];
 
   // options
-  String _service = 'ride'; // ride | delivery
+  String _service = 'ride'; // ride | delivery | moving | freight
+  Map<String, dynamic>? _cargo; // déménagement, fret
+  bool get _heavy => _service == 'moving' || _service == 'freight';
   bool _offerMode = false;
   int? _offer;
   DateTime? _scheduledAt;
@@ -105,11 +107,33 @@ class _HomeScreenState extends State<HomeScreen> {
         'dropoffLng': _dropoff!.point.longitude,
         if (_stops.isNotEmpty) 'stops': _stops.map((s) => {'lat': s.point.latitude, 'lng': s.point.longitude, 'address': s.label}).toList(),
         if (_promo != null && !_offerMode) 'promoCode': _promo,
+        'serviceType': _service,
+        if (_heavy && _cargo != null) 'cargo': _cargo,
       };
 
   Quote? get _q => _quotes?.firstWhere((q) => q.code == _selected, orElse: () => _quotes!.first);
 
+  /// Choix du service : déménagement et fret demandent d'abord la description du chargement
+  Future<void> _pickService(String s) async {
+    if (s == 'moving' || s == 'freight') {
+      final c = await showCargoSheet(context, s, _service == s ? _cargo : null);
+      if (c == null) return;
+      setState(() { _service = s; _cargo = c; _offerMode = false; });
+    } else {
+      setState(() { _service = s; _cargo = null; });
+    }
+    if (_pickup != null && _dropoff != null) _quote();
+  }
+
+  Future<void> _editCargo() async {
+    final c = await showCargoSheet(context, _service, _cargo);
+    if (c == null) return;
+    setState(() => _cargo = c);
+    if (_dropoff != null) _quote();
+  }
+
   Future<void> _quote() async {
+    if (_heavy && _cargo == null) return _editCargo();
     setState(() => _busy = true);
     try {
       final r = await Api.I.post('/rides/quote', _trip);
@@ -117,6 +141,8 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _quotes = qs;
         if (!qs.any((q) => q.code == _selected)) _selected = _service == 'delivery' && qs.any((q) => q.code == 'moto') ? 'moto' : qs.first.code;
+        final none = (r['unavailable'] as List?) ?? const [];
+        if (none.isNotEmpty && _heavy) toast(context, 'Non proposés : ${none.map((u) => '${u['name']} (${u['reason']})').join(', ')}');
         _offer = _q!.fare;
       });
     } catch (e) {
@@ -140,11 +166,12 @@ class _HomeScreenState extends State<HomeScreen> {
         'paymentMethod': _payment,
         'pickupAddress': _pickup!.label,
         'dropoffAddress': _dropoff!.label,
-        'serviceType': _service,
         if (_offerMode) ...{'pricingMode': 'offer', 'offeredFare': _offer},
         if (_scheduledAt != null) 'scheduledAt': _scheduledAt!.toUtc().toIso8601String(),
         if (_riderPhone != null) ...{'riderName': _riderName, 'riderPhone': _riderPhone},
         if (_service == 'delivery') ...{'recipientName': _recipientName, 'recipientPhone': _recipientPhone, 'packageDescription': _package},
+        // déménagement / fret : contact à l'arrivée facultatif (il reçoit le code de livraison)
+        if (_heavy && _recipientPhone != null) ...{'recipientName': _recipientName, 'recipientPhone': _recipientPhone},
       });
       final ride = RideView(Map<String, dynamic>.from(r));
       if (ride.status == 'scheduled') {
@@ -213,11 +240,11 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _deliverySheet() async {
-    final name = await _input('Destinataire', 'Prénom et nom', initial: _recipientName);
+    final name = await _input(_heavy ? 'Contact à l’arrivée' : 'Destinataire', 'Prénom et nom', initial: _recipientName);
     if (name == null || name.isEmpty) return;
-    final phone = await _input('Téléphone du destinataire', 'Il recevra le code de remise par SMS', type: TextInputType.phone, initial: _recipientPhone);
+    final phone = await _input(_heavy ? 'Téléphone du contact' : 'Téléphone du destinataire', 'Il recevra le code de livraison par SMS', type: TextInputType.phone, initial: _recipientPhone);
     if (phone == null || phone.isEmpty) return;
-    final pkg = await _input('Contenu du colis', 'Ex. documents, vêtements…', initial: _package);
+    final pkg = _heavy ? null : await _input('Contenu du colis', 'Ex. documents, vêtements…', initial: _package);
     setState(() { _recipientName = name; _recipientPhone = phone; _package = pkg; });
   }
 
@@ -287,14 +314,26 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Row(children: [
               Builder(builder: (ctx) => FloatingActionButton.small(heroTag: 'menu', backgroundColor: Palette.surface, onPressed: () => Scaffold.of(ctx).openDrawer(), child: const Icon(Icons.menu))),
               const SizedBox(width: 8),
-              if (f.delivery)
-                SegmentedButton<String>(
-                  style: SegmentedButton.styleFrom(backgroundColor: Palette.surface, selectedBackgroundColor: b.primary.withValues(alpha: .2)),
-                  segments: const [ButtonSegment(value: 'ride', label: Text('Course'), icon: Icon(Icons.local_taxi)), ButtonSegment(value: 'delivery', label: Text('Colis'), icon: Icon(Icons.inventory_2))],
-                  selected: {_service},
-                  onSelectionChanged: (v) => setState(() { _service = v.first; if (_quotes != null) _quote(); }),
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(children: [
+                    for (final s in ['ride', if (f.delivery) 'delivery', if (f.moving) 'moving', if (f.freight) 'freight'])
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ChoiceChip(
+                          avatar: Icon(serviceInfo[s]!.$2, size: 18),
+                          label: Text(serviceInfo[s]!.$1),
+                          selected: _service == s,
+                          backgroundColor: Palette.surface,
+                          selectedColor: b.primary.withValues(alpha: .25),
+                          onSelected: (_) => _pickService(s),
+                        ),
+                      ),
+                  ]),
                 ),
-              const Spacer(),
+              ),
+              const SizedBox(width: 8),
               FloatingActionButton.small(heroTag: 'loc', backgroundColor: Palette.surface, onPressed: _locate, child: const Icon(Icons.gps_fixed)),
             ]),
           ),
@@ -394,6 +433,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Icon(x.code == 'moto' ? Icons.two_wheeler : x.code == 'tricycle' ? Icons.local_shipping : Icons.directions_car, color: b.primary),
                   Text(x.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  if (_heavy && (x.capacityKg != null || x.volumeM3 != null))
+                    Text([if (x.capacityKg != null) '${x.capacityKg} kg', if (x.volumeM3 != null) '${x.volumeM3!.toStringAsFixed(0)} m³'].join(' · '), style: const TextStyle(fontSize: 11.5)),
+                  if (x.extrasTotal > 0) Text('dont ${formatMoney(x.extrasTotal, x.currency)} de suppléments', style: const TextStyle(fontSize: 11.5)),
                   Text(formatMoney(x.fare, x.currency), style: const TextStyle(fontWeight: FontWeight.w800)),
                   if (x.surge > 1) const Text('Forte demande', style: TextStyle(fontSize: 11, color: Colors.orange)),
                 ]),
@@ -427,6 +469,8 @@ class _HomeScreenState extends State<HomeScreen> {
         if (f.scheduled) InputChip(avatar: const Icon(Icons.schedule, size: 18), label: Text(_scheduledAt == null ? 'Maintenant' : 'Le ${_scheduledAt!.day}/${_scheduledAt!.month} à ${_scheduledAt!.hour}h${_scheduledAt!.minute.toString().padLeft(2, '0')}'), onPressed: _schedule, onDeleted: _scheduledAt == null ? null : () => setState(() => _scheduledAt = null)),
         if (_service == 'ride') InputChip(avatar: const Icon(Icons.person_add_alt, size: 18), label: Text(_riderName == null ? 'Pour moi' : 'Pour $_riderName'), onPressed: _forSomeone, onDeleted: _riderName == null ? null : () => setState(() => _riderName = _riderPhone = null)),
         if (_service == 'delivery') InputChip(avatar: const Icon(Icons.inventory_2, size: 18), label: Text(_recipientName == null ? 'Destinataire' : 'À $_recipientName'), onPressed: _deliverySheet),
+        if (_heavy) InputChip(avatar: Icon(serviceInfo[_service]!.$2, size: 18), label: Text(cargoSummary(_cargo).isEmpty ? 'Chargement' : cargoSummary(_cargo)), onPressed: _editCargo),
+        if (_heavy) InputChip(avatar: const Icon(Icons.person_pin_circle_outlined, size: 18), label: Text(_recipientName == null ? 'Contact à l’arrivée' : 'À $_recipientName'), onPressed: _deliverySheet),
         if (!_offerMode) InputChip(avatar: const Icon(Icons.local_offer_outlined, size: 18), label: Text(_promo ?? tr('promo')), onPressed: _askPromo),
       ]),
       const SizedBox(height: 6),
@@ -440,9 +484,9 @@ class _HomeScreenState extends State<HomeScreen> {
       GradientButton(
         branding: c.branding,
         busy: _busy,
-        icon: _service == 'delivery' ? Icons.inventory_2 : Icons.bolt,
+        icon: _service == 'ride' ? Icons.bolt : serviceInfo[_service]!.$2,
         onPressed: _order,
-        label: _scheduledAt != null ? 'Réserver' : _offerMode ? 'Proposer ${formatMoney(_offer ?? q.fare, q.currency)}' : _service == 'delivery' ? 'Envoyer le colis' : tr('order'),
+        label: _scheduledAt != null ? 'Réserver' : _offerMode ? 'Proposer ${formatMoney(_offer ?? q.fare, q.currency)}' : _service == 'ride' ? tr('order') : serviceInfo[_service]!.$3,
       ),
     ];
   }

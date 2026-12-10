@@ -23,7 +23,20 @@ export default function RideDetail() {
     ['Statut', <Status s={r.status} />],
     ...(r.flags?.length ? [['⚠ Signalements', <div className="row">{r.flags.map((f: string) => <span key={f} className="badge warn">{FLAG_LABEL(f)}</span>)}</div>] as [string, any]] : []),
     ['Catégorie', r.vehicleClassCode],
-    ['Service', r.serviceType === 'delivery' ? `Colis : ${r.packageDescription ?? ''} → ${r.recipientName ?? ''} ${r.recipientPhone ?? ''}` : 'Transport de personne'],
+    ['Service', r.serviceType === 'delivery' ? `Colis : ${r.packageDescription ?? ''} → ${r.recipientName ?? ''} ${r.recipientPhone ?? ''}`
+      : r.serviceType === 'moving' ? 'Déménagement' : r.serviceType === 'freight' ? 'Fret' : 'Transport de personne'],
+    ...(r.cargo ? [['Chargement', <div>
+      <div><b>{r.cargo.description}</b>{r.cargo.cargoType && r.cargo.cargoType !== 'general' && <> <span className="badge info">{r.cargo.cargoType}</span></>}</div>
+      <div className="muted">{[r.cargo.weightKg && `${r.cargo.weightKg} kg`, r.cargo.volumeM3 && `${r.cargo.volumeM3} m³`, r.cargo.helpers && `${r.cargo.helpers} déménageur(s)`,
+        r.cargo.floorsPickup != null && `départ : ${r.cargo.floorsPickup}e étage${r.cargo.elevatorPickup ? ' (ascenseur)' : ''}`,
+        r.cargo.floorsDropoff != null && `arrivée : ${r.cargo.floorsDropoff}e étage${r.cargo.elevatorDropoff ? ' (ascenseur)' : ''}`,
+        r.cargo.declaredValue && `valeur déclarée ${money(r.cargo.declaredValue, currency)}`].filter(Boolean).join(' · ')}</div>
+    </div>] as [string, any]] : []),
+    ...(r.extras?.total ? [['Suppléments', `${money(r.extras.total, currency)} (déménageurs ${money(r.extras.helpers, currency)} · étages ${money(r.extras.floors, currency)} · assurance ${money(r.extras.insurance, currency)})`] as [string, any]] : []),
+    ...(r.proofPhotos?.length ? [['Photos preuves', <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>{r.proofPhotos.map((p: any, i: number) => (
+      <a key={i} href={p.url} target="_blank" rel="noreferrer" style={{ textAlign: 'center' }}>
+        <img src={p.url} alt={p.stage} style={{ width: 120, height: 90, objectFit: 'cover', borderRadius: 10, display: 'block' }} />
+        <span className="muted">{p.stage === 'pickup' ? 'Chargement' : 'Livraison'} · {dt(p.at)}</span></a>))}</div>] as [string, any]] : []),
     ['Tarification', r.pricingMode === 'offer' ? `Prix proposé ${money(r.offeredFare, currency)} (recommandé ${money(r.recommendedFare, currency)})` : 'Prix calculé'],
     ...(r.scheduledAt ? [['Réservée pour', dt(r.scheduledAt)] as [string, any]] : []),
     ...(r.riderName ? [['Pour un proche', `${r.riderName} ${r.riderPhone ?? ''}`] as [string, any]] : []),

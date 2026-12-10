@@ -4,6 +4,13 @@ import { Field, Modal, Page, useLoad } from '../components/ui';
 import { useApp } from '../store';
 
 const NUM = ['baseFare', 'perKm', 'perMinute', 'minimumFare', 'bookingFee', 'cancellationFee', 'roundTo', 'seats', 'sortOrder'] as const;
+/** Véhicules utilitaires : capacité et suppléments (déménagement, fret) */
+const CARGO_NUM = ['capacityKg', 'volumeM3', 'maxHelpers', 'helperFee', 'floorFee', 'insuranceRateBps'] as const;
+const CARGO_LABEL: Record<(typeof CARGO_NUM)[number], string> = {
+  capacityKg: 'Charge utile (kg)', volumeM3: 'Volume (m³)', maxHelpers: 'Déménageurs maximum', helperFee: 'Prix par déménageur',
+  floorFee: 'Supplément par étage sans ascenseur', insuranceRateBps: 'Assurance (points de base : 100 = 1 %)',
+};
+export const SERVICES: [string, string][] = [['ride', 'Passagers'], ['delivery', 'Colis'], ['moving', 'Déménagement'], ['freight', 'Fret']];
 const NUM_LABEL: Record<string, string> = {
   baseFare: 'Prise en charge', perKm: 'Prix / km', perMinute: 'Prix / minute', minimumFare: 'Prix minimum',
   bookingFee: 'Frais de réservation', cancellationFee: 'Frais d’annulation', roundTo: 'Arrondi', seats: 'Places', sortOrder: 'Ordre',
@@ -84,6 +91,22 @@ export default function Pricing() {
                 <input type="number" value={vc[k]} onChange={(e) => setVc({ ...vc, [k]: Math.round(Number(e.target.value)) })} />
               </Field>
             ))}
+            <Field label="Services assurés">
+              <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>{SERVICES.map(([k, l]) => (
+                <label key={k} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <input type="checkbox" checked={(vc.services ?? ['ride', 'delivery']).includes(k)}
+                    onChange={(e) => { const cur: string[] = vc.services ?? ['ride', 'delivery']; setVc({ ...vc, services: e.target.checked ? [...cur, k] : cur.filter((x) => x !== k) }); }} /> {l}
+                </label>))}</div>
+            </Field>
+            {CARGO_NUM.map((k) => (
+              <Field key={k} label={CARGO_LABEL[k]}>
+                <input type="number" step={k === 'volumeM3' ? 0.5 : 1} value={vc[k] ?? ''} placeholder={['capacityKg', 'volumeM3'].includes(k) ? 'sans limite' : '0'}
+                  onChange={(e) => setVc({ ...vc, [k]: e.target.value === '' ? (['capacityKg', 'volumeM3'].includes(k) ? null : 0) : Number(e.target.value) })} />
+              </Field>
+            ))}
+            <Field label="Permis exigé (ex. C, CE ; vide = tous)">
+              <input value={(vc.licenseCategories ?? []).join(', ')} onChange={(e) => setVc({ ...vc, licenseCategories: e.target.value.toUpperCase().split(/[\s,;]+/).filter(Boolean) })} />
+            </Field>
             <Field label="Active"><select value={String(vc.active)} onChange={(e) => setVc({ ...vc, active: e.target.value === 'true' })}><option value="true">Oui</option><option value="false">Non</option></select></Field>
           </div>
           <p className="muted">Exemple 5 km · 15 min : <b>{money(sim(vc), currency)}</b> (avant arrondi et majoration)</p>

@@ -260,6 +260,13 @@ class _DriverHomeState extends State<DriverHome> {
   }
 
   Future<void> _start() async {
+    final r = _ride!;
+    // déménagement / fret : photo de l'état du chargement avant de partir (litiges, assurance)
+    if ((r.serviceType == 'moving' || r.serviceType == 'freight') && !((r.raw['proofPhotos'] as List?) ?? const []).any((p) => p['stage'] == 'pickup')) {
+      if (!await captureProof(context, r.id, 'pickup')) return;
+      await _loadCurrent();
+    }
+    if (!mounted) return;
     final ctl = TextEditingController();
     final pin = await showDialog<String>(
       context: context,
@@ -286,12 +293,19 @@ class _DriverHomeState extends State<DriverHome> {
 
   Future<void> _complete() async {
     String? code;
-    if (_ride!.serviceType == 'delivery') {
+    final r = _ride!;
+    final heavy = r.serviceType == 'moving' || r.serviceType == 'freight';
+    // déménagement / fret : photo du chargement livré avant de terminer
+    if (heavy && !((r.raw['proofPhotos'] as List?) ?? const []).any((p) => p['stage'] == 'dropoff')) {
+      if (!await captureProof(context, r.id, 'dropoff')) return;
+      await _loadCurrent();
+    }
+    if (r.serviceType != 'ride') {
       final ctl = TextEditingController();
       code = await showDialog<String>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Code du destinataire'),
+          title: Text(r.serviceType == 'delivery' ? 'Code du destinataire' : 'Code de livraison du client'),
           content: TextField(controller: ctl, keyboardType: TextInputType.number, maxLength: 4, autofocus: true, textAlign: TextAlign.center, style: const TextStyle(fontSize: 28, letterSpacing: 10)),
           actions: [FilledButton(onPressed: () => Navigator.pop(ctx, ctl.text), child: const Text('Valider la remise'))],
         ),
@@ -408,6 +422,15 @@ class _DriverHomeState extends State<DriverHome> {
       header,
       fare,
       if (r.serviceType == 'delivery') Text('📦 Colis pour ${r.raw['recipientName'] ?? ''} · ${r.raw['packageDescription'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w600)),
+      if (r.raw['cargo'] != null) ...[
+        Text('${r.serviceType == 'moving' ? '🛋️ Déménagement' : '🚛 Fret'} : ${r.raw['cargo']['description']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+        Text(cargoSummary(Map<String, dynamic>.from(r.raw['cargo']))),
+        if (r.isActive)
+          Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+            onPressed: () async { await captureProof(context, r.id, r.status == 'in_progress' ? 'dropoff' : 'pickup'); await _loadCurrent(); },
+            icon: const Icon(Icons.photo_camera_outlined),
+            label: Text('Photos preuves : ${((r.raw['proofPhotos'] as List?) ?? const []).length}'))),
+      ],
       if (r.raw['riderName'] != null)
         Row(children: [
           Expanded(child: Text('👤 Passager : ${r.raw['riderName']}')),
@@ -442,7 +465,8 @@ class _DriverHomeState extends State<DriverHome> {
         ]);
       case 'in_progress':
         if (r.stops.isNotEmpty) children.add(Text('Arrêts : ${r.stops.map((x) => x['address'] ?? '').join(' → ')}'));
-        children.add(FilledButton(onPressed: _busy ? null : _complete, child: Text(r.serviceType == 'delivery' ? 'Remettre le colis' : tr('finish'))));
+        children.add(FilledButton(onPressed: _busy ? null : _complete,
+            child: Text(switch (r.serviceType) { 'delivery' => 'Remettre le colis', 'moving' || 'freight' => 'Livraison terminée', _ => tr('finish') })));
       case 'completed':
         final paid = r.paymentStatus == 'succeeded';
         children.addAll([
@@ -485,11 +509,13 @@ class _DriverHomeState extends State<DriverHome> {
                 Row(children: [
                   Text(formatMoney(price, o['currency']), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
                   const SizedBox(width: 8),
-                  if (o['serviceType'] == 'delivery') const Chip(label: Text('Colis')),
+                  if (o['serviceType'] != null && o['serviceType'] != 'ride') Chip(label: Text(serviceInfo[o['serviceType']]?.$1 ?? '')),
                   const Spacer(),
                   Text('à ${((o['distanceToPickupM'] as num) / 1000).toStringAsFixed(1)} km'),
                 ]),
                 Text('📍 ${o['pickup']['address']}\n🏁 ${o['dropoff']['address']} · ${((o['tripDistanceM'] as num) / 1000).toStringAsFixed(1)} km'),
+                if (o['cargo'] != null) Text('${o['cargo']['description']}\n${cargoSummary(Map<String, dynamic>.from(o['cargo']))}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                if (o['scheduledAt'] != null) Text('🗓️ Prévu le ${DateTime.parse(o['scheduledAt']).toLocal().toString().substring(0, 16)}'),
                 const SizedBox(height: 8),
                 sent
                     ? const Text('Offre envoyée, en attente du passager…', textAlign: TextAlign.center)
