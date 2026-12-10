@@ -97,12 +97,17 @@ jobs:
         run: |
           docker run -d --name admin-test -p 8080:80 -e API_URL=https://api.exemple.test "$IMAGE"
           for _ in $(seq 1 20); do curl -fsS http://127.0.0.1:8080/ >/dev/null 2>&1 && break; sleep 1; done
-          curl -fsS http://127.0.0.1:8080/ | grep -q '<div id="root">'
-          curl -fsS http://127.0.0.1:8080/config.js | tee /dev/stderr | grep -q 'https://api.exemple.test'
-          curl -fsS http://127.0.0.1:8080/rides/123 | grep -q '<div id="root">'   # routes de l'application
-          curl -fsSI http://127.0.0.1:8080/ | grep -qi 'content-security-policy'
-          docker logs admin-test
+          rc=0
+          check() { if eval "$2" >/dev/null 2>&1; then echo "✓ $1"; else echo "✗ $1"; rc=1; fi; }
+          check "page servie" "curl -fsS http://127.0.0.1:8080/ | grep -q 'id=\"root\"'"
+          check "config.js relié à l'API" "curl -fsS http://127.0.0.1:8080/config.js | grep -q 'https://api.exemple.test'"
+          check "routes de l'application" "curl -fsS http://127.0.0.1:8080/rides/123 | grep -q 'id=\"root\"'"
+          check "CSP sur la page" "curl -fsSI http://127.0.0.1:8080/ | grep -qi '^content-security-policy'"
+          check "anti-clickjacking sur la page" "curl -fsSI http://127.0.0.1:8080/ | grep -qi '^x-frame-options: DENY'"
+          check "en-têtes aussi sur config.js" "curl -fsSI http://127.0.0.1:8080/config.js | grep -qi '^x-content-type-options'"
+          docker logs admin-test 2>&1 | tail -20
           docker rm -f admin-test
+          exit $rc
       - name: Analyse de vulnérabilités (bloquante si CRITIQUE corrigeable)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
