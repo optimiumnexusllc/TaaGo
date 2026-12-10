@@ -79,7 +79,6 @@ jobs:
     name: Apps mobiles (analyse)
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    continue-on-error: true   # le code Flutter n'a pas encore été compilé : non bloquant tant que la 1re analyse n'est pas propre
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
