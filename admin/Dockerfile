@@ -1,6 +1,6 @@
 # Back-office : image unique pour tous les environnements.
 # L'URL de l'API est fournie au démarrage (variable API_URL), pas à la construction.
-FROM node:22-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci

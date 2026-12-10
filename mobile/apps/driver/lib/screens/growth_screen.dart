@@ -93,7 +93,7 @@ class _GrowthScreenState extends State<GrowthScreen> {
                   Text(_ref!['rule']),
                   const SizedBox(height: 8),
                   OutlinedButton.icon(
-                    onPressed: () => Share.share('Rejoins ${widget.config.branding.appName} comme chauffeur ! Mon code de parrainage : ${_ref!['code']}'),
+                    onPressed: () => SharePlus.instance.share(ShareParams(text: 'Rejoins ${widget.config.branding.appName} comme chauffeur ! Mon code de parrainage : ${_ref!['code']}')),
                     icon: const Icon(Icons.share),
                     label: Text('Partager mon code ${_ref!['code']}'),
                   ),

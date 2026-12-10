@@ -1,5 +1,49 @@
 # Déploiement automatisé de TaaGo
 
+## ⚡ Installation tout-en-un (serveur neuf → plateforme en ligne)
+
+Sur un serveur **Ubuntu 22.04 ou 24.04** neuf (2 Go de RAM minimum, 4 Go conseillés), en root :
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/optimiumnexusllc/TaaGo/main/deploy/install.sh -o install.sh
+less install.sh          # relisez toujours un script avant de le lancer en root
+sudo bash install.sh     # 4 questions : domaine de l'API, domaine du back-office, e-mail HTTPS, e-mail admin
+```
+
+En une dizaine de minutes, le script fait tout, dans l'ordre :
+
+| # | Étape | Détail |
+|---|---|---|
+| 1 | Paramètres | Questions à l'écran, ou variables d'environnement avec `--yes` |
+| 2 | Configuration | Compose, Caddy et scripts téléchargés depuis ce dépôt (version figée par `--ref`) |
+| 3 | Sécurisation | Docker, pare-feu (SSH, HTTP, HTTPS), fail2ban, SSH par clé, mises à jour de sécurité automatiques, mémoire d'échange |
+| 4 | Secrets | Mot de passe de la base, clé de chiffrement des pièces, clé JWT et mot de passe admin générés ; valeurs de production sûres (aucun paiement ni appel simulé) |
+| 5 | Images | Accès à `ghcr.io` : paquets publics, ou jeton `GHCR_TOKEN` |
+| 6 | Déploiement | `deploy.sh` : sauvegarde, démarrage, attente de l'état sain, contrôles |
+| 7 | Données | Marque TaaGo Mali, ville de Bamako, catégories, forfaits, super-administrateur |
+| 8 | Déploiement continu | Clé SSH dédiée à GitHub Actions, et valeurs des secrets à copier dans `/root/taago-secrets-github.txt` |
+
+À la fin, il affiche l'adresse du back-office, l'identifiant et le mot de passe du super-administrateur (**une seule fois**), puis la liste de ce qui reste à faire : DNS, SMS, paiements.
+
+**Sans aucune question** (pour automatiser l'installation) :
+
+```bash
+sudo API_DOMAIN=api.taago.ml ADMIN_DOMAIN=admin.taago.ml ACME_EMAIL=tech@taago.ml \
+     ADMIN_EMAIL=admin@taago.ml GHCR_TOKEN=ghp_xxx bash install.sh --yes --version v1.0.0 --firebase ./firebase.json
+```
+
+**Relancer le script** met à jour la configuration et la version, sans toucher aux données ni aux secrets.
+
+**HTTPS.** Le certificat s'obtient tout seul dès que les DNS pointent vers le serveur. L'installation réussit même si ce n'est pas encore le cas : les contrôles interrogent directement les conteneurs.
+
+**Images privées ou publiques.** Après la première exécution du workflow « Déploiement », les images `taago-api` et `taago-admin` apparaissent dans **Packages**. Rendez-les publiques (*Package settings → Change visibility*), ou fournissez à l'installateur un jeton GitHub avec le droit `read:packages`.
+
+Une fois l'installation faite, les mises à jour suivantes passent par la chaîne GitHub décrite ci-dessous.
+
+---
+
+## La chaîne de livraison continue
+
 Chaque modification suit le même chemin, sans geste manuel sur le serveur :
 
 ```mermaid
@@ -28,6 +72,7 @@ flowchart LR
 | Retour arrière | Automatique si un contrôle échoue ; manuel en une commande | `deploy/scripts/rollback.sh` |
 | Surveillance | Contrôle toutes les 15 min, certificat HTTPS compris ; une panne ouvre un ticket GitHub, le retour à la normale le ferme | `.github/workflows/surveillance.yml` |
 | Dépendances | Pull requests hebdomadaires de mise à jour, testées par la CI | `.github/dependabot.yml` |
+| APK d'essai | Applications passager et chauffeur construites à chaque modification du code mobile, à installer directement | `.github/workflows/android.yml` |
 | Apps mobiles | AAB (Google Play) et APK signés sur un tag `mobile-vX.Y.Z` | `.github/workflows/mobile.yml` |
 
 **Une seule image pour tous les environnements.** L'adresse de l'API n'est plus figée dans le back-office au moment de la construction : elle est lue au démarrage du conteneur. L'image validée en préproduction est donc exactement celle qui part en production.
@@ -37,6 +82,8 @@ flowchart LR
 ## Mise en place (une fois, environ 1 heure)
 
 ### 1. Les serveurs
+
+> Le plus simple : l'**installation tout-en-un** ci-dessus prépare le serveur **et** produit les valeurs des secrets GitHub. Les étapes suivantes détaillent l'équivalent manuel.
 
 Prévoyez deux VPS Ubuntu 22.04 ou 24.04 : préproduction (2 Go de RAM suffisent) et production (4 Go). Ensuite, sur votre poste :
 

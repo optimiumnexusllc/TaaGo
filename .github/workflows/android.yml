@@ -1,0 +1,66 @@
+# Applications Android à installer pour les essais (APK), construites à chaque modification
+# du code mobile. Récupération : Actions → « Android » → exécution → Artifacts.
+# - préparation du projet natif (mobile/scripts/prepare-native.sh) : rien à versionner
+# - vraie compilation Gradle : révèle ce que l'analyse seule ne voit pas
+# Pour Google Play (AAB signé), voir le workflow « Apps mobiles » (tag mobile-vX.Y.Z).
+name: Android
+
+on:
+  push:
+    branches: [main]
+    paths: ["mobile/**", ".github/workflows/android.yml"]
+  pull_request:
+    paths: ["mobile/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: "URL de l'API intégrée aux APK (ex. https://api.taago.ml)"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    name: APK ${{ matrix.app }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [passenger, driver]
+    env:
+      API_URL: ${{ github.event.inputs.api_url || vars.API_URL_MOBILE || 'https://api.taago.ml' }}
+      TENANT_SLUG: ${{ vars.TENANT_SLUG || 'taago-ml' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: "17" }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Projet Android (permissions, minSdk, signature)
+        run: bash mobile/scripts/prepare-native.sh ${{ matrix.app }}
+      - name: Construction de l'APK
+        working-directory: mobile/apps/${{ matrix.app }}
+        run: |
+          flutter build apk --release --split-per-abi \
+            --dart-define=API_URL="$API_URL" --dart-define=TENANT_SLUG="$TENANT_SLUG" \
+            --build-number "${{ github.run_number }}"
+          ls -la build/app/outputs/flutter-apk/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: taago-${{ matrix.app }}-apk-${{ github.run_number }}
+          path: mobile/apps/${{ matrix.app }}/build/app/outputs/flutter-apk/*-release.apk
+          retention-days: 21
+      - name: Résumé
+        run: |
+          {
+            echo "### 📱 APK ${{ matrix.app }} prêt"
+            echo "- API : \`$API_URL\` · marque : \`$TENANT_SLUG\`"
+            echo "- Téléchargement : section **Artifacts** ci-dessous. Sur la plupart des téléphones : \`app-armeabi-v7a-release.apk\` ou \`app-arm64-v8a-release.apk\`."
+            echo "- Signature de test (debug) : pour l'installation directe, pas pour Google Play."
+          } >> "$GITHUB_STEP_SUMMARY"

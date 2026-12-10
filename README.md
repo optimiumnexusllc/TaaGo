@@ -15,7 +15,9 @@ Plateforme complète de réservation de courses pour Bamako et l'Afrique de l'Ou
   <img alt="Redis" src="https://img.shields.io/badge/Redis-temps%20r%C3%A9el-DC382D?logo=redis&logoColor=white"/>
   <a href="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/ci.yml/badge.svg"/></a>
   <a href="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/deploy.yml"><img alt="Déploiement" src="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/deploy.yml/badge.svg"/></a>
+  <a href="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/android.yml"><img alt="Android" src="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/android.yml/badge.svg"/></a>
   <img alt="Tests" src="https://img.shields.io/badge/tests%20e2e-167%20r%C3%A9ussis-2EA44F"/>
+  <img alt="Installation" src="https://img.shields.io/badge/installation-1%20commande-00F5A8"/>
   <img alt="Pays" src="https://img.shields.io/badge/lancement-Mali-F59E0B"/>
 </p>
 
@@ -25,6 +27,7 @@ Plateforme complète de réservation de courses pour Bamako et l'Afrique de l'Ou
   <a href="#-architecture">Architecture</a> ·
   <a href="#démarrage-local">Démarrage</a> ·
   <a href="#mise-en-production">Production</a> ·
+  <a href="#-installation-tout-en-un">Installation</a> ·
   <a href="DEPLOIEMENT.md">Déploiement</a> ·
   <a href="CONFIANCE-ET-SOUVERAINETE.md">Confiance &amp; souveraineté</a> ·
   <a href="SECURITY.md">Sécurité</a>
@@ -121,7 +124,7 @@ taago/
 ├── mobile/    Apps Flutter : packages/taago_core (partagé), apps/passenger, apps/driver
 ├── brand/     Logos, icônes, favicons, images de partage
 ├── docs/      Captures d'écran
-├── deploy/    Production : compose, Caddy, scripts (serveur, déploiement, retour arrière, sauvegardes)
+├── deploy/    Production : install.sh (tout-en-un), compose, Caddy, scripts (déploiement, retour arrière, sauvegardes)
 ├── .github/   CI, déploiement continu, surveillance, apps Android, Dependabot
 ├── Makefile   Raccourcis (make aide)
 ```
@@ -304,20 +307,36 @@ Compte de développement : `admin@taago.local` / `ChangezMoi2026!` (à remplacer
 
 ## Mise en production
 
-Le déploiement est **entièrement automatisé** : tests → images Docker → analyse de sécurité → préproduction à chaque push sur `main`, production à chaque tag `vX.Y.Z` après votre approbation, retour arrière automatique en cas d'échec, surveillance toutes les 15 minutes. Mise en place et usage quotidien : **[DEPLOIEMENT.md](DEPLOIEMENT.md)**.
+### ⚡ Installation tout-en-un
+
+Un serveur Ubuntu neuf → TaaGo en ligne, en **une commande** (sécurisation du serveur, HTTPS, base de données, sauvegardes, données initiales, super-administrateur, préparation du déploiement continu) :
 
 ```bash
-make release VERSION=v1.0.0     # publie une version (production après approbation)
-make retour-arriere SERVER=deploy@IP
+curl -fsSL https://raw.githubusercontent.com/optimiumnexusllc/TaaGo/main/deploy/install.sh -o install.sh
+sudo bash install.sh
 ```
 
-Essai local sur une seule machine, sans la chaîne automatisée :
+### 🔁 Livraison continue
+
+Ensuite, tout est automatique : tests → images Docker → analyse de sécurité → test de démarrage → **préproduction** à chaque push sur `main`, **production** à chaque tag `vX.Y.Z` après votre approbation. Un échec déclenche le retour automatique à la version précédente, et la plateforme est surveillée toutes les 15 minutes.
+
+```bash
+make release VERSION=v1.0.0               # publie une version (production après approbation)
+make retour-arriere SERVER=deploy@IP      # revient à la version précédente en quelques secondes
+```
+
+Guide complet : **[DEPLOIEMENT.md](DEPLOIEMENT.md)**.
+
+<details>
+<summary>Essai local sur une seule machine, sans la chaîne automatisée</summary>
 
 ```bash
 cp .env.example .env && cp backend/.env.example backend/.env   # remplir les deux
 docker compose up -d --build
 docker compose exec api node dist/database/seed.js
 ```
+</details>
+
 Caddy obtient les certificats HTTPS automatiquement pour `API_DOMAIN` et `ADMIN_DOMAIN`.
 
 Pour des itinéraires précis sans coût par requête, installez **OSRM** sur les données OpenStreetMap d'Afrique de l'Ouest (Geofabrik), puis mettez `ROUTING_PROVIDER=osrm`. Sans OSRM, l'estimation à vol d'oiseau × 1,35 fonctionne mais reste moins précise.
