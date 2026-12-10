@@ -54,7 +54,7 @@ Marker pin(LatLng p, Color color, IconData icon, {double size = 40}) => Marker(
         duration: const Duration(milliseconds: 600),
         curve: Curves.elasticOut,
         builder: (_, v, child) => Transform.scale(scale: v, alignment: Alignment.bottomCenter, child: child),
-        child: Icon(icon, color: color, size: size, shadows: [Shadow(color: color.withOpacity(.6), blurRadius: 16)]),
+        child: Icon(icon, color: color, size: size, shadows: [Shadow(color: color.withValues(alpha: .6), blurRadius: 16)]),
       ),
     );
 

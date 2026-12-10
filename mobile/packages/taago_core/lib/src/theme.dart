@@ -57,7 +57,7 @@ ThemeData brandTheme(Branding b, {Brightness brightness = Brightness.dark}) {
       titleTextStyle: TextStyle(fontFamily: kDisplayFont, package: 'taago_core', fontSize: 20, fontWeight: FontWeight.w700, color: dark ? Palette.ink : const Color(0xFF0B1220)),
     ),
     cardTheme: CardThemeData(
-      color: dark ? Palette.surface.withOpacity(.85) : Colors.white,
+      color: dark ? Palette.surface.withValues(alpha: .85) : Colors.white,
       elevation: 0,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: const BorderSide(color: Palette.line)),
     ),

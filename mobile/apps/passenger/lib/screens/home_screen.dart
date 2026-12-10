@@ -257,7 +257,7 @@ class _HomeScreenState extends State<HomeScreen> {
       drawer: Drawer(
         child: ListView(children: [
           DrawerHeader(
-            decoration: BoxDecoration(gradient: LinearGradient(colors: [b.primary.withOpacity(.25), Palette.violet.withOpacity(.2)])),
+            decoration: BoxDecoration(gradient: LinearGradient(colors: [b.primary.withValues(alpha: .25), Palette.violet.withValues(alpha: .2)])),
             child: Align(alignment: Alignment.bottomLeft, child: BrandLogo(branding: b, height: 40)),
           ),
           ListTile(leading: const Icon(Icons.history), title: Text(tr('history')), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HistoryScreen(config: c)))),
@@ -289,7 +289,7 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(width: 8),
               if (f.delivery)
                 SegmentedButton<String>(
-                  style: SegmentedButton.styleFrom(backgroundColor: Palette.surface, selectedBackgroundColor: b.primary.withOpacity(.2)),
+                  style: SegmentedButton.styleFrom(backgroundColor: Palette.surface, selectedBackgroundColor: b.primary.withValues(alpha: .2)),
                   segments: const [ButtonSegment(value: 'ride', label: Text('Course'), icon: Icon(Icons.local_taxi)), ButtonSegment(value: 'delivery', label: Text('Colis'), icon: Icon(Icons.inventory_2))],
                   selected: {_service},
                   onSelectionChanged: (v) => setState(() { _service = v.first; if (_quotes != null) _quote(); }),
@@ -308,10 +308,10 @@ class _HomeScreenState extends State<HomeScreen> {
     final b = c.branding;
     return Container(
       decoration: BoxDecoration(
-        color: Palette.surface.withOpacity(.96),
+        color: Palette.surface.withValues(alpha: .96),
         borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
         border: const Border(top: BorderSide(color: Palette.line)),
-        boxShadow: [BoxShadow(blurRadius: 40, color: b.primary.withOpacity(.12), offset: const Offset(0, -10))],
+        boxShadow: [BoxShadow(blurRadius: 40, color: b.primary.withValues(alpha: .12), offset: const Offset(0, -10))],
       ),
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
       child: SafeArea(
@@ -386,10 +386,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 padding: const EdgeInsets.all(10),
                 transform: Matrix4.translationValues(0, sel ? -4 : 0, 0),
                 decoration: BoxDecoration(
-                  color: sel ? b.primary.withOpacity(.12) : Palette.night2,
+                  color: sel ? b.primary.withValues(alpha: .12) : Palette.night2,
                   border: Border.all(color: sel ? b.primary : Palette.line, width: sel ? 1.6 : 1),
                   borderRadius: BorderRadius.circular(18),
-                  boxShadow: sel ? [BoxShadow(color: b.primary.withOpacity(.35), blurRadius: 18, spreadRadius: -4)] : [],
+                  boxShadow: sel ? [BoxShadow(color: b.primary.withValues(alpha: .35), blurRadius: 18, spreadRadius: -4)] : [],
                 ),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Icon(x.code == 'moto' ? Icons.two_wheeler : x.code == 'tricycle' ? Icons.local_shipping : Icons.directions_car, color: b.primary),

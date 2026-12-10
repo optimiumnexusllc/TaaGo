@@ -239,7 +239,7 @@ class _RideScreenState extends State<RideScreen> {
               final d = b['driver'] as Map;
               return FadeSlideIn(delayMs: 80 * _bids.indexOf(b), child: Card(
                 child: ListTile(
-                  leading: CircleAvatar(backgroundColor: widget.config.branding.primary.withOpacity(.18), child: Text('${b['etaMinutes']}′', style: const TextStyle(fontWeight: FontWeight.w800))),
+                  leading: CircleAvatar(backgroundColor: widget.config.branding.primary.withValues(alpha: .18), child: Text('${b['etaMinutes']}′', style: const TextStyle(fontWeight: FontWeight.w800))),
                   title: Text('${d['firstName'] ?? 'Chauffeur'} · ★ ${(d['rating'] as num?)?.toStringAsFixed(1) ?? '5.0'} · ${d['completedRides'] ?? 0} courses'),
                   subtitle: Text('${d['vehicle']}\nArrive dans ~${b['etaMinutes']} min'),
                   isThreeLine: true,
@@ -288,7 +288,7 @@ class _RideScreenState extends State<RideScreen> {
           if (_ride.status != 'in_progress')
             Container(
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(gradient: LinearGradient(colors: [widget.config.branding.primary.withOpacity(.18), widget.config.branding.secondary.withOpacity(.12)]), borderRadius: BorderRadius.circular(16), border: Border.all(color: widget.config.branding.primary.withOpacity(.4))),
+              decoration: BoxDecoration(gradient: LinearGradient(colors: [widget.config.branding.primary.withValues(alpha: .18), widget.config.branding.secondary.withValues(alpha: .12)]), borderRadius: BorderRadius.circular(16), border: Border.all(color: widget.config.branding.primary.withValues(alpha: .4))),
               child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                 Text(tr('pin')),
                 Text(_ride.startPin ?? '', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, letterSpacing: 6)),
