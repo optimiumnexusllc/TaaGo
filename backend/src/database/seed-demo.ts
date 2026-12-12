@@ -33,6 +33,7 @@ async function main() {
       if (d) {
         for (const c of d.vehicleClassCodes) await redis.zrem(`geo:${tenant.id}:${c}`, d.id);
         await redis.del(`drv:${d.id}`);
+        await redis.srem(`online:${tenant.id}`, d.id);
         await redis.srem(`busy:${tenant.id}`, d.id);
         await drivers.update({ id: d.id }, { online: false });
       }
@@ -62,6 +63,8 @@ async function main() {
     const [lat, lng] = [12.6392 + rnd(-0.04, 0.04), -8.0029 + rnd(-0.05, 0.05)];
     for (const c of d.vehicleClassCodes) await redis.geoadd(`geo:${tenant.id}:${c}`, lng, lat, d.id);
     await redis.hset(`drv:${d.id}`, { tenantId: tenant.id, classes: d.vehicleClassCodes.join(','), lat, lng, ts: Date.now() + 365 * 86400_000 });
+    // présent dans l'ensemble des chauffeurs en ligne (tableau de bord, carte, répartition)
+    await redis.sadd(`online:${tenant.id}`, d.id);
     if (i % 4 === 0) await redis.sadd(`busy:${tenant.id}`, d.id);
   }
 

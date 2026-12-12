@@ -5,7 +5,7 @@
 <h1 align="center">TaaGo</h1>
 
 <p align="center"><b>La mobilité malienne de confiance.</b><br/>
-Plateforme complète de réservation de courses pour Bamako et l'Afrique de l'Ouest : API, back-office, app passager, app chauffeur.</p>
+Plateforme de mobilité et de livraison pour Bamako et l'Afrique de l'Ouest : courses, colis, cars, fret, commerce WhatsApp et commande sans Internet. API, back-office, app passager, app chauffeur.</p>
 
 <p align="center">
   <img alt="NestJS" src="https://img.shields.io/badge/API-NestJS%2010-E0234E?logo=nestjs&logoColor=white"/>
@@ -24,6 +24,8 @@ Plateforme complète de réservation de courses pour Bamako et l'Afrique de l'Ou
 <p align="center">
   <a href="#-aperçu">Aperçu</a> ·
   <a href="#fonctionnalités">Fonctionnalités</a> ·
+  <a href="#version-9--services-de-proximité">Services de proximité</a> ·
+  <a href="#envois-automatiques">Envois automatiques</a> ·
   <a href="#-architecture">Architecture</a> ·
   <a href="#démarrage-local">Démarrage</a> ·
   <a href="#mise-en-production">Production</a> ·
@@ -50,26 +52,69 @@ Plateforme complète de réservation de courses pour Bamako et l'Afrique de l'Ou
 - 🚛 **Bourse de fret** : corridors Dakar–Bamako, Abidjan–Bamako, Conakry–Bamako ; **retour à vide** ; suivi des camions même **sans réseau**.
 - 🏫 **Vie de famille** : transport scolaire (parents prévenus à chaque montée), gaz et eau livrés, convois de mariage, moutons de Tabaski.
 - 🤲 **Chauffeurs associés** : tontine numérique, location-vente de motos, partage des bénéfices ; récompenses clients en crédit téléphonique.
+- 💸 **Argent envoyé tout seul** : reversements aux commerçants, retraits des chauffeurs et récompenses partent automatiquement, avec plafonds et vérification auprès des opérateurs.
 - 🗣️ **Langues** : français et anglais dans les apps ; bambara pour l'USSD et l'essentiel des écrans.
 - 📶 **Réseau faible** : reconnexion automatique, positions GPS filtrées, polices et logos embarqués dans l'app.
 
 ## 📸 Aperçu
 
+<sub>Captures prises sur la version actuelle, avec les données de démonstration (`npm run seed:demo` et `node scripts/demo-services.js`).</sub>
+
 <p align="center"><img src="docs/images/admin-tableau-de-bord.png" alt="Tableau de bord" width="100%"/></p>
 <p align="center"><i>Tableau de bord en temps réel : courses, volume d'affaires, commission, chauffeurs en ligne, activité sur 14 jours.</i></p>
+
+### Les usagers, avec ou sans smartphone
+
+<table>
+<tr>
+<td width="33%" align="center"><img src="docs/images/suivi-telephone.png" alt="Suivi partagé" width="260"/><br/><sub><b>Suivi partagé</b> : un proche suit le trajet en direct dans son navigateur, sans application.</sub></td>
+<td width="33%" align="center"><img src="docs/images/commande-whatsapp.png" alt="Commande depuis WhatsApp" width="260"/><br/><sub><b>Lien de vente WhatsApp</b> : le client commande en 3G sans application et paie à la livraison.</sub></td>
+<td width="33%"><sub>
+
+**Pour qui n'a pas d'application**
+- un proche suit la course par un simple lien ;
+- le client d'une boutique commande depuis WhatsApp ou Facebook ;
+- n'importe quel téléphone commande par **USSD** ou par **SMS** (ci-dessous).
+
+Le fond de carte des captures est illustratif. En production, il vient d'OpenStreetMap ou de votre serveur de tuiles.
+
+</sub></td>
+</tr>
+</table>
+
+<p align="center"><img src="docs/images/ussd-sans-internet.png" alt="Commande par USSD" width="100%"/></p>
+<p align="center"><i>Commande par USSD, sans Internet. Les quatre écrans sont de vraies réponses de l'API : menu, quartiers de départ, confirmation avec la distance, et menu en bambara.</i></p>
+
+### Le back-office
 
 <table>
 <tr>
 <td width="50%"><img src="docs/images/admin-courses.png" alt="Courses"/><br/><sub><b>Courses</b> : filtres (en cours, colis, prix négocié, signalées), statuts et montants.</sub></td>
-<td width="50%"><img src="docs/images/admin-detail-course.png" alt="Détail d'une course"/><br/><sub><b>Détail d'une course</b> : tarification, commission, part chauffeur, chronologie, paiements.</sub></td>
+<td width="50%"><img src="docs/images/admin-detail-course.png" alt="Détail d'une course"/><br/><sub><b>Détail d'une course</b> : livraison issue d'un lien WhatsApp, paiement encaissé à la livraison, repère pour le livreur.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/admin-reversements-commercants.png" alt="Reversements commerçants"/><br/><sub><b>Reversements commerçants</b> : envoyés automatiquement ; l'équipe ne voit que les exceptions (refus de l'opérateur, plafond), avec le motif et la relance en un clic.</sub></td>
+<td><img src="docs/images/admin-services-lignes.png" alt="Lignes à places"/><br/><sub><b>Lignes à places</b> : cars Bamako–Ségou, Sikasso, Mopti, Kayes et sotramas, avec prix de la place et tarif des colis par car.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/admin-services-fret.png" alt="Bourse de fret"/><br/><sub><b>Bourse de fret</b> : charges ouvertes, en route ou livrées, avec le transporteur retenu et le prix convenu.</sub></td>
+<td><img src="docs/images/admin-services-quartiers.png" alt="Quartiers et repères"/><br/><sub><b>Quartiers et repères</b> : ils servent aux commandes USSD et SMS (synonymes tolérés : « ACI », « dabanani »).</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/admin-services-scolaire.png" alt="Transport scolaire"/><br/><sub><b>Transport scolaire</b> : abonnements payés par mobile money ; les parents sont prévenus à chaque montée et arrivée.</sub></td>
+<td><img src="docs/images/admin-services-location-vente.png" alt="Location-vente"/><br/><sub><b>Location-vente</b> : moto ou tricycle payé jour après jour sur le portefeuille du chauffeur.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/admin-services-partage-benefices.png" alt="Partage des bénéfices"/><br/><sub><b>Partage des bénéfices</b> : aperçu par score (courses × qualité) avant de distribuer aux chauffeurs associés.</sub></td>
+<td><img src="docs/images/admin-services-recompenses.png" alt="Récompenses"/><br/><sub><b>Récompenses</b> : crédit et internet envoyés automatiquement ; ici, la seule demande refusée par le fournisseur.</sub></td>
 </tr>
 <tr>
 <td><img src="docs/images/admin-chauffeurs.png" alt="Chauffeurs"/><br/><sub><b>Chauffeurs</b> : dossiers, validation, véhicules, notes, portefeuille.</sub></td>
 <td><img src="docs/images/admin-confiance-conformite.png" alt="Confiance et conformité"/><br/><sub><b>Confiance &amp; conformité</b> : permis vérifiés, selfies, contestations, export pour les autorités.</sub></td>
 </tr>
 <tr>
-<td><img src="docs/images/admin-tarifs.png" alt="Villes et tarifs"/><br/><sub><b>Villes &amp; tarifs</b> : prise en charge, prix au km et à la minute, majorations horaires.</sub></td>
-<td><img src="docs/images/admin-marques-white-label.png" alt="Marques"/><br/><sub><b>Marques (white label)</b> : pays, devise, couleurs, paiements, options, avec aperçu de l'app.</sub></td>
+<td><img src="docs/images/admin-tarifs.png" alt="Villes et tarifs"/><br/><sub><b>Villes &amp; tarifs</b> : prise en charge, prix au km et à la minute, majorations horaires, camions et déménagement.</sub></td>
+<td><img src="docs/images/admin-marques-white-label.png" alt="Marques"/><br/><sub><b>Marques (white label)</b> : pays, devise, couleurs, paiements et options (dont les services de proximité).</sub></td>
 </tr>
 <tr>
 <td><img src="docs/images/admin-paiements.png" alt="Paiements"/><br/><sub><b>Paiements</b> : mobile money, statuts, rapprochement automatique.</sub></td>
@@ -78,24 +123,6 @@ Plateforme complète de réservation de courses pour Bamako et l'Afrique de l'Ou
 <tr>
 <td><img src="docs/images/admin-tableau-de-bord-clair.png" alt="Thème clair"/><br/><sub><b>Thème clair</b> : un clic pour basculer, contrastes vérifiés.</sub></td>
 <td><img src="docs/images/admin-connexion.png" alt="Connexion"/><br/><sub><b>Connexion</b> : double authentification (TOTP) pour l'équipe, verrouillage après 5 échecs.</sub></td>
-</tr>
-</table>
-
-<table>
-<tr>
-<td width="38%" align="center"><img src="docs/images/suivi-telephone.png" alt="Suivi partagé" width="300"/></td>
-<td>
-
-### 📍 Suivi partagé de la course
-
-Le passager envoie un lien à un proche, qui suit le trajet en direct dans son navigateur, sans installer d'application :
-- étape de la course, chauffeur, véhicule et plaque ;
-- position du véhicule mise à jour en temps réel ;
-- lien valable seulement pendant la course.
-
-<sub>Sur la capture, le fond de carte est illustratif : en production, il est fourni par OpenStreetMap ou par votre serveur de tuiles.</sub>
-
-</td>
 </tr>
 </table>
 
@@ -112,13 +139,15 @@ flowchart LR
   P[📱 App passager<br/>Flutter] -- HTTPS + WebSocket --> API
   D[🏍️ App chauffeur<br/>Flutter] -- HTTPS + WebSocket --> API
   B[🖥️ Back-office<br/>React] -- HTTPS --> API
-  T[🔗 Suivi partagé<br/>page web] --> API
+  T[🔗 Suivi partagé · commande WhatsApp<br/>pages web] --> API
+  U[📟 Téléphone simple<br/>USSD · SMS] -- passerelle opérateur --> API
   subgraph Serveur["Serveur (Docker + Caddy HTTPS)"]
-    API[API NestJS<br/>attribution · tarifs · paiements · sécurité]
+    API[API NestJS<br/>attribution · tarifs · paiements · sécurité<br/>services de proximité · planificateur]
     API --> PG[(PostgreSQL)]
     API --> R[(Redis<br/>positions GEO · verrous · temps réel)]
   end
-  API -- webhooks vérifiés --> MM[💵 Mobile money]
+  API -- webhooks vérifiés --> MM[💵 Mobile money<br/>encaissement et envois]
+  API --> AT[📶 Recharges crédit / data]
   API --> SMS[✉️ SMS / appels masqués]
   API --> FCM[🔔 Notifications push]
 ```
@@ -129,7 +158,7 @@ taago/
 ├── admin/     Back-office React (tableau de bord, carte en direct, chauffeurs, tarifs, marques…)
 ├── mobile/    Apps Flutter : packages/taago_core (partagé), apps/passenger, apps/driver
 ├── brand/     Logos, icônes, favicons, images de partage
-├── docs/      Captures d'écran
+├── docs/      Captures d'écran (régénérées sur les données de démonstration)
 ├── deploy/    Production : install.sh (tout-en-un), compose, Caddy, scripts (déploiement, retour arrière, sauvegardes)
 ├── .github/   CI, déploiement continu, surveillance, apps Android, Dependabot
 ├── Makefile   Raccourcis (make aide)
@@ -146,9 +175,10 @@ taago/
 | **Attribution** | Offre au chauffeur libre le plus proche (index géographique Redis), expiration après 15 s puis passage au suivant, élargissement du rayon, verrou anti double attribution |
 | **Tarifs** | Par ville et par catégorie (prise en charge, km, minute, minimum, frais), majorations par jour et par heure, arrondi, prix final recalculé sur le trajet réel et plafonné à +25 % du devis |
 | **Argent** | Commission configurable par marque. Course en espèces : la commission est débitée du chauffeur. Course payée en ligne : la part du chauffeur lui est créditée. Part reversée aux parcs (flottes). Solde minimum avant blocage |
-| **Paiements** | Espèces, Orange Money, Moov Money, Wave, MTN MoMo, carte. Fournisseurs : CinetPay (agrégateur multi-pays), Wave Checkout, Orange Money Web Pay, plus un mode test. Webhooks revérifiés côté serveur et protégés contre les doublons |
+| **Paiements** | Espèces, Orange Money, Moov Money, Wave, MTN MoMo, Airtel Money, carte. Fournisseurs : CinetPay (agrégateur multi-pays), Wave Checkout, Orange Money Web Pay, Airtel Money, plus un mode test. Webhooks revérifiés côté serveur et protégés contre les doublons. **Envois automatiques** (reversements, retraits, récompenses) avec plafonds et rapprochement |
+| **Services de proximité** | USSD et SMS, liens de vente WhatsApp, gaz et eau, points relais, transport scolaire, offres de saison, convois, cars et sotramas, colis par car, bourse de fret avec suivi hors réseau, tontine, location-vente, partage des bénéfices (voir la [version 9](#version-9--services-de-proximité)) |
 | **White label** | Chaque marque a son pays, sa devise, son indicatif, son fuseau, ses langues, ses couleurs, son logo, ses moyens de paiement, sa commission et son support. Les apps lisent leur configuration au démarrage |
-| **Back-office** | Tableau de bord en temps réel, carte en direct, courses, chauffeurs (documents, validation, solde), passagers, paiements, tarifs, promos, SOS, marques avec aperçu de l'app, équipe et rôles, journal d'audit |
+| **Back-office** | Tableau de bord en temps réel, carte en direct, courses, chauffeurs (documents, validation, solde), passagers, paiements, reversements commerçants, services de proximité, tarifs, promos, SOS, marques avec aperçu de l'app, équipe et rôles, journal d'audit |
 | **Sécurité** | JWT avec renouvellement, limite de requêtes sur les OTP, rôles (superadmin, admin, support, gestionnaire de parc), documents privés servis par liens signés et expirants, journal d'audit |
 
 ## Version 7 : confiance, conformité, équité
@@ -374,7 +404,9 @@ La suite `e2e-hardening.js` redémarre l'API pour prouver la reprise.
 - **Back-office** : thème Nuit futuriste (thème Jour disponible), fond « aurore » animé, cartes en verre dépoli, indicateurs animés avec mini-courbes, graphique lissé animé, carte de nuit où les véhicules pulsent et glissent, transitions de page, chargements « shimmer », icônes maison.
 - **Apps mobiles** : écran de démarrage animé (le T se trace), connexion sur fond animé, boutons en dégradé avec reflet, radar de recherche, marqueurs pulsés, cartes de nuit, panneaux qui glissent et s'enchaînent. Les icônes et l'écran de démarrage natifs se génèrent avec `dart run flutter_launcher_icons` et `dart run flutter_native_splash:create`.
 - **Pages publiques** : page de suivi `/t/<code>` (carte de nuit, progression animée, chauffeur et plaque) et page de retour de paiement animée.
-- **Démo** : `npm run seed:demo` charge 24 chauffeurs en ligne et 14 jours d’activité, pour les présentations. `npm run seed:demo -- --clear` retire tout. Ne jamais l’utiliser en production : les chauffeurs fictifs captent les vraies demandes.
+- **Démo** : `npm run seed:demo` charge 24 chauffeurs en ligne et 14 jours d’activité, pour les présentations ; `npm run seed:demo -- --clear` retire tout.
+- **Démo des services de proximité** : `npm run demo:services`, API lancée avec `OTP_DEV_FIXED_CODE=123456 PAYMENTS_MOCK=true AUTO_PAYOUT_MAX=30000`, **avant** `seed:demo`. Le script crée une boutique WhatsApp et ses commandes, des livraisons payées à la livraison et des reversements dans tous les états, le gaz livré, un colis en point relais, Tabaski et un convoi. Il ajoute le transport scolaire, les cars et les colis par car, la bourse de fret avec un camion suivi hors réseau, une tontine, la location-vente et les récompenses. Ce sont les données des captures du README.
+- Ne jamais utiliser ces démos en production : les chauffeurs fictifs captent les vraies demandes.
 
 </details>
 

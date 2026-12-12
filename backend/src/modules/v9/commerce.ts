@@ -52,6 +52,10 @@ export class CatalogOrderDto {
   @IsOptional() @IsBoolean() emptyReturn?: boolean;
 }
 
+/** « 25000 », « XOF » → « 25 000 FCFA » (affichage lisible sur la page de commande) */
+const money = (n: number, currency: string) =>
+  `${Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} ${currency === 'XOF' || currency === 'XAF' ? 'FCFA' : currency}`;
+
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 /**
@@ -300,17 +304,17 @@ export class SaleLinkPageController {
     const opts = l.landmarks.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
     return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(l.title)} — ${esc(l.brand)}</title>
-<meta property="og:title" content="${esc(l.title)} — ${esc(l.price)} ${esc(l.currency)}"><meta property="og:description" content="Paiement à la livraison">
+<meta property="og:title" content="${esc(l.title)} — ${esc(money(l.price, l.currency))}"><meta property="og:description" content="Paiement à la livraison">
 ${l.imageUrl ? `<meta property="og:image" content="${esc(l.imageUrl)}">` : ''}
 <style>body{font-family:system-ui,sans-serif;margin:0;background:#f5f5f4;color:#1c1917}main{max-width:480px;margin:auto;padding:18px}
 .card{background:#fff;border-radius:16px;padding:18px;margin-bottom:14px;box-shadow:0 1px 3px #0001}h1{font-size:22px;margin:4px 0}
 .price{font-size:26px;font-weight:800;color:${esc(l.color)}}label{display:block;font-size:13px;margin-top:12px;color:#57534e}
-input,select,textarea{width:100%;box-sizing:border-box;padding:12px;border:1px solid #d6d3d1;border-radius:10px;font-size:16px;margin-top:4px}
-button{width:100%;padding:14px;border:0;border-radius:12px;background:${esc(l.color)};color:#fff;font-size:17px;font-weight:700;margin-top:16px}
+input,select,textarea{width:100%;box-sizing:border-box;padding:12px;border:1px solid #d6d3d1;border-radius:10px;font:inherit;font-size:16px;margin-top:4px;background:#fff}
+button{width:100%;padding:14px;border:0;border-radius:12px;background:${esc(l.color)};color:#fff;font:inherit;font-size:17px;font-weight:700;margin-top:16px}
 .muted{color:#78716c;font-size:13px}.ok{background:#dcfce7;padding:14px;border-radius:12px}.err{color:#b91c1c}img{width:100%;border-radius:12px}</style></head>
 <body><main><div class="card">${l.imageUrl ? `<img src="${esc(l.imageUrl)}" alt="">` : ''}<div class="muted">${esc(l.seller)} · ${esc(l.brand)}</div>
-<h1>${esc(l.title)}</h1><div class="price">${esc(l.price)} ${esc(l.currency)}</div>${l.description ? `<p>${esc(l.description)}</p>` : ''}
-<p class="muted">💵 Vous payez à la livraison, en main propre au livreur${l.deliveryFee ? ` (livraison ${esc(l.deliveryFee)} ${esc(l.currency)})` : ''}.</p></div>
+<h1>${esc(l.title)}</h1><div class="price">${esc(money(l.price, l.currency))}</div>${l.description ? `<p>${esc(l.description)}</p>` : ''}
+<p class="muted">💵 Vous payez à la livraison, en main propre au livreur${l.deliveryFee ? ` (livraison ${esc(money(l.deliveryFee, l.currency))})` : ''}.</p></div>
 ${l.inStock ? `<form class="card" id="f"><label>Votre nom<input name="buyerName" required maxlength="80"></label>
 <label>Votre téléphone<input name="buyerPhone" type="tel" required placeholder="${esc(l.phonePrefix)} …"></label>
 <label>Quantité<input name="quantity" type="number" min="1" max="50" value="1" required></label>
@@ -324,7 +328,7 @@ document.getElementById('geo')?.addEventListener('click',()=>{navigator.geolocat
 f?.addEventListener('submit',async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(f));d.quantity=Number(d.quantity);if(!d.landmarkId)delete d.landmarkId;if(lat!=null){d.lat=lat;d.lng=lng}
 const m=document.getElementById('msg');m.textContent='Envoi…';m.className='';
 try{const r=await fetch('/api/v1/public/links/${esc(l.code)}/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});const j=await r.json();
-if(!r.ok)throw new Error(j.message||'Erreur');f.outerHTML='<div class="card ok">✔ Commande envoyée ! Vous paierez <b>'+j.codAmount+' '+j.currency+'</b> au livreur. Vous recevrez un SMS avec le code de livraison.</div>'}
+if(!r.ok)throw new Error(j.message||'Erreur');f.outerHTML='<div class="card ok">✔ Commande envoyée ! Vous paierez <b>'+String(j.codAmount).replace(/\\B(?=(\\d{3})+(?!\\d))/g,' ')+' '+(j.currency==='XOF'?'FCFA':j.currency)+'</b> au livreur. Vous recevrez un SMS avec le code de livraison.</div>'}
 catch(err){m.textContent=err.message;m.className='err'}});
 </script></body></html>`;
   }

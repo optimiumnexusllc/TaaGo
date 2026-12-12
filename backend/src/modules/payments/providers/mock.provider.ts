@@ -23,7 +23,7 @@ export class MockProvider implements PaymentProvider {
   }
   /** Montants se terminant par 666 : refus ; par 777 : envoi « en cours » puis confirmé au rapprochement */
   async payout(p: { reference: string; amount: number }): Promise<StatusResult> {
-    if (p.amount % 1000 === 666) return { status: 'failed', reason: 'Refusé par l’opérateur (test)' };
+    if (p.amount % 1000 === 666) return { status: 'failed', reason: 'Numéro du bénéficiaire inactif chez l’opérateur' };
     if (p.amount % 1000 === 777) return { status: 'processing', providerRef: `MOCK-PO-${p.reference}` };
     return { status: 'succeeded', providerRef: `MOCK-PO-${p.reference}` };
   }

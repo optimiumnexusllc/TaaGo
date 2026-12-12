@@ -83,8 +83,18 @@ const INT_ARRAY = new Set(['days', 'restDays']);
 const DATE = new Set(['startsAt', 'endsAt', 'departsAt']);
 const HIDDEN = new Set(['ownerUserId', 'vendorUserId', 'driverId', 'stops']);
 
+const VALUE_LABELS: Record<string, Record<string, string>> = {
+  truckType: { semi: 'Semi-remorque', porteur: 'Porteur', plateau: 'Plateau', citerne: 'Citerne', frigo: 'Frigorifique', benne: 'Benne' },
+  kind: { intercity: 'Interurbain', urban: 'Urbain', quartier: 'Quartier', marche: 'Marché', gare: 'Gare', hopital: 'Hôpital', ecole: 'École', repere: 'Repère', airtime: 'Crédit', data: 'Internet' },
+  category: { gaz: 'Gaz', eau: 'Eau', autre: 'Autre' },
+  eventType: { mariage: 'Mariage', bapteme: 'Baptême', funerailles: 'Funérailles', delegation: 'Délégation', autre: 'Autre' },
+  serviceType: { delivery: 'Colis', moving: 'Déménagement', freight: 'Fret', ride: 'Course' },
+};
+
 function cell(k: string, v: any, currency: string) {
   if (v == null || v === '') return '—';
+  if (VALUE_LABELS[k]?.[v]) return VALUE_LABELS[k][v];
+  if (typeof v === 'number' && /(Kg|Km|weight|seats|Sold|ordersCount|capacity|stock)/i.test(k)) return v.toLocaleString('fr-FR');
   if (typeof v === 'boolean') return v ? 'Oui' : 'Non';
   if (Array.isArray(v)) return v.join(', ');
   if (k === 'status') return <Status s={v} />;

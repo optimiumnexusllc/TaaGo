@@ -3,6 +3,8 @@ import { api, dt, money } from '../api';
 import { PAY_LABEL, Page, Status, useLoad } from '../components/ui';
 import { useApp } from '../store';
 
+const PROVIDERS: Record<string, string> = { wave: 'Wave', airtel_money: 'Airtel Money', cinetpay_transfer: 'CinetPay Transfert', mock: 'simulation' };
+
 /** Paiement à la livraison : reversements aux commerçants (argent encaissé par les livreurs) */
 export default function MerchantPayouts() {
   const { tenantId, currency } = useApp();
@@ -40,7 +42,7 @@ export default function MerchantPayouts() {
           <tbody>{data?.map((p: any) => (
             <tr key={p.id}>
               <td>{dt(p.createdAt)}</td><td>{PAY_LABEL[p.method] ?? p.method}</td><td>{p.phone}</td><td><b>{money(p.amount, currency)}</b></td>
-              <td><Status s={p.status} />{p.auto && <div className="muted">automatique{p.provider ? ` · ${p.provider}` : ''}{p.attempts > 1 ? ` · ${p.attempts} essais` : ''}</div>}</td>
+              <td><Status s={p.status} />{p.auto && <div className="muted">automatique{p.provider ? ` · ${PROVIDERS[p.provider] ?? p.provider}` : ''}{p.attempts > 1 ? ` · ${p.attempts} essais` : ''}</div>}</td>
               <td>{p.reference ?? '—'}{p.processedAt && <div className="muted">{dt(p.processedAt)}</div>}{p.failureReason && <div className="badge warn" style={{ whiteSpace: 'normal' }}>{p.failureReason}</div>}</td>
               <td>{p.status === 'pending' && <div className="row">
                 <button onClick={() => retry(p)}>Relancer l’envoi</button>

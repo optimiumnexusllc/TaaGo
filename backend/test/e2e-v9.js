@@ -180,7 +180,8 @@ const lastSms = (re) => {
   await call('POST', `/admin/v9/relay-points?tenantId=${tenant.id}`, { name: `Relais test ${sfx}`, address: 'Rue test', lat: L2.lat + 0.0005, lng: L2.lng, ownerPhone: local(P[0] + '9'), feePerParcel: 250, capacity: 10 }, admin);
   const relays = await call('GET', `/relay-points?lat=${L2.lat}&lng=${L2.lng}`, null, shop.accessToken);
   ok(relays.length && relays[0].distanceM != null, 'points relais classés par distance');
-  const relay = relays[0];
+  // le relais créé par ce test (les relais des exécutions précédentes sont au même endroit)
+  const relay = relays.find((r) => r.name === `Relais test ${sfx}`) ?? relays[0];
   e = await fails(() => call('POST', '/rides', { pickupLat: gaz.pickupLat, pickupLng: gaz.pickupLng, dropoffLat: 0, dropoffLng: 0, serviceType: 'delivery', vehicleClassCode: 'moto', paymentMethod: 'cash', recipientName: 'Moussa', recipientPhone: local(P[1] + '5'), relayPointId: relay.id, codAmount: 5000 }, shop.accessToken));
   ok(e && code(e) === 'COD_RELAY', 'paiement à la livraison incompatible avec le point relais');
   await moveTo(A, gaz.pickupLat + 0.001, gaz.pickupLng);

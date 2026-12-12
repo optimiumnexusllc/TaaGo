@@ -29,7 +29,7 @@ interface AirtimeProvider {
 class MockAirtime implements AirtimeProvider {
   readonly name = 'mock';
   async send(r: AirtimeRequest): Promise<AirtimeResult> {
-    if (r.amount % 100 === 66) return { status: 'failed', reason: 'Numéro non éligible (test)' };
+    if (r.amount % 100 === 66) return { status: 'failed', reason: 'Numéro non éligible à la recharge' };
     if (r.amount % 100 === 77) return { status: 'processing', providerRef: `MOCK-AT-${r.reference}` };
     return { status: 'succeeded', providerRef: `MOCK-AT-${r.reference}` };
   }
