@@ -1,27 +1,13 @@
 import { Type } from 'class-transformer';
-import {
-  ArrayMaxSize,
-  IsArray,
-  IsDateString,
-  IsEnum,
-  IsIn,
-  IsInt,
-  IsLatitude,
-  IsLongitude,
-  IsOptional,
-  IsString,
-  Max,
-  MaxLength,
-  Min,
-  ValidateNested,
-} from 'class-validator';
-import { IsBoolean } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsLatitude, IsLongitude, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { PaymentMethod, SERVICE_TYPES, ServiceType } from '../../database/entities';
 
 /** Chargement : déménagement, fret, gros colis */
 export class CargoDto {
   @IsString() @MaxLength(300) description!: string;
-  @IsOptional() @IsIn(['general', 'fragile', 'palettes', 'materiaux', 'vehicule', 'conteneur', 'refrigere']) cargoType?: string;
+  @IsOptional() @IsIn(['general', 'fragile', 'palettes', 'materiaux', 'vehicule', 'conteneur', 'refrigere', 'betail']) cargoType?: string;
+  /** Offre de saison : nombre d'unités (moutons…) ; le prix unitaire est fixé par le serveur */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) units?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(60000) weightKg?: number;
   @IsOptional() @Type(() => Number) @Min(0.1) @Max(120) volumeM3?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(10) helpers?: number;
@@ -50,6 +36,14 @@ export class QuoteDto {
   @IsOptional() @IsIn(SERVICE_TYPES) serviceType?: ServiceType;
   /** Chargement : obligatoire pour moving et freight */
   @IsOptional() @ValidateNested() @Type(() => CargoDto) cargo?: CargoDto;
+  /** Offre de saison (moutons de Tabaski…) */
+  @IsOptional() @IsString() @MaxLength(40) offerCode?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) units?: number;
+  /** Colis déposé dans un point relais de quartier */
+  @IsOptional() @IsUUID() relayPointId?: string;
+  /** Utiliser l'adresse que le destinataire a mémorisée (sans la révéler à l'expéditeur) */
+  @IsOptional() @IsBoolean() useKnownAddress?: boolean;
+  @IsOptional() @IsString() @MaxLength(20) recipientPhone?: string;
 }
 
 export class CreateRideDto extends QuoteDto {
@@ -68,10 +62,11 @@ export class CreateRideDto extends QuoteDto {
   @IsOptional() @IsString() @MaxLength(20) riderPhone?: string;
   /** Colis */
   @IsOptional() @IsString() @MaxLength(80) recipientName?: string;
-  @IsOptional() @IsString() @MaxLength(20) recipientPhone?: string;
   @IsOptional() @IsString() @MaxLength(200) packageDescription?: string;
   /** Paiement à la livraison : montant que le livreur encaisse auprès du destinataire pour l'expéditeur */
   @IsOptional() @Type(() => Number) @IsInt() @Min(100) @Max(5_000_000) codAmount?: number;
+  /** Repère décrit pour l'arrivée (« derrière la mosquée, portail vert ») */
+  @IsOptional() @IsString() @MaxLength(300) dropoffLandmark?: string;
 }
 
 export class RateDto {

@@ -21,6 +21,10 @@
 	reverse_proxy api:3000 {
 		health_uri /health
 		health_interval 10s
+		# mise à jour sans coupure visible : pendant le redémarrage de l'API, Caddy retient
+		# les requêtes (jusqu'à 30 s) au lieu de renvoyer une erreur 502
+		lb_try_duration 30s
+		lb_try_interval 250ms
 	}
 }
 

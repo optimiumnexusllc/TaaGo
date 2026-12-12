@@ -23,6 +23,12 @@ if [[ ${1:-} == --local ]]; then
   if [[ -n $VERSION ]]; then check "API en version $VERSION" grep -q "\"version\":\"$VERSION\"" <<<"$health"; fi
   check "configuration publique de la marque $TENANT" in_api "/api/v1/public/tenants/$TENANT/config"
   check "page de suivi publique (404 sur un faux lien)" status_404 /t/inexistant
+  v9_cfg() { in_api "/api/v1/public/tenants/$TENANT/config" | grep -q '"saleLinks"'; }
+  check "services de proximité publiés dans la configuration" v9_cfg
+  sale_page() { in_api /s/inexistant | grep -q 'plus actif'; }
+  check "page de commande WhatsApp (lien inactif géré)" sale_page
+  check "suivi public des colis par car (404 sur un faux code)" status_404 /api/v1/public/bus-parcels/INEXISTANT
+  check "suivi public du fret (404 sur un faux lien)" status_404 /api/v1/public/freight/inexistant
   check "back-office servi" in_admin /
   admin_cfg() { in_admin /config.js | grep -qF "https://$API_DOMAIN"; }
   check "back-office relié à https://$API_DOMAIN" admin_cfg
@@ -45,6 +51,12 @@ check "API en bonne santé (base + Redis)" grep -q '"status":"ok"' <<<"$health"
 if [[ -n $VERSION ]]; then check "API en version $VERSION" grep -q "\"version\":\"$VERSION\"" <<<"$health"; fi
 check "configuration publique de la marque $TENANT" "${CURL[@]}" "$API/api/v1/public/tenants/$TENANT/config"
 check "page de suivi publique (404 sur un faux lien)" status_is 404 "$API/t/inexistant"
+v9_cfg() { "${CURL[@]}" "$API/api/v1/public/tenants/$TENANT/config" | grep -q '"saleLinks"'; }
+check "services de proximité publiés dans la configuration" v9_cfg
+sale_page() { "${CURL[@]}" "$API/s/inexistant" | grep -q 'plus actif'; }
+check "page de commande WhatsApp (lien inactif géré)" sale_page
+check "suivi public des colis par car (404 sur un faux code)" status_is 404 "$API/api/v1/public/bus-parcels/INEXISTANT"
+check "suivi public du fret (404 sur un faux lien)" status_is 404 "$API/api/v1/public/freight/inexistant"
 check "back-office servi" "${CURL[@]}" "$ADMIN/"
 check "back-office relié à l'API" admin_points_to_api
 exit $fail

@@ -32,6 +32,8 @@ import { TenantsModule } from './modules/tenants/tenants.module';
 import { WalletModule } from './modules/wallet/wallet.module';
 import { TrustModule } from './modules/trust/trust.module';
 import { MerchantModule } from './modules/merchant/merchant.module';
+import { RideExtensionsModule } from './modules/v9/ride-extensions.service';
+import { V9Module } from './modules/v9/v9.module';
 
 @Controller()
 class HealthController {
@@ -102,6 +104,8 @@ class HealthController {
     FilesModule,
     TrustModule,
     MerchantModule,
+    RideExtensionsModule,
+    V9Module,
   ],
   controllers: [HealthController],
   providers: [

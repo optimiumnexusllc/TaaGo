@@ -17,6 +17,7 @@ import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { TenantsService } from '../tenants/tenants.service';
 import { WalletService } from '../wallet/wallet.service';
 import { CashProvider } from './providers/cash.provider';
+import { AirtelMoneyProvider } from './providers/airtel-money.provider';
 import { CinetPayProvider } from './providers/cinetpay.provider';
 import { MockProvider } from './providers/mock.provider';
 import { OrangeMoneyProvider } from './providers/orange-money.provider';
@@ -53,6 +54,7 @@ export class PaymentsService {
     this.register(new CinetPayProvider(p.cinetpay));
     this.register(new WaveProvider(p.wave));
     this.register(new OrangeMoneyProvider(p.orangeMoney));
+    this.register(new AirtelMoneyProvider(p.airtelMoney));
     if (p.mockEnabled) this.register(new MockProvider(cfg.get('publicUrl')!));
   }
 
@@ -138,9 +140,23 @@ export class PaymentsService {
     });
   }
 
+  /** Paiements hors course (abonnement scolaire, billet de car, colis par car…) : `refId` désigne l'objet payé */
+  private static readonly handlers = new Map<string, ((p: Payment) => Promise<void>)[]>();
+  static onSucceeded(purpose: string, fn: (p: Payment) => Promise<void>) {
+    PaymentsService.handlers.set(purpose, [...(PaymentsService.handlers.get(purpose) ?? []), fn]);
+  }
+
+  async initiateFor(tenant: Tenant, p: { purpose: string; method: PaymentMethod; amount: number; userId: string; refId: string; description: string }) {
+    if (p.amount <= 0) throw new BadRequestException('Montant invalide');
+    if (p.method === PaymentMethod.CASH) throw new BadRequestException('Choisissez un moyen de paiement mobile');
+    const user = await this.users.findOneByOrFail({ id: p.userId });
+    return this.initiate(tenant, { ...p, customer: { phone: user.phone, firstName: user.firstName, lastName: user.lastName } });
+  }
+
   private async initiate(
     tenant: Tenant,
     p: {
+      refId?: string;
       purpose: string;
       method: PaymentMethod;
       amount: number;
@@ -158,6 +174,7 @@ export class PaymentsService {
         rideId: p.rideId,
         userId: p.userId,
         purpose: p.purpose,
+        refId: p.refId,
         method: p.method,
         provider: provider.name,
         amount: p.amount,
@@ -279,6 +296,9 @@ export class PaymentsService {
         await this.wallet.apply(tenant.id, ride.driverId, WalletTxType.TIP, payment.amount, { rideId: ride.id, paymentId: payment.id, note: 'Pourboire' });
         this.rt.toDriver(ride.driverId, 'tip:received', { rideId: ride.id, amount: payment.amount });
       }
+    }
+    for (const h of PaymentsService.handlers.get(payment.purpose) ?? []) {
+      await h(payment).catch((e) => this.log.error(`${payment.purpose} ${payment.reference}: ${(e as Error).message}`));
     }
     if (payment.purpose === 'driver_topup') {
       const driver = await this.drivers.findOneByOrFail({ userId: payment.userId, tenantId: payment.tenantId });

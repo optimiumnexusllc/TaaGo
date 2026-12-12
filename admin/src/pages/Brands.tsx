@@ -97,6 +97,16 @@ export default function Brands() {
                 ['moving', 'Déménagement (camionnettes, camions, déménageurs)'],
                 ['freight', 'Fret (camions porteurs, semi-remorques)'],
                 ['cashOnDelivery', 'Paiement à la livraison (le livreur encaisse pour le commerçant)'],
+                ['saleLinks', 'Liens de vente WhatsApp et avances aux commerçants'],
+                ['ussd', 'Commande sans smartphone (USSD, SMS)'],
+                ['relayPoints', 'Points relais de quartier'],
+                ['catalog', 'Catalogue du quotidien (gaz, eau)'],
+                ['school', 'Transport scolaire par abonnement'],
+                ['seasonal', 'Offres de saison et convois'],
+                ['lines', 'Lignes à places : cars, sotrama, taxi collectif, colis par car'],
+                ['freightExchange', 'Bourse de fret longue distance et suivi hors réseau'],
+                ['driverFinance', 'Tontine, location-vente, partage des bénéfices'],
+                ['rewards', 'Récompenses en crédit téléphonique et data'],
                 ['scheduled', 'Réservation à l’avance'],
                 ['multiStop', 'Arrêts intermédiaires'],
                 ['driverSubscriptions', 'Forfaits chauffeur sans commission'],
@@ -121,6 +131,11 @@ export default function Brands() {
             <div className="form">
               <Field label="Commission plateforme (%)"><input type="number" step="0.5" disabled={!isSuper} value={t.commissionBps / 100} onChange={(e) => setT({ ...t, commissionBps: Math.round(Number(e.target.value) * 100) })} /></Field>
               <Field label="Frais paiement à la livraison (%)"><input type="number" step="0.5" disabled={!isSuper} value={(t.codFeeBps ?? 100) / 100} onChange={(e) => setT({ ...t, codFeeBps: Math.round(Number(e.target.value) * 100) })} /></Field>
+              <Field label="Avance commerçant : frais (%)"><input type="number" step="0.5" disabled={!isSuper} value={(t.advanceFeeBps ?? 200) / 100} onChange={(e) => setT({ ...t, advanceFeeBps: Math.round(Number(e.target.value) * 100) })} /></Field>
+              <Field label="Commission fret longue distance (%)"><input type="number" step="0.5" disabled={!isSuper} value={(t.freightCommissionBps ?? 500) / 100} onChange={(e) => setT({ ...t, freightCommissionBps: Math.round(Number(e.target.value) * 100) })} /></Field>
+              <Field label="Commission sur les places (%)"><input type="number" step="0.5" disabled={!isSuper} value={(t.seatCommissionBps ?? 1000) / 100} onChange={(e) => setT({ ...t, seatCommissionBps: Math.round(Number(e.target.value) * 100) })} /></Field>
+              <Field label="Points de fidélité pour 1 000 dépensés"><input type="number" value={t.loyaltyPointsPer1000 ?? 10} onChange={(e) => setT({ ...t, loyaltyPointsPer1000: Math.max(0, Math.round(Number(e.target.value))) })} /></Field>
+              <Field label="Code USSD affiché aux clients"><input value={t.ussdCode ?? ''} placeholder="*123*45#" onChange={(e) => setT({ ...t, ussdCode: e.target.value })} /></Field>
               <Field label="Frais minimum par colis"><input type="number" step="50" disabled={!isSuper} value={t.codFeeMin ?? 100} onChange={(e) => setT({ ...t, codFeeMin: Math.max(0, Math.round(Number(e.target.value))) })} /></Field>
               <Field label={`Solde chauffeur minimum (${t.currency})`}><input type="number" value={t.driverMinBalance} onChange={(e) => setT({ ...t, driverMinBalance: Math.round(Number(e.target.value)) })} /></Field>
               {isSuper && <Field label="Marque active"><select value={String(t.active)} onChange={(e) => setT({ ...t, active: e.target.value === 'true' })}><option value="true">Oui</option><option value="false">Non</option></select></Field>}

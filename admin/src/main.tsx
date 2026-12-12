@@ -16,6 +16,7 @@ import Login from './pages/Login';
 import LiveMap from './pages/LiveMap';
 import Payments from './pages/Payments';
 import MerchantPayouts from './pages/MerchantPayouts';
+import Services from './pages/Services';
 import Pricing from './pages/Pricing';
 import Promos from './pages/Promos';
 import RideDetail from './pages/RideDetail';
@@ -38,6 +39,7 @@ const NAV: [string, IconName, string, string?][] = [
   ['/trust', 'lock', 'Confiance & conformité'],
   ['/payments', 'card', 'Paiements', 'Business'],
   ['/merchant-payouts', 'coin', 'Reversements commerçants'],
+  ['/services', 'bolt', 'Services de proximité'],
   ['/pricing', 'tag', 'Villes & tarifs'],
   ['/promos', 'gift', 'Codes promo'],
   ['/growth', 'rocket', 'Croissance'],
@@ -140,6 +142,7 @@ function Shell() {
                 <Route path="/users" element={<Users />} />
                 <Route path="/payments" element={<Payments />} />
                 <Route path="/merchant-payouts" element={<MerchantPayouts />} />
+                <Route path="/services" element={<Services />} />
                 <Route path="/pricing" element={<Pricing />} />
                 <Route path="/promos" element={<Promos />} />
                 <Route path="/growth" element={<Growth />} />

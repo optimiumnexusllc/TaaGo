@@ -16,7 +16,7 @@ Plateforme complète de réservation de courses pour Bamako et l'Afrique de l'Ou
   <a href="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/ci.yml/badge.svg"/></a>
   <a href="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/deploy.yml"><img alt="Déploiement" src="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/deploy.yml/badge.svg"/></a>
   <a href="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/android.yml"><img alt="Android" src="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/android.yml/badge.svg"/></a>
-  <img alt="Tests" src="https://img.shields.io/badge/tests%20e2e-185%20r%C3%A9ussis-2EA44F"/>
+  <img alt="Tests" src="https://img.shields.io/badge/tests%20e2e-282%20r%C3%A9ussis-2EA44F"/>
   <img alt="Installation" src="https://img.shields.io/badge/installation-1%20commande-00F5A8"/>
   <img alt="Pays" src="https://img.shields.io/badge/lancement-Mali-F59E0B"/>
 </p>
@@ -44,7 +44,13 @@ Plateforme complète de réservation de courses pour Bamako et l'Afrique de l'Ou
 - 🛡️ **Confiance** : appels masqués, selfie du chauffeur avant service, permis vérifiés, bouton SOS, suivi partagé.
 - ⚖️ **Équité** : forfaits sans commission, « passager absent » sans pénalité, contestations traitées par l'équipe.
 - 🏷️ **Marque blanche** : plusieurs pays et plusieurs marques sur un seul serveur, réglés depuis le back-office.
-- 🗣️ **Langues** : français et anglais ; bambara en cours de traduction.
+- 📟 **Sans smartphone ni Internet** : commande par **USSD** et par **SMS** (« MOTO Badalabougou > Hamdallaye »), menus en français et en bambara.
+- 🛍️ **Commerce WhatsApp** : un lien de vente à partager, le client commande sans application et paie à la livraison ; avance de trésorerie au commerçant.
+- 🚌 **Cars et places** : billets de car Bamako–Ségou, Sikasso, Mopti, Kayes ; places de **sotrama** ; **colis par car** avec retrait en gare.
+- 🚛 **Bourse de fret** : corridors Dakar–Bamako, Abidjan–Bamako, Conakry–Bamako ; **retour à vide** ; suivi des camions même **sans réseau**.
+- 🏫 **Vie de famille** : transport scolaire (parents prévenus à chaque montée), gaz et eau livrés, convois de mariage, moutons de Tabaski.
+- 🤲 **Chauffeurs associés** : tontine numérique, location-vente de motos, partage des bénéfices ; récompenses clients en crédit téléphonique.
+- 🗣️ **Langues** : français et anglais dans les apps ; bambara pour l'USSD et l'essentiel des écrans.
 - 📶 **Réseau faible** : reconnexion automatique, positions GPS filtrées, polices et logos embarqués dans l'app.
 
 ## 📸 Aperçu
@@ -193,6 +199,83 @@ Boutique ── solde commerçant +24 750 (frais 1 %, min. 100) ──▶ demand
 | **Réglages** | Option activable par marque ; frais (%) et minimum par colis réglés par le super-admin |
 
 > L'argent encaissé est retenu sur le portefeuille du livreur : il le reverse en rechargeant son portefeuille par mobile money, comme pour les commissions des courses en espèces. Un livreur dont le solde passe sous le seuil autorisé ne reçoit plus de courses avant d'avoir reversé.
+
+## Version 9 : services de proximité
+
+Les grandes plateformes s'arrêtent au smartphone et à la ville. La version 9 va là où elles ne vont pas : les téléphones sans Internet, le commerce sur WhatsApp, les cars et les sotramas, les camions sur les corridors, la vie de famille, et les chauffeurs eux-mêmes.
+
+### Pour tous, même sans smartphone
+
+| | |
+|---|---|
+| **USSD** | Menu `CON` / `END` au format Africa's Talking (repris par la plupart des passerelles) : moto, colis, suivi, annulation, choix de la langue. Les quartiers sont proposés par pages de 8. Le prix estimé et le code de démarrage s'affichent, puis tout arrive par SMS |
+| **SMS** | `MOTO Badalabougou > Hamdallaye`, `TAXI … > …`, `COLIS … > … 76123456`, `STATUT`, `ANNULER`. Recherche tolérante (accents, synonymes : « ACI », « dabanani ») |
+| **Repères** | Le livreur reçoit le repère écrit (« derrière la mosquée, portail vert ») et un message vocal chiffré |
+| **Adresse mémorisée** | Le destinataire peut, **s'il le veut**, mémoriser son lieu depuis sa page de suivi. Un expéditeur qui lui a déjà livré un colis peut ensuite y envoyer le livreur **sans jamais voir les coordonnées**. Un inconnu qui connaît seulement le numéro ne voit rien. L'adresse s'efface en un geste |
+| **Points relais** | Boutiques de quartier qui reçoivent les colis. Le destinataire retire le sien avec un code reçu par SMS, et la boutique est rémunérée à chaque remise |
+
+### Commerce
+
+| | |
+|---|---|
+| **Lien de vente WhatsApp** | Le commerçant crée un article (prix, stock, livraison) et partage le lien. La page de commande est légère et fonctionne en 3G, avec aperçu WhatsApp. Le client indique son quartier ou sa position. Une course avec paiement à la livraison part au moment choisi par le commerçant, ou aussitôt |
+| **Avance de trésorerie** | Jusqu'à 50 % des paiements à la livraison en route, pour les commerçants qui ont déjà 5 encaissements. Frais de 2 % ; l'avance se rembourse seule sur les encaissements suivants |
+| **Gaz et eau** | Catalogue de dépôt (bonbonnes avec échange de bouteille, packs et bidons d'eau). Le livreur encaisse la marchandise **pour le dépôt**, jamais pour l'acheteur |
+
+### Famille, saisons, événements
+
+| | |
+|---|---|
+| **Transport scolaire** | Lignes maison → école, abonnement mensuel payé par mobile money. Chaque montée et arrivée est notifiée aux deux parents (notification et SMS), sans doublon. Le chauffeur de la ligne est rémunéré à chaque paiement |
+| **Offres de saison** | Exemple : moutons de Tabaski, avec un prix par mouton ajouté au trajet sur la période de l'offre. Le prix unitaire est **toujours fixé par le serveur** |
+| **Convois** | Mariage, baptême, funérailles, délégation : de 2 à 30 véhicules réservés ensemble, avec une remise de groupe (5 % dès 3, 10 % dès 6). Tout ou rien : si un véhicule ne peut être réservé, rien n'est retenu. Une annulation libère tout le convoi |
+
+### Lignes à places
+
+| | |
+|---|---|
+| **Cars interurbains** | Départs programmés par la compagnie et sièges numérotés, sans surréservation possible. Billet à code envoyé par SMS, contrôlé une seule fois à la montée. Paiement en espèces ou par mobile money |
+| **Sotrama / taxi collectif** | Le chauffeur annonce son départ (« 4 places dans 10 min »), les passagers réservent leur place |
+| **Colis par car** | Tarif au poids et suivi public : enregistré → déposé → chargé → arrivé → retiré. Le code de retrait est envoyé au destinataire à l'arrivée et n'est jamais montré à l'expéditeur |
+
+### Fret longue distance
+
+| | |
+|---|---|
+| **Bourse** | L'expéditeur publie une charge ; les transporteurs font une offre, il choisit. Une commission de 5 % est prélevée à la livraison |
+| **Retour à vide** | Le camionneur annonce son trajet retour, et les charges compatibles (villes, date ±3 jours, charge utile) lui sont présentées en premier |
+| **Hors réseau** | Le téléphone garde les positions sans réseau et les envoie dès qu'il le retrouve, par lots de 500. Les doublons sont écartés et les heures futures refusées. Le suivi montre les **trous de suivi** et les **points de passage** (frontières, péages, incidents), sur un lien public à partager avec le destinataire |
+| **Corridors et documents** | Frontières, documents exigés, zones sans réseau connues. Lettre de voiture, facture, déclaration en douane : joints, chiffrés, servis par liens signés |
+
+### Chauffeurs associés et fidélité
+
+| | |
+|---|---|
+| **Tontine** | Créée entre chauffeurs. L'ordre de passage est tiré au sort par un générateur cryptographique, puis la cotisation est prélevée sur le portefeuille et la cagnotte versée à tour de rôle |
+| **Location-vente** | Échéance journalière prélevée une seule fois par jour, jamais le jour de repos. Au-delà du délai de grâce, le véhicule est immobilisé (plus de courses) jusqu'à la recharge |
+| **Partage des bénéfices** | Aperçu calculé par score (courses × qualité), puis distribution définitive sur les portefeuilles |
+| **Récompenses clients** | Des points pour chaque course, échangés contre du crédit téléphonique ou de l'internet. En cas de refus, les points sont restitués |
+
+### Au Mali (TaaGo)
+
+- **Lignes** : Bamako–Ségou, Bamako–Sikasso, Bamako–Mopti, Bamako–Kayes, et les sotramas Banconi–Grand marché et Kalaban Coura–Grand marché.
+- **Corridors** : Dakar–Bamako (Kidira / Diboli), Abidjan–Bamako (Pogo / Zégoua), Conakry–Bamako (Kourémalé), Bamako–Gao.
+- **Divers** : 14 quartiers et repères de Bamako, Orange Money en direct, récompenses Orange et Moov.
+
+### Mise en service
+
+L'installateur génère le secret de la passerelle USSD/SMS et termine par un **bilan de mise en service** (`scripts/mise-en-service.sh`, ou `make mise-en-service`). Il vérifie :
+- DNS, HTTPS et mode production ;
+- SMS, moyens de paiement réellement configurés et clés de chiffrement ;
+- quartiers, code USSD, données d'exemple à personnaliser ;
+- sauvegardes et espace disque.
+
+Il donne aussi les adresses à déclarer chez l'opérateur USSD, et sépare les points **bloquants** des points **conseillés**. Pendant une mise à jour, Caddy retient les requêtes jusqu'à 30 secondes au lieu de renvoyer une erreur.
+
+> **Limites connues :**
+> - **Langues locales** : les menus en bambara sont une première version, à faire relire par un locuteur avant le lancement.
+> - **Envois manuels** : crédits téléphoniques, reversements et avances passent par l'équipe, qui saisit la référence de l'opération.
+> - **Applications** : le message vocal du repère s'envoie déjà par l'API, mais l'enregistrement depuis l'application arrive dans une prochaine version. Les positions de camion sont relevées tant que l'écran « Mes transports » est ouvert.
 
 ## Historique des versions
 
@@ -388,7 +471,7 @@ Le code est prêt, mais ces éléments ne peuvent pas être fournis par le logic
 
 ## Tests réalisés
 
-`npm run test:e2e` lance huit suites (185 vérifications ; `e2e-trust.js` en compte 38 pour la version 7, `e2e-logistics.js` 25 pour la version 8, `e2e-cod.js` 18 pour le paiement à la livraison). La première, `e2e-ride-flow.js`, déroule 22 vérifications de bout en bout sur une vraie base de données :
+`npm run test:e2e` lance neuf suites (282 vérifications ; `e2e-trust.js` en compte 38 pour la version 7, `e2e-logistics.js` 25 pour la version 8, `e2e-cod.js` 18 pour le paiement à la livraison, `e2e-v9.js` 97 pour les services de proximité). La première, `e2e-ride-flow.js`, déroule 22 vérifications de bout en bout sur une vraie base de données :
 - configuration de la marque, connexion OTP passager et chauffeur ;
 - validation du chauffeur, devis ;
 - offre en temps réel, acceptation, refus d'un mauvais code de démarrage ;

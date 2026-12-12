@@ -6,6 +6,7 @@ import 'package:taago_core/taago_core.dart';
 import 'history_screen.dart';
 import 'profile_screen.dart';
 import 'merchant_screen.dart';
+import 'services_screen.dart';
 import 'referral_screen.dart';
 import 'ride_screen.dart';
 
@@ -42,6 +43,11 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _riderName, _riderPhone;
   String? _recipientName, _recipientPhone, _package;
   int? _cod; // paiement à la livraison : montant encaissé par le livreur pour moi
+  // version 9 : offre de saison, point relais, adresse mémorisée du destinataire, repère
+  List<Map<String, dynamic>> _offers = [];
+  String? _offerCode, _offerLabel, _relayId, _relayName, _landmark;
+  int? _units;
+  bool _knownAvailable = false, _useKnown = false;
 
   TenantConfig get c => widget.config;
   Features get f => c.features;
@@ -52,6 +58,51 @@ class _HomeScreenState extends State<HomeScreen> {
     _locate();
     _resumeActiveRide();
     _loadPlaces();
+    _loadOffers();
+  }
+
+  Future<void> _loadOffers() async {
+    if (!c.features.seasonal) return;
+    try {
+      final l = await Api.I.get('/offers/seasonal') as List;
+      if (mounted) setState(() => _offers = l.map((e) => Map<String, dynamic>.from(e as Map)).toList());
+    } catch (_) {}
+  }
+
+  /// Offre de saison pour le service choisi (ex. moutons de Tabaski)
+  Future<void> _pickOffer(Map<String, dynamic> o) async {
+    final v = await askForm(context, o['title'] as String, [Ask('units', 'Nombre (${o['unitLabel']})', type: TextInputType.number, initial: '${_units ?? 1}')],
+        intro: '${o['description'] ?? ''} ${formatMoney(o['unitFee'] as int, c.currency)} par ${o['unitLabel']}, ajouté au prix du trajet.');
+    if (v == null) return;
+    final n = int.tryParse(v['units'] ?? '');
+    setState(() {
+      _offerCode = n == null || n < 1 ? null : o['code'] as String;
+      _offerLabel = n == null || n < 1 ? null : '$n ${o['unitLabel']}';
+      _units = n;
+    });
+    if (_dropoff != null) _quote();
+  }
+
+  /// Colis déposé dans un point relais de quartier (retrait contre code)
+  Future<void> _pickRelay() async {
+    final pos = _pickup?.point;
+    final r = await attempt(context, () => Api.I.get('/relay-points${pos != null ? '?lat=${pos.latitude}&lng=${pos.longitude}' : ''}'));
+    if (r == null || !mounted) return;
+    final list = (r as List).cast<Map>();
+    if (list.isEmpty) return toast(context, 'Aucun point relais pour le moment');
+    final v = await askForm(context, 'Point relais', [
+      Ask('id', 'Boutique', choices: {
+        'home': 'Livraison à domicile',
+        for (final x in list) x['id'] as String: '${x['name']}${x['distanceM'] != null ? ' · ${((x['distanceM'] as num) / 1000).toStringAsFixed(1)} km' : ''}',
+      }),
+    ], intro: 'Le destinataire retire son colis quand il veut, avec le code reçu par SMS.');
+    if (v == null) return;
+    final chosen = list.where((x) => x['id'] == v['id']).toList();
+    setState(() {
+      _relayId = chosen.isEmpty ? null : chosen.first['id'] as String;
+      _relayName = chosen.isEmpty ? null : chosen.first['name'] as String;
+      if (_relayId != null) _cod = null;
+    });
   }
 
   Future<void> _loadPlaces() async {
@@ -111,6 +162,9 @@ class _HomeScreenState extends State<HomeScreen> {
         if (_promo != null && !_offerMode) 'promoCode': _promo,
         'serviceType': _service,
         if (_heavy && _cargo != null) 'cargo': _cargo,
+        if (_offerCode != null) ...{'offerCode': _offerCode, 'units': _units},
+        if (_relayId != null) 'relayPointId': _relayId,
+        if (_useKnown && _relayId == null && _recipientPhone != null) ...{'useKnownAddress': true, 'recipientPhone': _recipientPhone},
       };
 
   Quote? get _q => _quotes?.firstWhere((q) => q.code == _selected, orElse: () => _quotes!.first);
@@ -171,7 +225,8 @@ class _HomeScreenState extends State<HomeScreen> {
         if (_offerMode) ...{'pricingMode': 'offer', 'offeredFare': _offer},
         if (_scheduledAt != null) 'scheduledAt': _scheduledAt!.toUtc().toIso8601String(),
         if (_riderPhone != null) ...{'riderName': _riderName, 'riderPhone': _riderPhone},
-        if (_service == 'delivery') ...{'recipientName': _recipientName, 'recipientPhone': _recipientPhone, 'packageDescription': _package, if (_cod != null) 'codAmount': _cod},
+        if (_service == 'delivery') ...{'recipientName': _recipientName, 'recipientPhone': _recipientPhone, 'packageDescription': _package, if (_cod != null && _relayId == null) 'codAmount': _cod},
+        if (_landmark != null) 'dropoffLandmark': _landmark,
         // déménagement / fret : contact à l'arrivée facultatif (il reçoit le code de livraison)
         if (_heavy && _recipientPhone != null) ...{'recipientName': _recipientName, 'recipientPhone': _recipientPhone},
       });
@@ -205,6 +260,9 @@ class _HomeScreenState extends State<HomeScreen> {
         _riderName = _riderPhone = null;
         _recipientName = _recipientPhone = _package = null;
         _cod = null;
+        _offerCode = _offerLabel = _relayId = _relayName = _landmark = null;
+        _units = null;
+        _knownAvailable = _useKnown = false;
         _offerMode = false;
       });
 
@@ -257,7 +315,22 @@ class _HomeScreenState extends State<HomeScreen> {
         cod = null;
       }
     }
-    setState(() { _recipientName = name; _recipientPhone = phone; _package = pkg; _cod = cod; });
+    final landmark = await _input('Repère pour le livreur', 'Ex. derrière la mosquée, portail vert', initial: _landmark);
+    var known = false;
+    try {
+      final k = await Api.I.get('/addresses/known?phone=${Uri.encodeQueryComponent(phone)}');
+      known = (k as Map)['known'] == true;
+    } catch (_) {}
+    setState(() {
+      _recipientName = name;
+      _recipientPhone = phone;
+      _package = pkg;
+      _cod = cod;
+      _landmark = (landmark ?? '').isEmpty ? null : landmark;
+      _knownAvailable = known;
+      _useKnown = known;
+    });
+    if (known && mounted) toast(context, 'Ce destinataire a mémorisé son adresse : le livreur l’y conduira');
   }
 
   Future<void> _schedule() async {
@@ -300,6 +373,7 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Align(alignment: Alignment.bottomLeft, child: BrandLogo(branding: b, height: 40)),
           ),
           ListTile(leading: const Icon(Icons.history), title: Text(tr('history')), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HistoryScreen(config: c)))),
+          ListTile(leading: const Icon(Icons.apps), title: const Text('Services'), subtitle: const Text('Cars, gaz et eau, fret, école, convois…'), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ServicesScreen(config: c)))),
           if (f.cashOnDelivery) ListTile(leading: const Icon(Icons.storefront), title: const Text('Paiement à la livraison'), subtitle: const Text('Mon solde commerçant'), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MerchantScreen(config: c)))),
           ListTile(leading: const Icon(Icons.card_giftcard), title: const Text('Parrainer un ami'), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ReferralScreen(config: c)))),
           ListTile(leading: const Icon(Icons.person), title: Text(tr('profile')), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen()))),
@@ -482,6 +556,10 @@ class _HomeScreenState extends State<HomeScreen> {
         if (f.scheduled) InputChip(avatar: const Icon(Icons.schedule, size: 18), label: Text(_scheduledAt == null ? 'Maintenant' : 'Le ${_scheduledAt!.day}/${_scheduledAt!.month} à ${_scheduledAt!.hour}h${_scheduledAt!.minute.toString().padLeft(2, '0')}'), onPressed: _schedule, onDeleted: _scheduledAt == null ? null : () => setState(() => _scheduledAt = null)),
         if (_service == 'ride') InputChip(avatar: const Icon(Icons.person_add_alt, size: 18), label: Text(_riderName == null ? 'Pour moi' : 'Pour $_riderName'), onPressed: _forSomeone, onDeleted: _riderName == null ? null : () => setState(() => _riderName = _riderPhone = null)),
         if (_service == 'delivery') InputChip(avatar: const Icon(Icons.inventory_2, size: 18), label: Text(_recipientName == null ? 'Destinataire' : 'À $_recipientName${_cod != null ? ' · encaisser ${formatMoney(_cod!, c.currency)}' : ''}'), onPressed: _deliverySheet),
+        if (_service == 'delivery' && f.relayPoints) InputChip(avatar: const Icon(Icons.store_mall_directory, size: 18), label: Text(_relayName == null ? 'Point relais' : 'Relais $_relayName'), onPressed: _pickRelay, onDeleted: _relayId == null ? null : () => setState(() { _relayId = null; _relayName = null; })),
+        if (_service == 'delivery' && _knownAvailable && _relayId == null) FilterChip(avatar: const Icon(Icons.bookmark_added, size: 18), label: const Text('Adresse mémorisée'), selected: _useKnown, onSelected: (v) { setState(() => _useKnown = v); if (_dropoff != null) _quote(); }),
+        for (final o in _offers.where((o) => o['serviceType'] == _service))
+          InputChip(avatar: const Icon(Icons.celebration, size: 18), label: Text(_offerCode == o['code'] ? '${o['title']} · $_offerLabel' : o['title'] as String), onPressed: () => _pickOffer(o), onDeleted: _offerCode == o['code'] ? () { setState(() { _offerCode = null; _offerLabel = null; _units = null; }); if (_dropoff != null) _quote(); } : null),
         if (_heavy) InputChip(avatar: Icon(serviceInfo[_service]!.$2, size: 18), label: Text(cargoSummary(_cargo).isEmpty ? 'Chargement' : cargoSummary(_cargo)), onPressed: _editCargo),
         if (_heavy) InputChip(avatar: const Icon(Icons.person_pin_circle_outlined, size: 18), label: Text(_recipientName == null ? 'Contact à l’arrivée' : 'À $_recipientName'), onPressed: _deliverySheet),
         if (!_offerMode) InputChip(avatar: const Icon(Icons.local_offer_outlined, size: 18), label: Text(_promo ?? tr('promo')), onPressed: _askPromo),

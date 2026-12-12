@@ -47,8 +47,20 @@ class Features {
   final bool negotiation, delivery, scheduled, multiStop, driverSubscriptions, tips, chat;
   final bool maskedCalls, driverSelfie, riderSelfie, licenseCheck;
   final bool moving, freight, cashOnDelivery;
+  /// Version 9 : services de proximité
+  final bool saleLinks, ussd, relayPoints, school, seasonal, driverFinance, rewards, lines, freightExchange, catalog;
   Features(Map<String, dynamic> j)
       : cashOnDelivery = j['cashOnDelivery'] ?? false,
+        saleLinks = j['saleLinks'] ?? false,
+        ussd = j['ussd'] ?? false,
+        relayPoints = j['relayPoints'] ?? false,
+        school = j['school'] ?? false,
+        seasonal = j['seasonal'] ?? false,
+        driverFinance = j['driverFinance'] ?? false,
+        rewards = j['rewards'] ?? false,
+        lines = j['lines'] ?? false,
+        freightExchange = j['freightExchange'] ?? false,
+        catalog = j['catalog'] ?? false,
         moving = j['moving'] ?? false,
         freight = j['freight'] ?? false,
         maskedCalls = j['maskedCalls'] ?? false,

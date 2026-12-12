@@ -94,7 +94,13 @@ export default () => ({
       baseUrl: process.env.OM_BASE_URL ?? 'https://api.orange.com/orange-money-webpay/dev/v1',
       tokenUrl: process.env.OM_TOKEN_URL ?? 'https://api.orange.com/oauth/v3/token',
     },
-    /** Permet de tester tout le parcours sans compte marchand */
+    airtelMoney: {
+      clientId: process.env.AIRTEL_CLIENT_ID,
+      clientSecret: process.env.AIRTEL_CLIENT_SECRET,
+      baseUrl: process.env.AIRTEL_BASE_URL ?? 'https://openapiuat.airtel.africa',
+      country: process.env.AIRTEL_COUNTRY ?? 'NE',
+    },
+        /** Permet de tester tout le parcours sans compte marchand */
     mockEnabled: process.env.PAYMENTS_MOCK === 'true',
   },
 });

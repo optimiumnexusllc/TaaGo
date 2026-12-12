@@ -34,7 +34,11 @@ export default function RideDetail() {
     </div>] as [string, any]] : []),
     ...(r.codAmount ? [['Paiement à la livraison', <>{money(r.codAmount, currency)} à encaisser auprès du destinataire {r.codCollectedAt
       ? <span className="badge ok">encaissé {dt(r.codCollectedAt)}</span> : <span className="badge warn">non encaissé</span>}</>] as [string, any]] : []),
-    ...(r.extras?.total ? [['Suppléments', `${money(r.extras.total, currency)} (déménageurs ${money(r.extras.helpers, currency)} · étages ${money(r.extras.floors, currency)} · assurance ${money(r.extras.insurance, currency)})`] as [string, any]] : []),
+    ...(r.source && r.source !== 'app' ? [['Origine', { ussd: 'USSD (sans Internet)', sms: 'SMS', link: 'Lien de vente WhatsApp', catalog: 'Catalogue gaz / eau', convoy: 'Convoi' }[r.source as string] ?? r.source] as [string, any]] : []),
+    ...(r.dropoffLandmark ? [['Repère à l’arrivée', r.dropoffLandmark] as [string, any]] : []),
+    ...(r.offerCode ? [['Offre de saison', `${r.offerCode}${r.cargo?.units ? ` · ${r.cargo.units} ${r.cargo.unitLabel ?? 'unité(s)'}` : ''}`] as [string, any]] : []),
+    ...(r.relayPointId ? [['Point relais', r.relayPointId] as [string, any]] : []),
+    ...(r.extras?.total ? [['Suppléments', `${money(r.extras.total, currency)} (déménageurs ${money(r.extras.helpers, currency)} · étages ${money(r.extras.floors, currency)} · assurance ${money(r.extras.insurance, currency)}${r.extras.season ? ` · saison ${money(r.extras.season, currency)}` : ''})`] as [string, any]] : []),
     ...(r.proofPhotos?.length ? [['Photos preuves', <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>{r.proofPhotos.map((p: any, i: number) => (
       <a key={i} href={p.url} target="_blank" rel="noreferrer" style={{ textAlign: 'center' }}>
         <img src={p.url} alt={p.stage} style={{ width: 120, height: 90, objectFit: 'cover', borderRadius: 10, display: 'block' }} />

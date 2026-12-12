@@ -20,6 +20,12 @@ class MerchantController {
   @Get('me/merchant') summary(@CurrentUser() u: AuthUser) {
     return this.merchant.summary(u);
   }
+  @Get('me/merchant/advance') advanceQuote(@CurrentUser() u: AuthUser) {
+    return this.merchant.advanceQuote(u);
+  }
+  @Post('me/merchant/advance') advance(@CurrentUser() u: AuthUser, @Body() body: { amount?: number }) {
+    return this.merchant.requestAdvance(u, body?.amount ? Number(body.amount) : undefined);
+  }
   @Post('me/merchant/payouts') payout(@CurrentUser() u: AuthUser, @Body() dto: PayoutDto) {
     return this.merchant.requestPayout(u, dto);
   }

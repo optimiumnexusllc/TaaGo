@@ -87,6 +87,18 @@ export enum WalletTxType {
   ADJUSTMENT = 'adjustment',
   /** contre-remboursement encaissé en espèces par le livreur (débit : il le doit au commerçant) */
   COD_COLLECTED = 'cod_collected',
+  /** tontine entre chauffeurs : cotisation (débit) et cagnotte reçue (crédit) */
+  TONTINE_CONTRIBUTION = 'tontine_contribution',
+  TONTINE_PAYOUT = 'tontine_payout',
+  /** location-vente : échéance journalière du véhicule */
+  LEASE_INSTALLMENT = 'lease_installment',
+  /** partage des bénéfices avec les chauffeurs associés */
+  PROFIT_SHARE = 'profit_share',
+  /** fret longue distance et lignes à places : commission prélevée */
+  FREIGHT_COMMISSION = 'freight_commission',
+  SEAT_COMMISSION = 'seat_commission',
+  /** transport scolaire : abonnement mensuel reversé au chauffeur de la ligne */
+  SCHOOL_EARNING = 'school_earning',
 }
 
 // ---------------------------------------------------------------------------
@@ -130,6 +142,27 @@ export interface TenantFeatures {
   freight: boolean;
   /** Paiement à la livraison : le livreur encaisse le prix de l'article pour l'expéditeur */
   cashOnDelivery: boolean;
+  /** --- version 9 --- */
+  /** Liens de vente WhatsApp / Facebook et avances commerçants */
+  saleLinks: boolean;
+  /** Commande sans smartphone : USSD, SMS */
+  ussd: boolean;
+  /** Points relais de quartier pour les colis */
+  relayPoints: boolean;
+  /** Transport scolaire par abonnement */
+  school: boolean;
+  /** Offres de saison et convois */
+  seasonal: boolean;
+  /** Tontine, location-vente, partage des bénéfices (chauffeurs) */
+  driverFinance: boolean;
+  /** Récompenses en crédit téléphonique / data */
+  rewards: boolean;
+  /** Lignes à places : cars, sotrama, taxi collectif, colis par car */
+  lines: boolean;
+  /** Bourse de fret longue distance, corridors, suivi hors réseau */
+  freightExchange: boolean;
+  /** Catalogue du quotidien : gaz, eau */
+  catalog: boolean;
 }
 
 /** Services proposés par la plateforme */
@@ -152,6 +185,10 @@ export interface Cargo {
   elevatorDropoff?: boolean;
   /** Valeur déclarée (assurance facultative, en unités de la devise) */
   declaredValue?: number;
+  /** Offre de saison : unités transportées (moutons…) et prix unitaire fixé par le serveur */
+  units?: number;
+  unitFee?: number;
+  unitLabel?: string;
 }
 
 /** Détail des suppléments facturés (en unités de la devise) */
@@ -159,6 +196,8 @@ export interface CargoExtras {
   helpers: number;
   floors: number;
   insurance: number;
+  /** Offre de saison (unités × prix unitaire) */
+  season?: number;
   total: number;
 }
 
@@ -184,6 +223,16 @@ export const DEFAULT_FEATURES: TenantFeatures = {
   moving: true,
   freight: true,
   cashOnDelivery: true,
+  saleLinks: true,
+  ussd: true,
+  relayPoints: true,
+  school: true,
+  seasonal: true,
+  driverFinance: true,
+  rewards: true,
+  lines: true,
+  freightExchange: true,
+  catalog: true,
 };
 
 export interface PaymentProviderConfig {
@@ -212,6 +261,16 @@ export class Tenant {
   /** Frais de contre-remboursement retenus au commerçant (points de base : 100 = 1 %) et minimum */
   @Column({ type: 'int', default: 100 }) codFeeBps!: number;
   @Column({ type: 'int', default: 100 }) codFeeMin!: number;
+  /** Avance commerçant : frais (points de base) et part maximale des montants en route */
+  @Column({ type: 'int', default: 200 }) advanceFeeBps!: number;
+  @Column({ type: 'int', default: 5000 }) advanceMaxBps!: number;
+  /** Commission sur le fret longue distance et sur les places vendues (lignes) */
+  @Column({ type: 'int', default: 500 }) freightCommissionBps!: number;
+  @Column({ type: 'int', default: 1000 }) seatCommissionBps!: number;
+  /** Points de fidélité gagnés pour 1 000 unités de course payées */
+  @Column({ type: 'int', default: 10 }) loyaltyPointsPer1000!: number;
+  /** Code USSD affiché aux clients (ex. *123*45#) */
+  @Column({ type: 'varchar', length: 30, nullable: true }) ussdCode?: string | null;
   /** Solde mini du portefeuille chauffeur pour rester en ligne (négatif autorisé) */
   @Column({ type: 'int', default: -5000 }) driverMinBalance!: number;
   @Column('jsonb', { default: DEFAULT_FEATURES }) features!: TenantFeatures;
@@ -333,6 +392,8 @@ export class User {
   @Column({ type: 'int', default: 0 }) creditBalance!: number;
   /** Solde commerçant : contre-remboursements encaissés, moins frais et reversements */
   @Column({ type: 'int', default: 0 }) merchantBalance!: number;
+  /** Points de fidélité (échangeables contre crédit téléphonique ou data) */
+  @Column({ type: 'int', default: 0 }) loyaltyPoints!: number;
   /** Identité vérifiée par selfie (passager) */
   @Column({ type: 'timestamptz', nullable: true }) selfieVerifiedAt?: Date | null;
   @CreateDateColumn() createdAt!: Date;
@@ -446,6 +507,17 @@ export class Ride {
   /** Contre-remboursement : montant à encaisser auprès du destinataire, et date d'encaissement */
   @Column({ type: 'int', nullable: true }) codAmount?: number | null;
   @Column({ type: 'timestamptz', nullable: true }) codCollectedAt?: Date | null;
+  /** Commerçant crédité du contre-remboursement s'il n'est pas le donneur d'ordre (catalogue, lien de vente) */
+  @Column({ type: 'uuid', nullable: true }) merchantId?: string | null;
+  /** Origine de la commande : app | ussd | sms | link | catalog | convoy */
+  @Column({ default: 'app' }) source!: string;
+  /** Repère décrit pour l'arrivée et message vocal chiffré */
+  @Column({ type: 'varchar', length: 300, nullable: true }) dropoffLandmark?: string | null;
+  @Column({ type: 'varchar', nullable: true }) dropoffVoiceFile?: string | null;
+  /** Colis déposé dans un point relais */
+  @Column({ type: 'uuid', nullable: true }) relayPointId?: string | null;
+  @Column({ type: 'varchar', length: 40, nullable: true }) offerCode?: string | null;
+  @Column({ type: 'uuid', nullable: true }) convoyId?: string | null;
   /** Photos preuves (chargement, livraison) : fichiers chiffrés */
   @Column('jsonb', { default: [] }) proofPhotos!: ProofPhoto[];
   /** fixed = prix calculé ; offer = prix proposé par le passager et négocié */
@@ -520,6 +592,8 @@ export class Payment {
   @Column('uuid') userId!: string;
   /** ride | driver_topup | driver_payout */
   @Column({ default: 'ride' }) purpose!: string;
+  /** Objet payé hors course (abonnement scolaire, billet…) */
+  @Column({ type: 'uuid', nullable: true }) refId?: string | null;
   @Column({ type: 'enum', enum: PaymentMethod }) method!: PaymentMethod;
   @Column() provider!: string;
   @Column({ type: 'int' }) amount!: number;
@@ -739,7 +813,7 @@ export class MerchantTransaction {
   @Column('uuid') userId!: string;
   @Column('uuid', { nullable: true }) rideId?: string | null;
   @Column('uuid', { nullable: true }) payoutId?: string | null;
-  @Column() type!: 'cod' | 'fee' | 'payout' | 'payout_reversal' | 'adjustment';
+  @Column() type!: 'cod' | 'fee' | 'payout' | 'payout_reversal' | 'adjustment' | 'relay_fee' | 'advance' | 'advance_fee' | 'advance_repay' | 'catalog';
   @Column({ type: 'int' }) amount!: number;
   @Column({ type: 'int' }) balanceAfter!: number;
   @Column({ type: 'varchar', nullable: true }) note?: string | null;
@@ -764,7 +838,11 @@ export class MerchantPayout {
   @CreateDateColumn() createdAt!: Date;
 }
 
+export * from './v9';
+import { V9_ENTITIES } from './v9';
+
 export const ALL_ENTITIES = [
+  ...V9_ENTITIES,
   MerchantTransaction,
   MerchantPayout,
   SelfieCheck,

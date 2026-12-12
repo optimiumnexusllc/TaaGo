@@ -42,7 +42,10 @@ deployer-staging: ## Déploie le commit courant de main en préproduction (via G
 retour-arriere: ## Production : revient à la version précédente (SERVER=deploy@ip)
 	ssh $(SERVER) /opt/taago/scripts/rollback.sh
 
+mise-en-service: ## Production : bilan de mise en service (points bloquants et conseillés)
+	ssh $(SERVER) 'sudo -u deploy /opt/taago/scripts/mise-en-service.sh'
+
 journal: ## Production : dernières lignes du journal de déploiement et de l'API
 	ssh $(SERVER) 'tail -n 40 /opt/taago/deploy.log; cd /opt/taago && docker compose logs --tail 60 api'
 
-.PHONY: aide installer api admin tests verifier images release deployer-staging retour-arriere journal
+.PHONY: aide installer api admin tests verifier images release deployer-staging retour-arriere journal mise-en-service

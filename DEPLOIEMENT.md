@@ -48,7 +48,7 @@ Chaque modification suit le même chemin, sans geste manuel sur le serveur :
 
 ```mermaid
 flowchart LR
-  A[Push sur main] --> CI{Tests<br/>185 vérifications}
+  A[Push sur main] --> CI{Tests<br/>282 vérifications}
   T[Tag vX.Y.Z] --> CI
   CI -- échec --> X[⛔ Arrêt :<br/>rien n'est publié]
   CI -- succès --> IMG[Images Docker<br/>api + admin<br/>ghcr.io]
@@ -64,7 +64,7 @@ flowchart LR
 
 | Étape | Ce qui se passe | Où |
 |---|---|---|
-| Tests | Compilation, 185 vérifications de bout en bout sur Postgres et Redis réels, shellcheck, validation du compose | `.github/workflows/ci.yml` |
+| Tests | Compilation, 282 vérifications de bout en bout sur Postgres et Redis réels, shellcheck, validation du compose | `.github/workflows/ci.yml` |
 | Images | Une image API et une image back-office par version (`sha-1a2b3c4` ou `v1.4.0`), avec SBOM et provenance | `deploy.yml`, job « Images Docker » |
 | Sécurité | Trivy bloque toute faille **critique** pour laquelle un correctif existe | `deploy.yml` |
 | Déploiement | Configuration copiée depuis le dépôt, puis `deploy.sh` exécuté sur le serveur | `deploy/scripts/deploy.sh` |
@@ -150,6 +150,30 @@ gh workflow run deploy.yml -f environment=staging     # ou : Actions → Déploi
 ssh deploy@SERVEUR 'cd /opt/taago && docker compose exec api node dist/database/seed.js'   # crée le superadmin
 ```
 
+### 4. Mise en service
+
+```bash
+ssh deploy@SERVEUR '/opt/taago/scripts/mise-en-service.sh'      # ou : make mise-en-service
+```
+
+Le bilan ne modifie rien. Il sépare les points **bloquants** des points **conseillés** :
+
+| Rubrique | Contrôles |
+|---|---|
+| Serveur | API et base saines, DNS des deux domaines, certificat HTTPS, mode production, pas de paiement simulé, clé de chiffrement, pare-feu |
+| SMS | Fournisseur choisi et clés présentes (sans eux, les codes de connexion ne partent pas) |
+| Paiements | Pour **chaque** moyen activé sur une marque (Orange Money, Airtel Money, Wave, CinetPay) : clés présentes |
+| Services de proximité | Quartiers chargés, secret de la passerelle USSD/SMS, **adresses à déclarer chez l'opérateur**, code USSD affiché, données d'exemple (offres de saison, dépôts de gaz, compagnies de cars) à personnaliser |
+| Continuité | Notifications push, sauvegarde de moins de 24 h, copie hors site, espace disque, appels masqués |
+
+`--strict` renvoie une erreur s'il reste un point bloquant. Ce mode est utile dans un pipeline avant l'ouverture au public. L'installateur affiche ce bilan à la fin.
+
+**Passerelle USSD / SMS.** Chez Africa's Talking (ou la passerelle de l'opérateur), déclarez :
+- l'URL USSD `https://API/api/v1/ussd/<marque>?key=SECRET` ;
+- l'URL des SMS entrants `https://API/api/v1/sms/inbound/<marque>?key=SECRET`.
+
+Le secret (`USSD_WEBHOOK_SECRET`) est généré par l'installateur. Sans lui, la passerelle refuse tout en production.
+
 ---
 
 ## Au quotidien
@@ -198,7 +222,7 @@ Testez une restauration complète sur la préproduction au moins une fois par tr
 
 ## Interruption de service
 
-Pendant un déploiement, l'API est indisponible **10 à 20 secondes**, le temps de remplacer le conteneur. Les apps se reconnectent seules. Pour descendre à zéro, il faudra plusieurs instances de l'API derrière Caddy, ce qui suppose de déplacer les minuteurs d'offres dans une file (voir « Montée en charge » dans le README).
+Pendant un déploiement, l'API redémarre en **10 à 20 secondes**, le temps de remplacer le conteneur. Caddy **retient les requêtes** pendant ce temps (jusqu'à 30 s, `lb_try_duration`) au lieu de renvoyer une erreur 502 : pour l'usager, l'appli est juste un peu lente, sans message d'erreur. Les connexions temps réel se rétablissent seules. Pour descendre à zéro, il faudra plusieurs instances de l'API derrière Caddy, ce qui suppose de déplacer les minuteurs d'offres dans une file (voir « Montée en charge » dans le README).
 
 ## Ce qui a été vérifié, et ce qui reste à valider
 
