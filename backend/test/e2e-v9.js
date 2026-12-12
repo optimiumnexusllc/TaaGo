@@ -363,13 +363,13 @@ const lastSms = (re) => {
   await call('PATCH', `/admin/v9/lease-contracts/${lease.id}`, { status: 'cancelled' }, admin);
 
   // ================================================================ récompenses
-  const item = await call('POST', `/admin/v9/reward-items?tenantId=${tenant.id}`, { label: 'Crédit test 100 F', kind: 'airtime', operator: 'Test', pointsCost: 1, value: 100 }, admin);
+  const item = await call('POST', `/admin/v9/reward-items?tenantId=${tenant.id}`, { label: 'Crédit test 166 F', kind: 'airtime', operator: 'Test', pointsCost: 1, value: 166 }, admin);
   const before = (await call('GET', '/me/rewards', null, buyer.accessToken)).points;
   const dear = (await call('GET', '/me/rewards', null, buyer.accessToken)).items.find((i) => i.pointsCost > before);
   e = await fails(() => call('POST', `/me/rewards/${dear.id}/redeem`, {}, buyer.accessToken));
   ok(e && code(e) === 'NOT_ENOUGH_POINTS', 'points insuffisants');
   const red = await call('POST', `/me/rewards/${item.id}/redeem`, {}, buyer.accessToken);
-  ok(red.status === 'pending' && (await call('GET', '/me/rewards', null, buyer.accessToken)).points === before - 1, 'échange de points contre du crédit téléphonique');
+  ok(red.status === 'pending' && red.failureReason && (await call('GET', '/me/rewards', null, buyer.accessToken)).points === before - 1, 'échange de points : envoi automatique refusé, la demande revient à l’équipe');
   await call('POST', `/admin/reward-redemptions/${red.id}`, { status: 'rejected' }, admin);
   ok((await call('GET', '/me/rewards', null, buyer.accessToken)).points === before, 'refus : points restitués');
   const red2 = await call('POST', `/me/rewards/${item.id}/redeem`, {}, buyer.accessToken);

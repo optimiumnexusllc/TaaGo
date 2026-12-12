@@ -64,4 +64,17 @@ export class WaveProvider implements PaymentProvider {
     if (!res.ok) return { status: 'failed', reason: j.message, raw: j };
     return { status: j.status === 'succeeded' ? 'succeeded' : 'processing', providerRef: j.id, raw: j };
   }
+
+  async payoutStatus(p: { providerRef?: string | null }): Promise<StatusResult> {
+    if (!p.providerRef) return { status: 'pending' };
+    const res = await fetch(`${this.c.baseUrl}/payout/${encodeURIComponent(p.providerRef)}`, { headers: { Authorization: `Bearer ${this.c.apiKey}` }, signal: AbortSignal.timeout(15000) });
+    const j: any = await res.json().catch(() => ({}));
+    if (j.status === 'succeeded') return { status: 'succeeded', providerRef: j.id, raw: j };
+    if (j.status === 'failed' || j.status === 'reversed') return { status: 'failed', reason: j.payout_error?.error_message ?? j.status, raw: j };
+    return { status: 'processing', raw: j };
+  }
+
+  canPayout() {
+    return !!this.c.apiKey;
+  }
 }

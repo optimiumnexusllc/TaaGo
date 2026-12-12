@@ -348,6 +348,8 @@ export class RewardItem {
   @Column('int') pointsCost!: number;
   /** Valeur faciale (pour le pilotage du coût) */
   @Column('int') value!: number;
+  /** Identifiant de l'opérateur ou du forfait chez le fournisseur (Reloadly) ; vide = détection depuis le numéro */
+  @Column({ type: 'varchar', length: 40, nullable: true }) providerProductId?: string | null;
   @Column({ default: true }) active!: boolean;
 }
 
@@ -360,9 +362,12 @@ export class RewardRedemption {
   @Column({ length: 80 }) label!: string;
   @Column({ length: 20 }) phone!: string;
   @Column('int') points!: number;
-  /** pending | sent | rejected */
+  /** processing = envoi automatique en cours | sent | pending = à traiter par l'équipe | rejected */
   @Column({ default: 'pending' }) status!: string;
   @Column({ type: 'varchar', length: 120, nullable: true }) reference?: string | null;
+  @Column({ default: false }) auto!: boolean;
+  @Column({ type: 'varchar', length: 300, nullable: true }) failureReason?: string | null;
+  @Column({ type: 'int', default: 0 }) attempts!: number;
   @Column({ type: 'timestamptz', nullable: true }) processedAt?: Date | null;
   @CreateDateColumn({ type: 'timestamptz' }) createdAt!: Date;
 }
@@ -517,6 +522,9 @@ export class FreightLoad {
   @Index({ unique: true }) @Column({ length: 24 }) trackingToken!: string;
   @Column('jsonb', { default: [] }) documents!: { kind: string; file: string; at: string; by: string }[];
   @Column({ type: 'timestamptz', nullable: true }) lastSeenAt?: Date | null;
+  /** Alertes de silence : rappel au chauffeur, puis information de l'expéditeur */
+  @Column({ type: 'timestamptz', nullable: true }) driverRemindedAt?: Date | null;
+  @Column({ type: 'timestamptz', nullable: true }) shipperAlertedAt?: Date | null;
   @CreateDateColumn({ type: 'timestamptz' }) createdAt!: Date;
   @Column({ type: 'timestamptz', nullable: true }) deliveredAt?: Date | null;
 }

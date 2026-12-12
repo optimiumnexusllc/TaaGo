@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'growth_screen.dart';
 import 'more_screen.dart';
+import '../freight_tracker.dart';
 import 'wallet_screen.dart';
 
 /// Écran principal chauffeur : en ligne / hors ligne, réception des offres,
@@ -52,6 +53,8 @@ class _DriverHomeState extends State<DriverHome> {
     _rt = Realtime.I.events.listen(_onEvent);
     _startGps();
     _loadCurrent();
+    // fret : reprend le suivi en arrière-plan s'il reste un transport en route
+    if (c.features.freightExchange) FreightTracker.I.resume();
     // zones où des passagers attendent : rafraîchies chaque minute
     _loadDemand();
     _demandTimer = Timer.periodic(const Duration(seconds: 60), (_) => _loadDemand());
@@ -141,6 +144,12 @@ class _DriverHomeState extends State<DriverHome> {
 
   void _onEvent((String, Map<String, dynamic>) e) {
     final (name, data) = e;
+    if (name == 'freight:silence') {
+      FreightTracker.I.resume();
+      if (mounted) toast(context, 'Suivi de votre transport relancé : vérifiez la localisation et le réseau.');
+      return;
+    }
+    if (name == 'freight:assigned' && mounted) toast(context, 'Une charge vous est attribuée : voir « Plus de services » → Bourse de fret');
     if (name == 'ride:offer' && _ride == null) {
       _offerTimer?.cancel();
       setState(() {

@@ -830,9 +830,15 @@ export class MerchantPayout {
   @Column({ type: 'int' }) amount!: number;
   @Column() method!: string;
   @Column() phone!: string;
-  @Column({ default: 'pending' }) status!: 'pending' | 'paid' | 'rejected';
+  /** pending = à traiter par l'équipe ; processing = envoi automatique en cours de confirmation */
+  @Column({ default: 'pending' }) status!: 'pending' | 'processing' | 'paid' | 'rejected';
   /** Référence de la transaction mobile money (ou motif du refus) */
   @Column({ type: 'varchar', nullable: true }) reference?: string | null;
+  /** Envoi automatique : canal utilisé et raison d'un éventuel renvoi vers l'équipe */
+  @Column({ default: false }) auto!: boolean;
+  @Column({ type: 'varchar', nullable: true }) provider?: string | null;
+  @Column({ type: 'varchar', length: 300, nullable: true }) failureReason?: string | null;
+  @Column({ type: 'int', default: 0 }) attempts!: number;
   @Column('uuid', { nullable: true }) processedBy?: string | null;
   @Column({ type: 'timestamptz', nullable: true }) processedAt?: Date | null;
   @CreateDateColumn() createdAt!: Date;

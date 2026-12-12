@@ -15,7 +15,7 @@ class _MerchantScreenState extends State<MerchantScreen> {
   String? _error;
 
   static const _labels = {'cod': 'Encaissé à la livraison', 'fee': 'Frais', 'payout': 'Demande de reversement', 'payout_reversal': 'Reversement refusé (restitué)', 'adjustment': 'Ajustement'};
-  static const _status = {'pending': 'En cours de traitement', 'paid': 'Envoyé', 'rejected': 'Refusé'};
+  static const _status = {'pending': 'Vérification par l’équipe', 'processing': 'Envoi en cours', 'paid': 'Envoyé', 'rejected': 'Refusé'};
 
   @override
   void initState() {
@@ -56,7 +56,7 @@ class _MerchantScreenState extends State<MerchantScreen> {
     if (ok != true) return;
     try {
       await Api.I.post('/me/merchant/payouts', {'amount': int.tryParse(amountCtl.text.replaceAll(RegExp(r'\D'), '')) ?? 0, 'method': method, 'phone': phoneCtl.text.trim()});
-      if (mounted) toast(context, 'Demande envoyée ✔ Vous serez notifié dès l’envoi.');
+      if (mounted) toast(context, 'Demande envoyée ✔ L’argent part automatiquement sur votre mobile money ; vous serez notifié.');
       _load();
     } on ApiException catch (e) {
       if (mounted) toast(context, e.message);

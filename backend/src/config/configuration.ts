@@ -99,8 +99,25 @@ export default () => ({
       clientSecret: process.env.AIRTEL_CLIENT_SECRET,
       baseUrl: process.env.AIRTEL_BASE_URL ?? 'https://openapiuat.airtel.africa',
       country: process.env.AIRTEL_COUNTRY ?? 'NE',
+      // versements (reversements, retraits) : code secret du compte et clé publique RSA d'Airtel
+      disbursementPin: process.env.AIRTEL_DISBURSEMENT_PIN,
+      pinPublicKey: process.env.AIRTEL_PIN_PUBLIC_KEY,
     },
-        /** Permet de tester tout le parcours sans compte marchand */
+    /** API Transfert CinetPay : envois vers Orange Money, Moov Money… (mot de passe d'API du compte) */
+    cinetpayTransfer: {
+      apiKey: process.env.CINETPAY_API_KEY,
+      password: process.env.CINETPAY_TRANSFER_PASSWORD,
+      baseUrl: process.env.CINETPAY_TRANSFER_URL ?? 'https://client.cinetpay.com/v1',
+    },
+    /** Plafonds des envois automatiques (au-delà : validation par l'équipe) */
+    autoPayoutMax: parseInt(process.env.AUTO_PAYOUT_MAX ?? '250000', 10),
+    autoPayoutDailyMax: parseInt(process.env.AUTO_PAYOUT_DAILY_MAX ?? '1000000', 10),
+    /** Permet de tester tout le parcours sans compte marchand */
     mockEnabled: process.env.PAYMENTS_MOCK === 'true',
+  },
+  /** Récompenses : envoi automatique de crédit téléphonique et de forfaits internet */
+  airtime: {
+    provider: process.env.AIRTIME_PROVIDER ?? 'none', // reloadly | none
+    reloadly: { clientId: process.env.RELOADLY_CLIENT_ID, clientSecret: process.env.RELOADLY_CLIENT_SECRET, sandbox: process.env.RELOADLY_SANDBOX !== 'false' },
   },
 });

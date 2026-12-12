@@ -69,7 +69,7 @@ const LABELS: Record<string, string> = {
   fee: 'Prix', recipientPhone: 'Destinataire', borderPoints: 'Frontières', distanceKm: 'Distance (km)', typicalDays: 'Jours', originCity: 'Départ', destCity: 'Arrivée',
   truckType: 'Camion', agreedPrice: 'Prix convenu', vehicleLabel: 'Véhicule', plate: 'Plaque', totalPrice: 'Prix total', dailyInstallment: 'Échéance / jour', paidAmount: 'Payé',
   overdueDays: 'Jours de retard', contribution: 'Cotisation', periodDays: 'Période (j)', maxMembers: 'Membres max', currentRound: 'Tour', label: 'Libellé', operator: 'Opérateur',
-  pointsCost: 'Points', value: 'Valeur', ownerPhone: 'Téléphone du commerçant relais', vendorPhone: 'Téléphone du dépôt', driverPhone: 'Téléphone du chauffeur', lat: 'Latitude',
+  pointsCost: 'Points', value: 'Valeur', providerProductId: 'Forfait chez le fournisseur (vide = crédit, opérateur détecté)', ownerPhone: 'Téléphone du commerçant relais', vendorPhone: 'Téléphone du dépôt', driverPhone: 'Téléphone du chauffeur', lat: 'Latitude',
   lng: 'Longitude', cityId: 'Ville', sortOrder: 'Ordre', origin: 'Origine', destination: 'Destination', operatorName: 'Compagnie', durationMinutes: 'Durée (min)', lineId: 'Ligne',
   requiredDocs: 'Documents exigés', blackSpots: 'Zones sans réseau', requiresEmptyReturn: 'Bouteille vide à rendre', vehicleClassCodes: 'Catégories', maxUnits: 'Unités max',
   deposit: 'Apport', restDays: 'Jours sans prélèvement (1-7)', graceDays: 'Délai de grâce (j)', days: 'Jours (1-7)', schoolLat: 'École : latitude', schoolLng: 'École : longitude',
@@ -192,7 +192,12 @@ function Resource({ spec, meta }: { spec: Spec; meta?: { fields: string[]; readO
 
 function Rewards() {
   const { tenantId } = useApp();
-  const { data, reload } = useLoad(() => api('/admin/reward-redemptions', { query: { tenantId, status: 'pending' } }), [tenantId]);
+  const [status, setStatus] = useState('pending');
+  const { data, reload } = useLoad(() => api('/admin/reward-redemptions', { query: { tenantId, status } }), [tenantId, status]);
+  const retry = async (r: any) => {
+    await api(`/admin/reward-redemptions/${r.id}/retry`, { method: 'POST' }).catch((e) => alert(e.message));
+    reload();
+  };
   const decide = async (r: any, status: 'sent' | 'rejected') => {
     const reference = status === 'sent' ? prompt(`Référence de l’envoi (${r.label} vers ${r.phone}) ?`) : prompt('Motif du refus ?');
     if (reference === null) return;
@@ -201,16 +206,22 @@ function Rewards() {
   };
   return (
     <div className="card">
-      <h2>Récompenses à envoyer</h2>
-      <p className="muted">Envoyez le crédit ou le forfait depuis l’espace revendeur de l’opérateur, puis saisissez la référence. Un refus restitue les points.</p>
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <h2>Récompenses</h2>
+        <select value={status} onChange={(e) => setStatus(e.target.value)} style={{ width: 170 }}>
+          <option value="pending">À traiter</option><option value="processing">Envoi en cours</option><option value="sent">Envoyées</option><option value="rejected">Refusées</option>
+        </select>
+      </div>
+      <p className="muted">Crédits et forfaits partent automatiquement (fournisseur de recharges). Ici : ceux que le fournisseur a refusés. Relancez, envoyez à la main avec la référence, ou refusez (points restitués).</p>
       <table>
-        <thead><tr><th>Date</th><th>Récompense</th><th>Numéro</th><th>Points</th><th /></tr></thead>
+        <thead><tr><th>Date</th><th>Récompense</th><th>Numéro</th><th>Points</th><th>Motif</th><th /></tr></thead>
         <tbody>{(data ?? []).map((r: any) => (
-          <tr key={r.id}><td>{dt(r.createdAt)}</td><td>{r.label}</td><td>{r.phone}</td><td>{r.points}</td>
-            <td className="row"><button onClick={() => decide(r, 'sent')}>Envoyé</button><button className="ghost" onClick={() => decide(r, 'rejected')}>Refuser</button></td></tr>
+          <tr key={r.id}><td>{dt(r.createdAt)}</td><td>{r.label}{r.auto && <div className="muted">automatique{r.attempts > 1 ? ` · ${r.attempts} essais` : ''}</div>}</td><td>{r.phone}</td><td>{r.points}</td>
+            <td>{r.failureReason ?? r.reference ?? '—'}</td>
+            <td className="row">{r.status === 'pending' && <><button onClick={() => retry(r)}>Relancer</button><button className="ghost" onClick={() => decide(r, 'sent')}>Envoyé à la main</button><button className="ghost" onClick={() => decide(r, 'rejected')}>Refuser</button></>}</td></tr>
         ))}</tbody>
       </table>
-      {data && !data.length && <p className="muted">Aucune demande en attente.</p>}
+      {data && !data.length && <p className="muted">Rien ici.</p>}
     </div>
   );
 }

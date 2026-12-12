@@ -150,7 +150,7 @@ const statusLabels = <String, String>{
   'boarded': 'À bord', 'no_show': 'Absent', 'registered': 'Enregistré', 'deposited': 'Déposé en gare', 'loaded': 'Chargé',
   'arrived': 'Arrivé', 'collected': 'Retiré', 'scheduled': 'Programmé', 'boarding': 'Embarquement', 'departed': 'Parti',
   'forming': 'En constitution', 'completed': 'Terminé', 'defaulted': 'En retard', 'sent': 'Envoyé', 'rejected': 'Refusé',
-  'at_relay': 'Au relais', 'awaiting': 'En route vers le relais', 'paid': 'Payé', 'accepted': 'Acceptée', 'withdrawn': 'Retirée',
+  'processing': 'Envoi en cours', 'at_relay': 'Au relais', 'awaiting': 'En route vers le relais', 'paid': 'Payé', 'accepted': 'Acceptée', 'withdrawn': 'Retirée',
 };
 String statusLabel(String? s) => statusLabels[s] ?? (s ?? '');
 

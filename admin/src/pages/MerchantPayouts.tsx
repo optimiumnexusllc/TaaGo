@@ -16,14 +16,19 @@ export default function MerchantPayouts() {
     await api(`/admin/merchant-payouts/${p.id}`, { method: 'POST', body: { status: s, reference } }).catch((e) => alert(e.message));
     reload();
   };
+  const retry = async (p: any) => {
+    if (!confirm(`Relancer l’envoi automatique de ${money(p.amount, currency)} vers ${p.phone} ?${p.failureReason ? `\n\nDernier motif : ${p.failureReason}` : ''}`)) return;
+    await api(`/admin/merchant-payouts/${p.id}/retry`, { method: 'POST' }).catch((e) => alert(e.message));
+    reload();
+  };
   const total = (data ?? []).reduce((a: number, p: any) => a + p.amount, 0);
   return (
     <Page
       title="Reversements commerçants"
-      sub="Paiement à la livraison : envoyez le montant par mobile money puis saisissez la référence. Un refus restitue le montant au solde du commerçant."
+      sub="Les reversements partent automatiquement (dans les plafonds). Ici : ceux qu’un opérateur a refusés ou qui dépassent un plafond. Relancez l’envoi automatique, payez à la main avec la référence, ou refusez (montant restitué)."
       actions={
         <select value={status} onChange={(e) => setStatus(e.target.value)} style={{ width: 170 }}>
-          <option value="pending">À traiter</option><option value="paid">Payés</option><option value="rejected">Refusés</option><option value="">Tous</option>
+          <option value="pending">À traiter</option><option value="processing">Envoi en cours</option><option value="paid">Payés</option><option value="rejected">Refusés</option><option value="">Tous</option>
         </select>
       }
     >
@@ -35,9 +40,11 @@ export default function MerchantPayouts() {
           <tbody>{data?.map((p: any) => (
             <tr key={p.id}>
               <td>{dt(p.createdAt)}</td><td>{PAY_LABEL[p.method] ?? p.method}</td><td>{p.phone}</td><td><b>{money(p.amount, currency)}</b></td>
-              <td><Status s={p.status} /></td><td>{p.reference ?? '—'}{p.processedAt && <div className="muted">{dt(p.processedAt)}</div>}</td>
+              <td><Status s={p.status} />{p.auto && <div className="muted">automatique{p.provider ? ` · ${p.provider}` : ''}{p.attempts > 1 ? ` · ${p.attempts} essais` : ''}</div>}</td>
+              <td>{p.reference ?? '—'}{p.processedAt && <div className="muted">{dt(p.processedAt)}</div>}{p.failureReason && <div className="badge warn" style={{ whiteSpace: 'normal' }}>{p.failureReason}</div>}</td>
               <td>{p.status === 'pending' && <div className="row">
-                <button onClick={() => decide(p, 'paid')}>Marquer payé</button>
+                <button onClick={() => retry(p)}>Relancer l’envoi</button>
+                <button className="ghost" onClick={() => decide(p, 'paid')}>Payé à la main</button>
                 <button className="ghost" onClick={() => decide(p, 'rejected')}>Refuser</button>
               </div>}</td>
             </tr>
