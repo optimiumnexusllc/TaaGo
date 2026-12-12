@@ -58,7 +58,7 @@ Plateforme de mobilité et de livraison pour Bamako et l'Afrique de l'Ouest : co
 
 ## 📸 Aperçu
 
-<sub>Captures prises sur la version actuelle, avec les données de démonstration (`npm run seed:demo` et `node scripts/demo-services.js`).</sub>
+<sub>Captures prises sur la version actuelle, avec les données de démonstration (`npm run seed:demo` et `npm run demo:services`).</sub>
 
 <p align="center"><img src="docs/images/admin-tableau-de-bord.png" alt="Tableau de bord" width="100%"/></p>
 <p align="center"><i>Tableau de bord en temps réel : courses, volume d'affaires, commission, chauffeurs en ligne, activité sur 14 jours.</i></p>
@@ -217,7 +217,7 @@ C'est le premier besoin des boutiques en ligne et des vendeurs sur WhatsApp et F
 Boutique ── commande le colis + « 25 000 à encaisser » ──▶ TaaGo ── SMS au destinataire (montant + code)
 Livreur ── encaisse 25 000 en espèces, saisit le code ──▶ portefeuille livreur −25 000 (argent détenu pour la boutique)
 Boutique ── solde commerçant +24 750 (frais 1 %, min. 100) ──▶ demande de reversement Orange Money / Moov / Wave
-Équipe ── envoie, saisit la référence (ou refuse avec motif : montant restitué)
+Envoi ── automatique vers le mobile money du commerçant (l'équipe ne traite que les exceptions)
 ```
 
 | | |
@@ -225,7 +225,7 @@ Boutique ── solde commerçant +24 750 (frais 1 %, min. 100) ──▶ demand
 | **Côté boutique** | Montant à encaisser saisi avec le destinataire ; écran *Paiement à la livraison* : solde, mouvements, reversements vers son mobile money |
 | **Côté livreur** | Montant affiché dans l'offre **avant** d'accepter ; à la remise, l'app demande de confirmer l'encaissement avant le code du destinataire |
 | **Comptabilité** | Écritures dans une seule transaction, encaissement impossible à rejouer, frais séparés au journal, montant retenu dès la demande de reversement (pas de double demande) |
-| **Back-office** | Page *Reversements commerçants* : envoyer puis saisir la référence mobile money, ou refuser avec un motif (montant restitué automatiquement) |
+| **Back-office** | Page *Reversements commerçants* : les envois partent seuls ; l'équipe ne voit que les exceptions (refus de l'opérateur, plafond) et relance l'envoi, paie à la main avec la référence, ou refuse (montant restitué) |
 | **Réglages** | Option activable par marque ; frais (%) et minimum par colis réglés par le super-admin |
 
 > L'argent encaissé est retenu sur le portefeuille du livreur : il le reverse en rechargeant son portefeuille par mobile money, comme pour les commissions des courses en espèces. Un livreur dont le solde passe sous le seuil autorisé ne reçoit plus de courses avant d'avoir reversé.
