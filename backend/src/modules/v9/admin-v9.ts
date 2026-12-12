@@ -13,6 +13,9 @@ import {
 import { TenantsService } from '../tenants/tenants.service';
 import { CommunityService } from './community';
 import { SchoolService } from './school-convoy';
+import { FreightService } from './freight';
+import { MerchantService } from '../merchant/merchant.service';
+import { PaymentsService } from '../payments/payments.service';
 import { normalize } from './ussd-texts';
 
 type Resource = {
@@ -79,7 +82,7 @@ export class AdminV9Service {
         prepare: async (b, t) => ({ ...b, ...(b.driverPhone && { driverId: await driverByPhone(b.driverPhone, t) }) }),
       },
       corridors: { entity: Corridor, fields: ['code', 'name', 'origin', 'destination', 'borderPoints', 'distanceKm', 'typicalDays', 'requiredDocs', 'blackSpots', 'active'], order: { name: 'ASC' } },
-      'reward-items': { entity: RewardItem, fields: ['label', 'kind', 'operator', 'pointsCost', 'value', 'active'], order: { pointsCost: 'ASC' } },
+      'reward-items': { entity: RewardItem, fields: ['label', 'kind', 'operator', 'pointsCost', 'value', 'providerProductId', 'active'], order: { pointsCost: 'ASC' } },
       'lease-contracts': {
         entity: LeaseContract, fields: ['driverId', 'vehicleLabel', 'plate', 'totalPrice', 'deposit', 'dailyInstallment', 'restDays', 'graceDays', 'status'], order: { createdAt: 'DESC' },
         prepare: async (b, t) => ({ ...b, ...(b.driverPhone && { driverId: await driverByPhone(b.driverPhone, t) }) }),
@@ -157,6 +160,9 @@ export class V9Scheduler implements OnModuleInit, OnModuleDestroy {
     @InjectRedis() private readonly redis: Redis,
     private readonly community: CommunityService,
     private readonly school: SchoolService,
+    private readonly merchant: MerchantService,
+    private readonly payments: PaymentsService,
+    private readonly freight: FreightService,
   ) {}
 
   onModuleInit() {
@@ -175,7 +181,12 @@ export class V9Scheduler implements OnModuleInit, OnModuleDestroy {
       await this.community.reviveLeases();
       const leases = await this.community.chargeLeases();
       const school = await this.school.expire();
-      return { tontines, leases, school };
+      // envois automatiques restés « en cours » : confirmation auprès des opérateurs
+      const payouts = await this.merchant.reconcilePayouts().catch(() => 0);
+      const driverPayouts = await this.payments.reconcileDriverPayouts().catch(() => 0);
+      const rewards = await this.community.reconcileRewards().catch(() => 0);
+      const silences = await this.freight.watchSilence().catch(() => 0);
+      return { tontines, leases, school, payouts, driverPayouts, rewards, silences };
     } finally {
       await this.redis.del('lock:v9-scheduler');
     }

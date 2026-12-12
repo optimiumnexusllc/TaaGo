@@ -1,3 +1,4 @@
+import { constants, publicEncrypt } from 'crypto';
 import { Payment } from '../../../database/entities';
 import { InitiateResult, PaymentContext, PaymentProvider, StatusResult } from './provider';
 
@@ -12,7 +13,19 @@ import { InitiateResult, PaymentContext, PaymentProvider, StatusResult } from '.
 export class AirtelMoneyProvider implements PaymentProvider {
   readonly name = 'airtel_money';
   private token?: { v: string; exp: number };
-  constructor(private readonly c: { clientId?: string; clientSecret?: string; baseUrl: string; country: string }) {}
+  constructor(private readonly c: { clientId?: string; clientSecret?: string; baseUrl: string; country: string; disbursementPin?: string; pinPublicKey?: string }) {}
+
+  /** Envoi d'argent possible seulement avec le code secret du compte et la clé publique d'Airtel */
+  canPayout() {
+    return !!(this.c.clientId && this.c.clientSecret && this.c.disbursementPin && this.c.pinPublicKey);
+  }
+
+  /** Le code secret est chiffré avec la clé publique RSA fournie par Airtel (PKCS#1 v1.5) */
+  private encryptedPin() {
+    const raw = (this.c.pinPublicKey ?? '').trim();
+    const pem = raw.includes('BEGIN') ? raw : `-----BEGIN PUBLIC KEY-----\n${raw.replace(/(.{64})/g, '$1\n')}\n-----END PUBLIC KEY-----`;
+    return publicEncrypt({ key: pem, padding: constants.RSA_PKCS1_PADDING }, Buffer.from(this.c.disbursementPin ?? '')).toString('base64');
+  }
 
   private async auth() {
     if (this.token && this.token.exp > Date.now()) return this.token.v;
@@ -76,5 +89,39 @@ export class AirtelMoneyProvider implements PaymentProvider {
   async parseWebhook(_h: Record<string, any>, _raw: Buffer, body: any) {
     const id = body?.transaction?.id;
     return id ? { reference: String(id) } : null;
+  }
+
+  /** Versement vers un compte Airtel Money (reversements commerçants, retraits chauffeurs) */
+  async payout(p: { reference: string; amount: number; currency: string; phone: string; countryCode: string }): Promise<StatusResult> {
+    const country = p.countryCode || this.c.country;
+    const res = await fetch(`${this.c.baseUrl}/standard/v1/disbursements/`, {
+      method: 'POST',
+      headers: this.headers(await this.auth(), country, p.currency),
+      body: JSON.stringify({
+        payee: { msisdn: AirtelMoneyProvider.msisdn(p.phone) },
+        reference: p.reference.slice(0, 64),
+        pin: this.encryptedPin(),
+        transaction: { amount: p.amount, id: p.reference },
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+    const j: any = await res.json().catch(() => ({}));
+    if (!res.ok || j.status?.success === false) return { status: 'failed', reason: j.status?.message ?? 'Versement refusé', raw: j };
+    const st = j.data?.transaction?.status;
+    if (st === 'TS') return { status: 'succeeded', providerRef: j.data.transaction.reference_id ?? j.data.transaction.airtel_money_id, raw: j };
+    if (st === 'TF') return { status: 'failed', reason: j.data.transaction.message ?? 'Versement refusé', raw: j };
+    return { status: 'processing', raw: j };
+  }
+
+  async payoutStatus(p: { reference: string; currency: string; countryCode: string }): Promise<StatusResult> {
+    const res = await fetch(`${this.c.baseUrl}/standard/v1/disbursements/${encodeURIComponent(p.reference)}`, {
+      headers: this.headers(await this.auth(), p.countryCode || this.c.country, p.currency),
+      signal: AbortSignal.timeout(15000),
+    });
+    const j: any = await res.json().catch(() => ({}));
+    const st = j.data?.transaction?.status;
+    if (st === 'TS') return { status: 'succeeded', providerRef: j.data.transaction.airtel_money_id, raw: j };
+    if (st === 'TF') return { status: 'failed', reason: j.data.transaction.message ?? 'Versement refusé', raw: j };
+    return { status: 'processing', raw: j };
   }
 }

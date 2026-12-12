@@ -19,9 +19,10 @@ import { WalletService } from '../wallet/wallet.service';
 import { CashProvider } from './providers/cash.provider';
 import { AirtelMoneyProvider } from './providers/airtel-money.provider';
 import { CinetPayProvider } from './providers/cinetpay.provider';
+import { CinetPayTransferProvider } from './providers/cinetpay-transfer.provider';
 import { MockProvider } from './providers/mock.provider';
 import { OrangeMoneyProvider } from './providers/orange-money.provider';
-import { PaymentProvider } from './providers/provider';
+import { PaymentProvider, StatusResult } from './providers/provider';
 import { WaveProvider } from './providers/wave.provider';
 
 /**
@@ -55,6 +56,7 @@ export class PaymentsService {
     this.register(new WaveProvider(p.wave));
     this.register(new OrangeMoneyProvider(p.orangeMoney));
     this.register(new AirtelMoneyProvider(p.airtelMoney));
+    this.register(new CinetPayTransferProvider({ ...p.cinetpayTransfer, notifyUrl: `${cfg.get('publicUrl')}/api/v1/payments/webhook/cinetpay_transfer` }));
     if (p.mockEnabled) this.register(new MockProvider(cfg.get('publicUrl')!));
   }
 
@@ -333,14 +335,76 @@ export class PaymentsService {
     return this.wallet.settleRide(tenant, ride.id);
   }
 
+  // ------------------------------------------------------------------ envois d'argent
+  /**
+   * Canal d'envoi pour un moyen de paiement : l'API d'envoi de son fournisseur si elle est configurée
+   * (Wave, Airtel Money), sinon l'API Transfert de CinetPay (Orange Money, Moov Money…), sinon aucun.
+   */
+  payoutProviderFor(tenant: Tenant, method: string): PaymentProvider | null {
+    if (this.cfg.get('payments.mockEnabled')) return this.providers.get('mock') ?? null;
+    const conf = tenant.paymentProviders.find((x) => x.method === method && x.enabled);
+    const primary = conf ? this.providers.get(conf.provider) : undefined;
+    if (primary?.payout && primary.canPayout?.() !== false) return primary;
+    const fallback = this.providers.get('cinetpay_transfer');
+    return fallback?.canPayout?.() ? fallback : null;
+  }
+
+  /**
+   * Envoie de l'argent. Une erreur réseau ne prouve pas l'échec : l'envoi passe « en cours »
+   * et sera vérifié par le rapprochement, pour ne jamais payer deux fois.
+   */
+  async sendPayout(tenant: Tenant, p: { method: string; amount: number; phone: string; reference: string }): Promise<{ provider: string | null; result: StatusResult }> {
+    const provider = this.payoutProviderFor(tenant, p.method);
+    if (!provider?.payout) return { provider: null, result: { status: 'failed', reason: 'Envoi automatique non configuré pour ce moyen de paiement' } };
+    try {
+      const result = await provider.payout({ reference: p.reference, amount: p.amount, currency: tenant.currency, phone: p.phone, countryCode: tenant.countryCode });
+      return { provider: provider.name, result };
+    } catch (e) {
+      this.log.warn(`envoi ${p.reference} incertain : ${(e as Error).message}`);
+      return { provider: provider.name, result: { status: 'processing', reason: (e as Error).message } };
+    }
+  }
+
+  async payoutStatus(providerName: string, p: { reference: string; providerRef?: string | null; tenant: Tenant }): Promise<StatusResult> {
+    const provider = this.providers.get(this.cfg.get('payments.mockEnabled') ? 'mock' : providerName);
+    if (!provider?.payoutStatus) return { status: 'processing' };
+    try {
+      return await provider.payoutStatus({ reference: p.reference, providerRef: p.providerRef, currency: p.tenant.currency, countryCode: p.tenant.countryCode });
+    } catch (e) {
+      return { status: 'processing', reason: (e as Error).message };
+    }
+  }
+
+  /** Rapprochement des retraits chauffeurs restés « en cours » (planificateur) */
+  async reconcileDriverPayouts() {
+    const list = await this.payments.find({ where: { purpose: 'driver_payout', status: PaymentStatus.PROCESSING }, take: 100 });
+    let done = 0;
+    for (const p of list) {
+      const tenant = await this.tenants.byId(p.tenantId);
+      const r = await this.payoutStatus(p.provider, { reference: p.reference, providerRef: p.providerRef, tenant });
+      if (r.status === 'succeeded') {
+        await this.payments.update({ id: p.id, status: PaymentStatus.PROCESSING }, { status: PaymentStatus.SUCCEEDED, providerRef: r.providerRef ?? p.providerRef });
+        done++;
+      } else if (r.status === 'failed') {
+        const res = await this.payments.update({ id: p.id, status: PaymentStatus.PROCESSING }, { status: PaymentStatus.FAILED, failureReason: r.reason ?? 'Refusé' });
+        if (res.affected) {
+          const driver = await this.drivers.findOneBy({ userId: p.userId, tenantId: p.tenantId });
+          if (driver) await this.wallet.apply(p.tenantId, driver.id, WalletTxType.ADJUSTMENT, p.amount, { paymentId: p.id, note: 'Retrait échoué, recrédité' });
+        }
+        done++;
+      }
+    }
+    return done;
+  }
+
   /** Retrait du solde chauffeur vers son portefeuille mobile */
   async driverPayout(tenantId: string, driverId: string, amount: number) {
     const tenant = await this.tenants.byId(tenantId);
     const driver = await this.drivers.findOneByOrFail({ id: driverId, tenantId });
     if (!driver.payoutPhone || !driver.payoutMethod) throw new BadRequestException('Renseignez votre numéro de retrait');
     if (amount <= 0 || amount > driver.walletBalance) throw new BadRequestException('Solde insuffisant');
-    const provider = this.providerFor(tenant, driver.payoutMethod);
-    if (!provider.payout) throw new BadRequestException('Retrait automatique indisponible pour ce moyen de paiement');
+    const provider = this.payoutProviderFor(tenant, driver.payoutMethod);
+    if (!provider?.payout) throw new BadRequestException('Retrait automatique indisponible pour ce moyen de paiement');
     const ref = reference('PO');
     const payment = await this.payments.save(
       this.payments.create({
@@ -358,7 +422,7 @@ export class PaymentsService {
     );
     // on débite d'abord (évite les doubles retraits), on recrédite si échec
     await this.wallet.apply(tenantId, driverId, WalletTxType.PAYOUT, -amount, { paymentId: payment.id, note: 'Retrait' });
-    const r = await provider.payout({ reference: ref, amount, currency: tenant.currency, phone: driver.payoutPhone, countryCode: tenant.countryCode });
+    const { result: r } = await this.sendPayout(tenant, { method: driver.payoutMethod, amount, phone: driver.payoutPhone, reference: ref });
     if (r.status === 'failed') {
       await this.wallet.apply(tenantId, driverId, WalletTxType.ADJUSTMENT, amount, { paymentId: payment.id, note: 'Retrait échoué, recrédité' });
       payment.status = PaymentStatus.FAILED;

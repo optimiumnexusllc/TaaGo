@@ -16,7 +16,7 @@ Plateforme complète de réservation de courses pour Bamako et l'Afrique de l'Ou
   <a href="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/ci.yml/badge.svg"/></a>
   <a href="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/deploy.yml"><img alt="Déploiement" src="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/deploy.yml/badge.svg"/></a>
   <a href="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/android.yml"><img alt="Android" src="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/android.yml/badge.svg"/></a>
-  <img alt="Tests" src="https://img.shields.io/badge/tests%20e2e-282%20r%C3%A9ussis-2EA44F"/>
+  <img alt="Tests" src="https://img.shields.io/badge/tests%20e2e-305%20r%C3%A9ussis-2EA44F"/>
   <img alt="Installation" src="https://img.shields.io/badge/installation-1%20commande-00F5A8"/>
   <img alt="Pays" src="https://img.shields.io/badge/lancement-Mali-F59E0B"/>
 </p>
@@ -272,10 +272,34 @@ L'installateur génère le secret de la passerelle USSD/SMS et termine par un **
 
 Il donne aussi les adresses à déclarer chez l'opérateur USSD, et sépare les points **bloquants** des points **conseillés**. Pendant une mise à jour, Caddy retient les requêtes jusqu'à 30 secondes au lieu de renvoyer une erreur.
 
+### Envois automatiques
+
+Plus rien n'attend l'équipe dans le cas normal : l'argent et les récompenses partent seuls, et l'équipe n'intervient que sur les exceptions.
+
+| | |
+|---|---|
+| **Reversements commerçants** | Envoi immédiat vers le mobile money du commerçant. Chaque moyen a son canal : Wave et Airtel Money par leur propre API ; Orange Money, Moov Money et les autres par l'API Transfert de CinetPay. Une référence de l'opérateur est enregistrée et le commerçant est prévenu par notification et par SMS |
+| **Avances** | Créditées instantanément sur le solde ; le commerçant les reçoit ensuite par l'envoi automatique |
+| **Retraits chauffeurs** | Même canal d'envoi, avec repli sur CinetPay Transfert si l'opérateur n'a pas d'API d'envoi |
+| **Récompenses** | Crédit téléphonique et forfaits internet envoyés par Reloadly (opérateur détecté depuis le numéro, montant en francs CFA) |
+| **Garde-fous** | Plafonds par envoi et par commerçant et par jour (`AUTO_PAYOUT_MAX`, `AUTO_PAYOUT_DAILY_MAX`). Chaque demande est réservée avant l'envoi, donc jamais payée deux fois. Une réponse incertaine (coupure réseau) laisse l'envoi « en cours » : il ne peut être ni refusé ni renvoyé tant que l'opérateur n'a pas confirmé |
+| **Rapprochement** | Chaque minute, les envois « en cours » sont vérifiés auprès de l'opérateur, puis confirmés ou renvoyés à l'équipe avec le motif. Au-delà de 24 h sans réponse, un signalement est ajouté |
+| **Exceptions** | Refus de l'opérateur ou dépassement de plafond : la demande arrive au back-office avec son motif. L'équipe **relance l'envoi automatique** en un clic (y compris au-delà du plafond, sur sa décision), paie à la main avec la référence, ou refuse (montant ou points restitués) |
+
+### Suivi des camions en arrière-plan
+
+| | |
+|---|---|
+| **Application fermée, écran éteint** | Dès le démarrage d'un transport, un service Android de premier plan (notification « Transport en cours ») relève une position par minute. Sur iOS, le mode « localisation en arrière-plan » fait de même |
+| **Sans réseau** | Positions mises de côté sur le téléphone (jusqu'à environ 3 jours), envoyées dès le retour du réseau, par lots |
+| **Reprise automatique** | Le suivi reprend seul à l'ouverture de l'application et s'arrête à la livraison |
+| **Silence surveillé** | Sans position depuis 2 h : le chauffeur est relancé et le suivi redémarre. Depuis 6 h : l'expéditeur est prévenu par notification et SMS, en citant les zones sans réseau connues du corridor. Une alerte par épisode de silence |
+
 > **Limites connues :**
 > - **Langues locales** : les menus en bambara sont une première version, à faire relire par un locuteur avant le lancement.
-> - **Envois manuels** : crédits téléphoniques, reversements et avances passent par l'équipe, qui saisit la référence de l'opération.
-> - **Applications** : le message vocal du repère s'envoie déjà par l'API, mais l'enregistrement depuis l'application arrive dans une prochaine version. Les positions de camion sont relevées tant que l'écran « Mes transports » est ouvert.
+> - **Comptes opérateurs** : les envois automatiques demandent vos comptes (code secret Airtel pour les versements, mot de passe Transfert CinetPay, compte Reloadly). Sans eux, la plateforme bascule seule sur la file manuelle, et le bilan de mise en service le signale.
+> - **CinetPay** : certains comptes exigent une validation des transferts par e-mail, à faire désactiver par CinetPay.
+> - **Message vocal** : l'enregistrement du repère depuis l'application arrive dans une prochaine version (il s'envoie déjà par l'API).
 
 ## Historique des versions
 
@@ -471,7 +495,7 @@ Le code est prêt, mais ces éléments ne peuvent pas être fournis par le logic
 
 ## Tests réalisés
 
-`npm run test:e2e` lance neuf suites (282 vérifications ; `e2e-trust.js` en compte 38 pour la version 7, `e2e-logistics.js` 25 pour la version 8, `e2e-cod.js` 18 pour le paiement à la livraison, `e2e-v9.js` 97 pour les services de proximité). La première, `e2e-ride-flow.js`, déroule 22 vérifications de bout en bout sur une vraie base de données :
+`npm run test:e2e` lance dix suites (305 vérifications ; `e2e-trust.js` en compte 38 pour la version 7, `e2e-logistics.js` 25 pour la version 8, `e2e-cod.js` 18 pour le paiement à la livraison, `e2e-v9.js` 97 pour les services de proximité, `e2e-auto.js` 23 pour les envois automatiques et la surveillance des camions). La première, `e2e-ride-flow.js`, déroule 22 vérifications de bout en bout sur une vraie base de données :
 - configuration de la marque, connexion OTP passager et chauffeur ;
 - validation du chauffeur, devis ;
 - offre en temps réel, acceptation, refus d'un mauvais code de démarrage ;

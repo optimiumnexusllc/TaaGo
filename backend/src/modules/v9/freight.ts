@@ -282,6 +282,45 @@ export class FreightService {
     return { documents: documents.map((d) => ({ kind: d.kind, at: d.at })) };
   }
 
+  /**
+   * Surveillance des silences (planificateur) : sans position depuis 2 h, le chauffeur est relancé
+   * (le suivi s'est peut-être arrêté) ; depuis 6 h, l'expéditeur est informé, avec les zones sans
+   * réseau connues du corridor (le silence y est normal). Une alerte par épisode de silence.
+   */
+  async watchSilence() {
+    const loads = await this.ds.getRepository(FreightLoad).find({ where: { status: 'in_transit' } });
+    const now = Date.now();
+    // seuils en minutes, réglables (tests, corridors très isolés)
+    const driverMin = Number(process.env.FREIGHT_SILENCE_DRIVER_MIN ?? 120);
+    const shipperMin = Number(process.env.FREIGHT_SILENCE_SHIPPER_MIN ?? 360);
+    let alerts = 0;
+    for (const l of loads) {
+      const seen = l.lastSeenAt?.getTime() ?? l.createdAt.getTime();
+      const silentMin = (now - seen) / 60_000;
+      const silentH = silentMin / 60;
+      if (silentMin >= driverMin && (!l.driverRemindedAt || l.driverRemindedAt.getTime() < seen)) {
+        await this.ds.getRepository(FreightLoad).update({ id: l.id }, { driverRemindedAt: new Date() });
+        const d = await this.ds.getRepository(Driver).findOne({ where: { id: l.driverId! }, relations: { user: true } });
+        await this.notifications.push(d?.user?.pushToken, 'Suivi du transport interrompu', `Aucune position depuis ${silentH >= 1 ? `${Math.floor(silentH)} h` : `${Math.ceil(silentMin)} min`} (${l.originCity} → ${l.destCity}). Ouvrez l'application dès que vous avez du réseau.`, { loadId: l.id });
+        this.rt.toDriver(l.driverId!, 'freight:silence', { loadId: l.id });
+        alerts++;
+      }
+      if (silentMin >= shipperMin && (!l.shipperAlertedAt || l.shipperAlertedAt.getTime() < seen)) {
+        await this.ds.getRepository(FreightLoad).update({ id: l.id }, { shipperAlertedAt: new Date() });
+        const cor = l.corridorId ? await this.ds.getRepository(Corridor).findOneBy({ id: l.corridorId }) : null;
+        const zones = cor?.blackSpots?.length ? ` Zones sans réseau connues sur ce trajet : ${cor.blackSpots.join(', ')}.` : '';
+        const shipper = await this.ds.getRepository(User).findOneBy({ id: l.shipperId });
+        const tenant = await this.tenants.byId(l.tenantId);
+        const text = `${tenant.branding.appName} : pas de position du camion ${l.originCity} → ${l.destCity} depuis ${silentH >= 1 ? `${Math.floor(silentH)} h` : `${Math.ceil(silentMin)} min`}.${zones} Les positions enregistrées hors réseau arriveront dès son retour.`;
+        await this.notifications.push(shipper?.pushToken, 'Camion sans nouvelles', text, { loadId: l.id });
+        if (shipper?.phone) await this.notifications.sendSms(shipper.phone, text).catch(() => undefined);
+        this.rt.toAdmins(l.tenantId, 'freight:silence', { loadId: l.id, hours: Math.floor(silentH) });
+        alerts++;
+      }
+    }
+    return alerts;
+  }
+
   /** Livraison : code remis par le destinataire ; commission prélevée sur le portefeuille du transporteur */
   async deliver(user: AuthUser, loadId: string, code: string) {
     const load = await this.ownJob(user, loadId);

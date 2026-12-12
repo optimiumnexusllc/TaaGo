@@ -36,4 +36,8 @@ export interface PaymentProvider {
   parseWebhook(headers: Record<string, string | string[] | undefined>, rawBody: Buffer, body: any): Promise<{ reference: string; secret?: string } | null>;
   /** Envoi d'argent vers un portefeuille mobile (retraits chauffeurs). Optionnel. */
   payout?(p: { reference: string; amount: number; currency: string; phone: string; countryCode: string }): Promise<StatusResult>;
+  /** Statut d'un envoi resté « en cours » (rapprochement automatique). Optionnel. */
+  payoutStatus?(p: { reference: string; providerRef?: string | null; currency: string; countryCode: string }): Promise<StatusResult>;
+  /** Les identifiants nécessaires à l'envoi d'argent sont-ils configurés ? */
+  canPayout?(): boolean;
 }

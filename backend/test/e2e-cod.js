@@ -74,9 +74,10 @@ const waitFor = (s, ev, pred = () => true, ms = 30000) => new Promise((res, rej)
   ok(e && e.status === 400, 'reversement supérieur au solde refusé');
   e = await fails(() => call('POST', '/me/merchant/payouts', { amount: 5000, method: 'cash', phone: `69${sfx}` }, shop.accessToken));
   ok(e && e.status === 400, 'reversement en espèces refusé (mobile money uniquement)');
-  const p1 = await call('POST', '/me/merchant/payouts', { amount: 20000, method: mm, phone: `69${sfx}` }, shop.accessToken);
+  // montant en …666 : l'opérateur de test refuse l'envoi automatique, la demande revient à l'équipe
+  const p1 = await call('POST', '/me/merchant/payouts', { amount: 19666, method: mm, phone: `69${sfx}` }, shop.accessToken);
   m = await call('GET', '/me/merchant', null, shop.accessToken);
-  ok(p1.status === 'pending' && m.balance === 25000 - fee - 20000, 'demande de 20 000 : montant retenu immédiatement');
+  ok(p1.status === 'pending' && p1.failureReason && m.balance === 25000 - fee - 19666, 'demande de 19 666 : montant retenu, envoi automatique refusé → équipe');
   e = await fails(() => call('POST', '/me/merchant/payouts', { amount: 10000, method: mm, phone: `69${sfx}` }, shop.accessToken));
   ok(e && e.status === 400, 'impossible de demander deux fois le même argent');
   e = await fails(() => call('POST', `/admin/merchant-payouts/${p1.id}`, { status: 'rejected', reference: '' }, admin.accessToken));
@@ -86,7 +87,7 @@ const waitFor = (s, ev, pred = () => true, ms = 30000) => new Promise((res, rej)
   ok(m.balance === 25000 - fee && m.transactions[0].type === 'payout_reversal', 'reversement refusé : montant restitué au commerçant');
   e = await fails(() => call('POST', `/admin/merchant-payouts/${p1.id}`, { status: 'paid', reference: 'X' }, admin.accessToken));
   ok(e && e.status === 400, 'demande déjà traitée : décision définitive');
-  const p2 = await call('POST', '/me/merchant/payouts', { amount: 24000, method: mm, phone: `69${sfx}` }, shop.accessToken);
+  const p2 = await call('POST', '/me/merchant/payouts', { amount: 23666, method: mm, phone: `69${sfx}` }, shop.accessToken);
   const paid = await call('POST', `/admin/merchant-payouts/${p2.id}`, { status: 'paid', reference: 'MP260001234' }, admin.accessToken);
   ok(paid.status === 'paid' && paid.reference === 'MP260001234', 'reversement payé avec la référence mobile money');
   const list = await call('GET', '/admin/merchant-payouts?status=paid', null, admin.accessToken);

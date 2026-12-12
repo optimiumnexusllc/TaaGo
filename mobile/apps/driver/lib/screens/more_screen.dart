@@ -1,7 +1,7 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:taago_core/taago_core.dart';
+
+import '../freight_tracker.dart';
 
 /// Services chauffeur de la version 9 : bourse de fret (avec suivi hors réseau), départs de
 /// sotrama / taxi collectif et contrôle des billets, transport scolaire, tontine, location-vente,
@@ -100,7 +100,8 @@ class FreightBoardScreen extends StatelessWidget {
   }
 }
 
-/// Transports attribués : démarrage, positions envoyées en différé hors réseau, passages, livraison.
+/// Transports attribués : démarrage, suivi en arrière-plan (même écran fermé ou sans réseau),
+/// points de passage, incidents, livraison.
 class FreightJobsScreen extends StatefulWidget {
   final TenantConfig config;
   const FreightJobsScreen({super.key, required this.config});
@@ -110,115 +111,89 @@ class FreightJobsScreen extends StatefulWidget {
 
 class _FreightJobsScreenState extends State<FreightJobsScreen> {
   final _list = GlobalKey<ApiListState>();
-  Timer? _timer;
-  int _pending = 0;
-  final Set<String> _inTransit = {};
+  final _tracker = FreightTracker.I;
 
   @override
   void initState() {
     super.initState();
-    _sync();
-    // une position par minute tant que l'écran est ouvert ; gardée en mémoire sans réseau
-    _timer = Timer.periodic(const Duration(minutes: 1), (_) => _sample());
+    _tracker.resume();
   }
 
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  Future<void> _sample() async {
-    if (_inTransit.isEmpty) return _sync();
-    final pos = await currentPosition();
-    if (pos != null) {
-      for (final id in _inTransit) {
-        await TrackBuffer.add(id, pos.latitude, pos.longitude);
-      }
-    }
-    await _sync();
-  }
-
-  Future<void> _sync() async {
-    await TrackBuffer.flush();
-    final n = await TrackBuffer.pending();
-    if (mounted) setState(() => _pending = n);
+  Future<void> _refresh() async {
+    _list.currentState?.reload();
+    await _tracker.resume();
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Mes transports')),
         body: Column(children: [
-          if (_pending > 0)
-            MaterialBanner(
-              content: Text('$_pending position(s) en attente de réseau : elles partiront automatiquement.'),
-              actions: [TextButton(onPressed: _sync, child: const Text('Réessayer'))],
-            ),
+          AnimatedBuilder(
+            animation: Listenable.merge([_tracker.running, _tracker.pending, _tracker.lastFix]),
+            builder: (ctx, _) {
+              if (!_tracker.running.value && _tracker.pending.value == 0) return const SizedBox.shrink();
+              final fix = _tracker.lastFix.value;
+              return MaterialBanner(
+                leading: Icon(_tracker.running.value ? Icons.satellite_alt : Icons.cloud_off),
+                content: Text([
+                  if (_tracker.running.value) 'Suivi actif, même application fermée${fix != null ? ' · dernière position ${fix.hour}h${fix.minute.toString().padLeft(2, '0')}' : ''}.',
+                  if (_tracker.pending.value > 0) '${_tracker.pending.value} position(s) en attente de réseau : elles partiront seules.',
+                ].join('\n')),
+                actions: [TextButton(onPressed: _tracker.flush, child: const Text('Envoyer'))],
+              );
+            },
+          ),
           Expanded(
             child: ApiList(
               key: _list,
               path: '/freight/jobs',
               empty: 'Aucun transport attribué.',
-              item: (ctx, l, reload) {
-                if (l['status'] == 'in_transit') {
-                  _inTransit.add(l['id'] as String);
-                } else {
-                  _inTransit.remove(l['id']);
-                }
-                return _card([
-                  _title('${l['originCity']} → ${l['destCity']}'),
-                  Text('${l['description']} · ${l['weightKg']} kg · ${formatMoney((l['agreedPrice'] ?? 0) as int, widget.config.currency)} · ${statusLabel(l['status'] as String)}'),
-                  Wrap(spacing: 8, children: [
-                    if (l['status'] == 'assigned')
-                      FilledButton(
-                        onPressed: () async {
-                          await attempt(ctx, () => Api.I.post('/freight/loads/${l['id']}/start'), success: 'Bonne route ! Le suivi démarre.');
-                          reload();
-                          _sample();
-                        },
-                        child: const Text('Démarrer'),
-                      ),
-                    if (l['status'] == 'in_transit') ...[
-                      OutlinedButton.icon(
-                        icon: const Icon(Icons.flag),
-                        label: const Text('Point de passage'),
-                        onPressed: () async {
-                          final v = await askForm(ctx, 'Point de passage', const [Ask('label', 'Lieu (frontière, péage, poste…)')]);
-                          if (v == null) return;
-                          final pos = await currentPosition();
-                          if (pos == null) return;
-                          await TrackBuffer.add(l['id'] as String, pos.latitude, pos.longitude, kind: 'checkpoint', label: v['label']);
-                          await _sync();
-                          if (ctx.mounted) toast(ctx, 'Passage enregistré');
-                        },
-                      ),
-                      OutlinedButton.icon(
-                        icon: const Icon(Icons.report_problem),
-                        label: const Text('Incident'),
-                        onPressed: () async {
-                          final v = await askForm(ctx, 'Incident', const [Ask('label', 'Que se passe-t-il ? (panne, contrôle, attente)')]);
-                          if (v == null) return;
-                          final pos = await currentPosition();
-                          if (pos == null) return;
-                          await TrackBuffer.add(l['id'] as String, pos.latitude, pos.longitude, kind: 'incident', label: v['label']);
-                          await _sync();
-                        },
-                      ),
-                      FilledButton(
-                        onPressed: () async {
-                          final v = await askForm(ctx, 'Livraison', const [Ask('code', 'Code du destinataire (6 chiffres)', type: TextInputType.number)]);
-                          if (v == null || !ctx.mounted) return;
-                          await _sync();
-                          if (!ctx.mounted) return;
-                          await attempt(ctx, () => Api.I.post('/freight/loads/${l['id']}/deliver', {'code': v['code']}), success: 'Marchandise livrée ✔');
-                          reload();
-                        },
-                        child: const Text('Livrer'),
-                      ),
-                    ],
-                  ]),
-                ]);
-              },
+              item: (ctx, l, reload) => _card([
+                _title('${l['originCity']} → ${l['destCity']}'),
+                Text('${l['description']} · ${l['weightKg']} kg · ${formatMoney((l['agreedPrice'] ?? 0) as int, widget.config.currency)} · ${statusLabel(l['status'] as String)}'),
+                Wrap(spacing: 8, children: [
+                  if (l['status'] == 'assigned')
+                    FilledButton(
+                      onPressed: () async {
+                        await attempt(ctx, () => Api.I.post('/freight/loads/${l['id']}/start'), success: 'Bonne route ! Le suivi continue même écran éteint.');
+                        await _refresh();
+                      },
+                      child: const Text('Démarrer'),
+                    ),
+                  if (l['status'] == 'in_transit') ...[
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.flag),
+                      label: const Text('Point de passage'),
+                      onPressed: () async {
+                        final v = await askForm(ctx, 'Point de passage', const [Ask('label', 'Lieu (frontière, péage, poste…)')]);
+                        if (v == null) return;
+                        final saved = await _tracker.mark(l['id'] as String, v['label'] ?? '');
+                        if (ctx.mounted) toast(ctx, saved ? 'Passage enregistré' : 'Position indisponible');
+                      },
+                    ),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.report_problem),
+                      label: const Text('Incident'),
+                      onPressed: () async {
+                        final v = await askForm(ctx, 'Incident', const [Ask('label', 'Que se passe-t-il ? (panne, contrôle, attente)')]);
+                        if (v == null) return;
+                        await _tracker.mark(l['id'] as String, v['label'] ?? '', kind: 'incident');
+                      },
+                    ),
+                    FilledButton(
+                      onPressed: () async {
+                        final v = await askForm(ctx, 'Livraison', const [Ask('code', 'Code du destinataire (6 chiffres)', type: TextInputType.number)]);
+                        if (v == null || !ctx.mounted) return;
+                        await _tracker.flush();
+                        if (!ctx.mounted) return;
+                        await attempt(ctx, () => Api.I.post('/freight/loads/${l['id']}/deliver', {'code': v['code']}), success: 'Marchandise livrée ✔');
+                        await _refresh();
+                      },
+                      child: const Text('Livrer'),
+                    ),
+                  ],
+                ]),
+              ]),
             ),
           ),
         ]),

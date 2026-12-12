@@ -23,6 +23,7 @@ reset() {
   psql "$DATABASE_URL" -qc "update tenants set features = features || '{\"driverSelfie\":false,\"licenseCheck\":false,\"riderSelfie\":false}'::jsonb" >/dev/null 2>&1 || true
 }
 export FILES_ENCRYPTION_KEY=$(openssl rand -hex 32)
+export AUTO_PAYOUT_MAX=30000 AUTO_PAYOUT_DAILY_MAX=50000 FREIGHT_SILENCE_DRIVER_MIN=0.02 FREIGHT_SILENCE_SHIPPER_MIN=0.04
 export FCM_TOKEN_URL=http://localhost:4555/token FCM_SEND_URL=http://localhost:4555/send WAVE_WEBHOOK_SECRET=test-wave-secret
 reset && bash scripts/restart-api.sh && node test/e2e-ride-flow.js
 reset && bash scripts/restart-api.sh && node test/e2e-features.js
@@ -33,3 +34,4 @@ reset && bash scripts/restart-api.sh && node test/e2e-trust.js
 reset && bash scripts/restart-api.sh && node test/e2e-logistics.js
 reset && bash scripts/restart-api.sh && node test/e2e-cod.js
 reset && bash scripts/restart-api.sh && node test/e2e-v9.js
+reset && bash scripts/restart-api.sh && node test/e2e-auto.js

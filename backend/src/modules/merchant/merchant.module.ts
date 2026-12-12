@@ -4,6 +4,7 @@ import { IsInt, IsString, Max, Min } from 'class-validator';
 import { Type } from 'class-transformer';
 import { AuthUser, CurrentUser, Roles, scopeTenant } from '../../common/auth';
 import { UserRole } from '../../database/entities';
+import { PaymentsModule } from '../payments/payments.module';
 import { MerchantService } from './merchant.service';
 
 class PayoutDto {
@@ -32,6 +33,10 @@ class MerchantController {
   @Roles(UserRole.ADMIN, UserRole.SUPPORT) @Get('admin/merchant-payouts') list(@CurrentUser() u: AuthUser, @Query('status') status?: string, @Query('tenantId') t?: string) {
     return this.merchant.list(scopeTenant(u, t), status);
   }
+  /** Relance l'envoi automatique (y compris au-delà du plafond : c'est la décision de l'équipe) */
+  @Roles(UserRole.ADMIN) @Post('admin/merchant-payouts/:id/retry') retry(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.merchant.retry(u, id);
+  }
   @Roles(UserRole.ADMIN) @Post('admin/merchant-payouts/:id') process(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: any) {
     return this.merchant.process(u, id, body);
   }
@@ -39,5 +44,5 @@ class MerchantController {
 
 /** Paiement à la livraison (contre-remboursement) et soldes commerçants */
 @Global()
-@Module({ controllers: [MerchantController], providers: [MerchantService], exports: [MerchantService] })
+@Module({ imports: [PaymentsModule], controllers: [MerchantController], providers: [MerchantService], exports: [MerchantService] })
 export class MerchantModule {}

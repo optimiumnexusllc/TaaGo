@@ -4,7 +4,9 @@ import { DataSource, EntityManager, In, IsNull, MoreThan } from 'typeorm';
 import { AuthUser } from '../../common/auth';
 import { normalizePhone } from '../../common/util';
 import { MerchantAdvance, MerchantPayout, MerchantTransaction, Ride, RideStatus, Tenant, User, WalletTxType } from '../../database/entities';
+import { ConfigService } from '@nestjs/config';
 import { NotificationsService } from '../notifications/notifications.service';
+import { PaymentsService } from '../payments/payments.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { TenantsService } from '../tenants/tenants.service';
 import { WalletService } from '../wallet/wallet.service';
@@ -28,6 +30,8 @@ export class MerchantService {
     private readonly tenants: TenantsService,
     private readonly rt: RealtimeGateway,
     private readonly notifications: NotificationsService,
+    private readonly payments: PaymentsService,
+    private readonly cfg: ConfigService,
   ) {}
 
   static fee(tenant: Tenant, amount: number) {
@@ -134,7 +138,7 @@ export class MerchantService {
     if (!Number.isInteger(dto.amount) || dto.amount < 1000) throw new BadRequestException('Montant minimum : 1 000');
     if (!tenant.paymentProviders.some((p) => p.method === dto.method && p.enabled && dto.method !== 'cash')) throw new BadRequestException('Moyen de reversement non proposé');
     const phone = normalizePhone(dto.phone, tenant.phonePrefix);
-    const open = await this.ds.getRepository(MerchantPayout).count({ where: { userId: user.sub, status: 'pending' } });
+    const open = await this.ds.getRepository(MerchantPayout).count({ where: { userId: user.sub, status: In(['pending', 'processing']) } });
     if (open >= 3) throw new BadRequestException('3 demandes de reversement en attente maximum');
     const payout = await this.ds.transaction(async (m) => {
       const p = await m.save(m.create(MerchantPayout, { tenantId: tenant.id, userId: user.sub, amount: dto.amount, method: dto.method, phone }));
@@ -143,7 +147,80 @@ export class MerchantService {
       return p;
     });
     this.rt.toAdmins(tenant.id, 'merchant:payout', { payoutId: payout.id });
-    return payout;
+    // envoi automatique immédiat (dans les plafonds) ; sinon l'équipe valide
+    await this.sendAuto(payout.id);
+    return this.ds.getRepository(MerchantPayout).findOneByOrFail({ id: payout.id });
+  }
+
+  /** Référence transmise à l'opérateur : une par tentative, recalculable pour le rapprochement */
+  static ref(p: MerchantPayout) {
+    return `MP${p.id.replace(/-/g, '').slice(0, 14).toUpperCase()}A${p.attempts}`;
+  }
+
+  /**
+   * Envoi automatique d'un reversement. Garde-fous : plafond par envoi et par jour (AUTO_PAYOUT_MAX,
+   * AUTO_PAYOUT_DAILY_MAX), réservation atomique (jamais deux envois simultanés), un envoi incertain
+   * reste « en cours » jusqu'à confirmation par l'opérateur. `force` : décision de l'équipe au-delà du plafond.
+   */
+  async sendAuto(id: string, force = false) {
+    const repo = this.ds.getRepository(MerchantPayout);
+    const p = await repo.findOneBy({ id });
+    if (!p || p.status !== 'pending') return p;
+    const tenant = await this.tenants.byId(p.tenantId);
+    const max = this.cfg.get<number>('payments.autoPayoutMax') ?? 0;
+    const dailyMax = this.cfg.get<number>('payments.autoPayoutDailyMax') ?? 0;
+    if (!force) {
+      if (p.amount > max) return this.toTeam(p, `Au-delà du plafond d'envoi automatique (${max}) : validation par l'équipe`);
+      const since = new Date();
+      since.setUTCHours(0, 0, 0, 0);
+      const { sum } = await repo.createQueryBuilder('p').select('COALESCE(SUM(p.amount), 0)', 'sum')
+        .where('p.userId = :u AND p.auto = true AND p.status IN (:...s) AND p.processedAt >= :d', { u: p.userId, s: ['paid', 'processing'], d: since }).getRawOne();
+      if (Number(sum) + p.amount > dailyMax) return this.toTeam(p, "Plafond journalier d'envois automatiques atteint pour ce commerçant : validation par l'équipe");
+    }
+    if (!this.payments.payoutProviderFor(tenant, p.method)) return this.toTeam(p, 'Envoi automatique non configuré pour ce moyen de paiement');
+    const claim = await repo.update({ id: p.id, status: 'pending' }, { status: 'processing', auto: true, attempts: p.attempts + 1, processedAt: new Date(), failureReason: null });
+    if (!claim.affected) return repo.findOneBy({ id });
+    const claimed = await repo.findOneByOrFail({ id });
+    const { provider, result } = await this.payments.sendPayout(tenant, { method: p.method, amount: p.amount, phone: p.phone, reference: MerchantService.ref(claimed) });
+    await repo.update({ id: p.id }, { provider });
+    return this.applyResult(claimed, result);
+  }
+
+  private async toTeam(p: MerchantPayout, reason: string) {
+    await this.ds.getRepository(MerchantPayout).update({ id: p.id }, { failureReason: reason.slice(0, 300) });
+    return this.ds.getRepository(MerchantPayout).findOneBy({ id: p.id });
+  }
+
+  private async applyResult(p: MerchantPayout, r: { status: string; providerRef?: string; reason?: string }) {
+    const repo = this.ds.getRepository(MerchantPayout);
+    if (r.status === 'succeeded') {
+      const res = await repo.update({ id: p.id, status: 'processing' }, { status: 'paid', reference: (r.providerRef ?? MerchantService.ref(p)).slice(0, 120), processedAt: new Date(), failureReason: null });
+      if (res.affected) {
+        const u = await this.ds.getRepository(User).findOneBy({ id: p.userId });
+        await this.notifications.push(u?.pushToken, 'Reversement effectué', `${p.amount} envoyés sur ${p.phone}`, {});
+        if (u?.phone) await this.notifications.sendSms(u.phone, `Reversement de ${p.amount} envoyé sur ${p.phone}. Référence ${r.providerRef ?? MerchantService.ref(p)}.`).catch(() => undefined);
+        this.rt.toUser(p.userId, 'merchant:payout', { payoutId: p.id, status: 'paid' });
+      }
+    } else if (r.status === 'failed') {
+      // l'argent n'est pas parti : la demande revient à l'équipe (relance ou refus avec restitution)
+      await repo.update({ id: p.id, status: 'processing' }, { status: 'pending', failureReason: `Envoi automatique refusé : ${r.reason ?? 'erreur opérateur'}`.slice(0, 300) });
+      this.rt.toAdmins(p.tenantId, 'merchant:payout', { payoutId: p.id });
+    }
+    return repo.findOneBy({ id: p.id });
+  }
+
+  /** Rapprochement des envois « en cours » (planificateur) */
+  async reconcilePayouts() {
+    const list = await this.ds.getRepository(MerchantPayout).find({ where: { status: 'processing' }, take: 100 });
+    for (const p of list) {
+      const tenant = await this.tenants.byId(p.tenantId);
+      const r = await this.payments.payoutStatus(p.provider ?? '', { reference: MerchantService.ref(p), tenant });
+      if (r.status === 'processing' && p.processedAt && Date.now() - p.processedAt.getTime() > 24 * 3600_000 && !p.failureReason) {
+        await this.ds.getRepository(MerchantPayout).update({ id: p.id }, { failureReason: 'Confirmation de l\'opérateur en attente depuis 24 h : vérifier son relevé' });
+      }
+      await this.applyResult(p, r);
+    }
+    return list.length;
   }
 
   // -------------------------------------------------------------- back-office
@@ -153,6 +230,14 @@ export class MerchantService {
       order: { createdAt: 'DESC' },
       take: 200,
     });
+  }
+
+  async retry(admin: AuthUser, id: string) {
+    const p = await this.ds.getRepository(MerchantPayout).findOneBy({ id });
+    if (!p) throw new NotFoundException();
+    if (admin.role !== 'superadmin' && admin.tenantId !== p.tenantId) throw new ForbiddenException();
+    if (p.status !== 'pending') throw new BadRequestException('Seule une demande à traiter peut être relancée');
+    return this.sendAuto(id, true);
   }
 
   async process(admin: AuthUser, id: string, body: { status: 'paid' | 'rejected'; reference: string }) {

@@ -70,6 +70,18 @@ for p in ${providers//,/ }; do
 done
 [[ -n $providers ]] || block "aucun moyen de paiement activé"
 
+section "3 bis. Envois automatiques (reversements, retraits, récompenses)"
+methods=$(psql_q "select string_agg(distinct p->>'method', ',') from tenants t, jsonb_array_elements(t.\"paymentProviders\") p where (p->>'enabled')::boolean and t.active and p->>'method' <> 'cash'")
+for m in ${methods//,/ }; do
+  case $m in
+    wave) has WAVE_API_KEY && ok "envois Wave automatiques" || advise "envois Wave : WAVE_API_KEY absent, reversements traités à la main" ;;
+    airtel_money) { has AIRTEL_DISBURSEMENT_PIN && has AIRTEL_PIN_PUBLIC_KEY; } && ok "envois Airtel Money automatiques" || { has CINETPAY_TRANSFER_PASSWORD && ok "envois Airtel Money via CinetPay Transfert"; } || advise "envois Airtel Money : AIRTEL_DISBURSEMENT_PIN / AIRTEL_PIN_PUBLIC_KEY absents, reversements traités à la main" ;;
+    *) has CINETPAY_TRANSFER_PASSWORD && ok "envois $m via CinetPay Transfert" || advise "envois $m : CINETPAY_TRANSFER_PASSWORD absent, reversements traités à la main" ;;
+  esac
+done
+ok "plafonds : $(val AUTO_PAYOUT_MAX || true) par envoi, $(val AUTO_PAYOUT_DAILY_MAX || true) par commerçant et par jour (vides = 250 000 / 1 000 000)"
+[[ $(val AIRTIME_PROVIDER) == reloadly ]] && has RELOADLY_CLIENT_ID && ok "récompenses envoyées automatiquement (Reloadly$([[ $(val RELOADLY_SANDBOX) == false ]] || echo ', bac à sable'))" || advise "récompenses : AIRTIME_PROVIDER=reloadly et clés Reloadly absents, crédits envoyés à la main"
+
 section "4. Services de proximité (version 9)"
 lm=$(psql_q "select count(*) from landmarks where active")
 [[ ${lm:-0} -gt 0 ]] && ok "$lm quartiers et repères (USSD, SMS, pages de commande)" || block "aucun quartier : lancez les données initiales ou ajoutez-les dans « Services de proximité »"

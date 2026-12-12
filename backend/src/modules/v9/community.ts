@@ -11,6 +11,7 @@ import {
   Driver, LeaseContract, ProfitShareRun, RewardItem, RewardRedemption, Ride, RideStatus, Tenant, Tontine, TontineMember, TontineRound, User, UserRole, WalletTxType,
 } from '../../database/entities';
 import { NotificationsService } from '../notifications/notifications.service';
+import { AirtimeService } from '../payments/airtime.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { TenantsService } from '../tenants/tenants.service';
 import { WalletService } from '../wallet/wallet.service';
@@ -53,6 +54,7 @@ export class CommunityService {
     private readonly wallet: WalletService,
     private readonly notifications: NotificationsService,
     private readonly rt: RealtimeGateway,
+    private readonly airtime: AirtimeService,
   ) {}
 
   private async enabled(tenantId: string, key: 'driverFinance' | 'rewards') {
@@ -240,7 +242,7 @@ export class CommunityService {
         throw new BadRequestException('Numéro invalide');
       }
     }
-    return this.ds.transaction(async (m) => {
+    const created = await this.ds.transaction(async (m) => {
       const res = await m.createQueryBuilder().update(User).set({ loyaltyPoints: () => `"loyaltyPoints" - ${item.pointsCost}` })
         .where('id = :id AND "loyaltyPoints" >= :c', { id: user.sub, c: item.pointsCost }).execute();
       if (!res.affected) throw new BadRequestException({ message: 'Points insuffisants', code: 'NOT_ENOUGH_POINTS' });
@@ -248,6 +250,60 @@ export class CommunityService {
       this.rt.toAdmins(t.id, 'reward:redeem', { id: r.id });
       return r;
     });
+    // envoi automatique par le fournisseur de recharges ; sinon l'équipe envoie
+    return this.sendReward(created.id);
+  }
+
+  /** Envoi automatique d'une récompense (réservation atomique, envoi incertain = « en cours ») */
+  async sendReward(id: string) {
+    const repo = this.ds.getRepository(RewardRedemption);
+    const r = await repo.findOneBy({ id });
+    if (!r || r.status !== 'pending') return r;
+    if (!this.airtime.enabled) {
+      await repo.update({ id }, { failureReason: 'Envoi automatique non configuré : envoi par l\'équipe' });
+      return repo.findOneBy({ id });
+    }
+    const claim = await repo.update({ id, status: 'pending' }, { status: 'processing', auto: true, attempts: r.attempts + 1, failureReason: null });
+    if (!claim.affected) return repo.findOneBy({ id });
+    const [item, tenant] = await Promise.all([this.ds.getRepository(RewardItem).findOneBy({ id: r.itemId }), this.tenants.byId(r.tenantId)]);
+    const ref = `RW${r.id.replace(/-/g, '').slice(0, 14).toUpperCase()}A${r.attempts + 1}`;
+    const res = await this.airtime.send({ reference: ref, countryCode: tenant.countryCode, phone: r.phone, amount: item?.value ?? 0, kind: (item?.kind as 'airtime' | 'data') ?? 'airtime', productId: item?.providerProductId });
+    if (res.providerRef) await repo.update({ id }, { reference: res.providerRef.slice(0, 120) });
+    return this.applyReward(r, res);
+  }
+
+  private async applyReward(r: RewardRedemption, res: { status: string; providerRef?: string; reason?: string }) {
+    const repo = this.ds.getRepository(RewardRedemption);
+    if (res.status === 'succeeded') {
+      const upd = await repo.update({ id: r.id, status: 'processing' }, { status: 'sent', processedAt: new Date(), ...(res.providerRef && { reference: res.providerRef.slice(0, 120) }) });
+      if (upd.affected) {
+        const t = await this.tenants.byId(r.tenantId);
+        await this.notifications.sendSms(r.phone, `${t.branding.appName} : votre récompense « ${r.label} » a été envoyée. Merci de votre fidélité !`).catch(() => undefined);
+        this.rt.toUser(r.userId, 'reward:sent', { id: r.id });
+      }
+    } else if (res.status === 'failed') {
+      await repo.update({ id: r.id, status: 'processing' }, { status: 'pending', failureReason: `Envoi automatique refusé : ${res.reason ?? 'erreur'}`.slice(0, 300) });
+      this.rt.toAdmins(r.tenantId, 'reward:redeem', { id: r.id });
+    }
+    return repo.findOneBy({ id: r.id });
+  }
+
+  /** Rapprochement des récompenses « en cours » (planificateur) */
+  async reconcileRewards() {
+    const list = await this.ds.getRepository(RewardRedemption).find({ where: { status: 'processing' }, take: 100 });
+    for (const r of list) {
+      if (!r.reference) continue;
+      await this.applyReward(r, await this.airtime.status(r.reference));
+    }
+    return list.length;
+  }
+
+  async retryReward(admin: AuthUser, id: string) {
+    const r = await this.ds.getRepository(RewardRedemption).findOneBy({ id });
+    if (!r) throw new NotFoundException();
+    if (admin.role !== UserRole.SUPERADMIN && admin.tenantId !== r.tenantId) throw new ForbiddenException();
+    if (r.status !== 'pending') throw new BadRequestException('Seule une demande à traiter peut être relancée');
+    return this.sendReward(id);
   }
 
   async adminRedemptions(admin: AuthUser, status?: string, tenantId?: string) {
@@ -357,6 +413,9 @@ export class CommunityController {
   }
   @Roles(UserRole.ADMIN, UserRole.SUPPORT) @Get('admin/reward-redemptions') redemptions(@CurrentUser() u: AuthUser, @Query('status') status?: string, @Query('tenantId') t?: string) {
     return this.svc.adminRedemptions(u, status, t);
+  }
+  @Roles(UserRole.ADMIN) @Post('admin/reward-redemptions/:id/retry') retryReward(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.svc.retryReward(u, id);
   }
   @Roles(UserRole.ADMIN) @Post('admin/reward-redemptions/:id') process(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: any) {
     return this.svc.processRedemption(u, id, body);
