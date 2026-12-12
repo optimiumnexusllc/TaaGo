@@ -37,7 +37,9 @@ export function cargoExtras(vc: VehicleClass, cargo?: Cargo | null): CargoExtras
   const floorsCount = (cargo.elevatorPickup ? 0 : cargo.floorsPickup ?? 0) + (cargo.elevatorDropoff ? 0 : cargo.floorsDropoff ?? 0);
   const floors = floorsCount * vc.floorFee;
   const insurance = Math.round(((cargo.declaredValue ?? 0) * vc.insuranceRateBps) / 10_000);
-  return { helpers, floors, insurance, total: helpers + floors + insurance };
+  // offre de saison : prix unitaire posé par le serveur, jamais par le client
+  const season = Math.max(0, Math.round((cargo.units ?? 0) * (cargo.unitFee ?? 0)));
+  return { helpers, floors, insurance, ...(season && { season }), total: helpers + floors + insurance + season };
 }
 
 /** La catégorie peut-elle transporter ce chargement ? (sinon : raison, en clair) */

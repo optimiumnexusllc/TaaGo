@@ -184,6 +184,10 @@ export class AdminController {
       delete patch.commissionBps;
       delete patch.codFeeBps;
       delete patch.codFeeMin;
+      delete patch.advanceFeeBps;
+      delete patch.advanceMaxBps;
+      delete patch.freightCommissionBps;
+      delete patch.seatCommissionBps;
       delete patch.active;
     }
     await this.tenantsRepo.update({ id }, patch);

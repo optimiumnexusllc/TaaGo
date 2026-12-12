@@ -44,7 +44,9 @@ export class FilesController {
   async serve(@Param('name') name: string, @Query('exp') exp: string, @Query('sig') sig: string, @Res() res: Response) {
     if (!this.files.verify(name, exp, sig)) throw new ForbiddenException('Lien expiré');
     const ext = name.split('.').pop()!;
-    const type = ({ jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf' } as Record<string, string>)[ext];
+    const type =
+      ({ jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf', mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', webm: 'audio/webm', wav: 'audio/wav', '3gp': 'audio/3gpp', amr: 'audio/amr' } as Record<string, string>)[ext] ??
+      'application/octet-stream';
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.type(type).send(await this.files.read(name));

@@ -1,9 +1,9 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, EntityManager, IsNull } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull, MoreThan } from 'typeorm';
 import { AuthUser } from '../../common/auth';
 import { normalizePhone } from '../../common/util';
-import { MerchantPayout, MerchantTransaction, Ride, Tenant, User, WalletTxType } from '../../database/entities';
+import { MerchantAdvance, MerchantPayout, MerchantTransaction, Ride, RideStatus, Tenant, User, WalletTxType } from '../../database/entities';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { TenantsService } from '../tenants/tenants.service';
@@ -35,9 +35,9 @@ export class MerchantService {
   }
 
   /** Écriture signée au journal du commerçant, solde verrouillé */
-  private async move(m: EntityManager, tenantId: string, userId: string, type: MerchantTransaction['type'], amount: number, extra: Partial<MerchantTransaction> = {}) {
+  private async move(m: EntityManager, tenantId: string, userId: string, type: MerchantTransaction['type'], amount: number, extra: Partial<MerchantTransaction> = {}, allowNegative = false) {
     const u = await m.findOneOrFail(User, { where: { id: userId }, lock: { mode: 'pessimistic_write' } });
-    if (amount < 0 && u.merchantBalance + amount < 0) throw new BadRequestException('Solde insuffisant');
+    if (amount < 0 && !allowNegative && u.merchantBalance + amount < 0) throw new BadRequestException('Solde insuffisant');
     u.merchantBalance += amount;
     await m.update(User, { id: u.id }, { merchantBalance: u.merchantBalance });
     await m.save(m.create(MerchantTransaction, { tenantId, userId, type, amount, balanceAfter: u.merchantBalance, ...extra }));
@@ -49,19 +49,73 @@ export class MerchantService {
     if (!ride.codAmount || !ride.driverId) return;
     const tenant = await this.tenants.byId(ride.tenantId);
     const fee = MerchantService.fee(tenant, ride.codAmount);
+    const merchantId = ride.merchantId ?? ride.passengerId;
     const done = await this.ds.transaction(async (m) => {
       // garde contre le rejeu : une seule fois par course
       const res = await m.update(Ride, { id: ride.id, codCollectedAt: IsNull() }, { codCollectedAt: new Date() });
       if (!res.affected) return false;
       await this.wallet.apply(ride.tenantId, ride.driverId!, WalletTxType.COD_COLLECTED, -ride.codAmount!, { rideId: ride.id, note: 'Contre-remboursement encaissé (à reverser)' }, m);
-      await this.move(m, ride.tenantId, ride.passengerId, 'cod', ride.codAmount!, { rideId: ride.id, note: `Encaissé auprès de ${ride.recipientName ?? 'votre client'}` });
-      if (fee) await this.move(m, ride.tenantId, ride.passengerId, 'fee', -fee, { rideId: ride.id, note: 'Frais de contre-remboursement' });
+      await this.move(m, ride.tenantId, merchantId, 'cod', ride.codAmount!, { rideId: ride.id, note: `Encaissé auprès de ${ride.recipientName ?? 'votre client'}` });
+      if (fee) await this.move(m, ride.tenantId, merchantId, 'fee', -fee, { rideId: ride.id, note: 'Frais de contre-remboursement' });
+      await this.repayAdvances(m, ride.tenantId, merchantId, ride.codAmount! - fee);
       return true;
     });
     if (!done) return;
-    this.rt.toUser(ride.passengerId, 'merchant:credited', { rideId: ride.id, amount: ride.codAmount - fee });
-    const u = await this.ds.getRepository(User).findOneBy({ id: ride.passengerId });
+    this.rt.toUser(merchantId, 'merchant:credited', { rideId: ride.id, amount: ride.codAmount - fee });
+    const u = await this.ds.getRepository(User).findOneBy({ id: merchantId });
     await this.notifications.push(u?.pushToken, 'Paiement encaissé', `${ride.codAmount - fee} ${tenant.currency} crédités sur votre solde commerçant`, { rideId: ride.id });
+  }
+
+  /** Remboursement des avances, prélevé sur chaque encaissement (au plus le montant encaissé) */
+  private async repayAdvances(m: EntityManager, tenantId: string, merchantId: string, available: number) {
+    const open = await m.find(MerchantAdvance, { where: { merchantId, status: 'open' }, order: { createdAt: 'ASC' }, lock: { mode: 'pessimistic_write' } });
+    for (const a of open) {
+      if (available <= 0) break;
+      const pay = Math.min(a.outstanding, available);
+      available -= pay;
+      a.outstanding -= pay;
+      if (!a.outstanding) Object.assign(a, { status: 'settled', settledAt: new Date() });
+      await m.save(a);
+      await this.move(m, tenantId, merchantId, 'advance_repay', -pay, { note: 'Remboursement d’avance' }, true);
+    }
+  }
+
+  /**
+   * Avance de trésorerie : jusqu'à `advanceMaxBps` des contre-remboursements EN ROUTE (colis acceptés,
+   * pas encore encaissés, de moins de 48 h), réservée aux commerçants ayant déjà 5 encaissements réussis.
+   */
+  async advanceQuote(user: AuthUser) {
+    const tenant = await this.tenants.byId(user.tenantId!);
+    const history = await this.ds.getRepository(MerchantTransaction).count({ where: { userId: user.sub, type: 'cod' } });
+    const inTransit = await this.ds.getRepository(Ride).find({
+      where: [
+        { passengerId: user.sub, merchantId: IsNull(), codCollectedAt: IsNull(), status: In([RideStatus.ACCEPTED, RideStatus.ARRIVED, RideStatus.IN_PROGRESS]), createdAt: MoreThan(new Date(Date.now() - 48 * 3600_000)) },
+        { merchantId: user.sub, codCollectedAt: IsNull(), status: In([RideStatus.ACCEPTED, RideStatus.ARRIVED, RideStatus.IN_PROGRESS]), createdAt: MoreThan(new Date(Date.now() - 48 * 3600_000)) },
+      ],
+    });
+    const covered = new Set((await this.ds.getRepository(MerchantAdvance).find({ where: { merchantId: user.sub } })).flatMap((a) => a.rideIds));
+    const rides = inTransit.filter((r) => r.codAmount && !covered.has(r.id));
+    const base = rides.reduce((a, r) => a + r.codAmount!, 0);
+    const max = Math.floor((base * tenant.advanceMaxBps) / 10_000 / 100) * 100;
+    const outstanding = (await this.ds.getRepository(MerchantAdvance).find({ where: { merchantId: user.sub, status: 'open' } })).reduce((a, x) => a + x.outstanding, 0);
+    return { eligible: history >= 5 && max >= 1000 && outstanding === 0, history, inTransit: base, max, feeBps: tenant.advanceFeeBps, outstanding, rideIds: rides.map((r) => r.id) };
+  }
+
+  async requestAdvance(user: AuthUser, amount?: number) {
+    const tenant = await this.tenants.byId(user.tenantId!);
+    if (!TenantsService.features(tenant).saleLinks) throw new BadRequestException('Service non disponible');
+    const q = await this.advanceQuote(user);
+    if (q.history < 5) throw new BadRequestException({ message: 'Avance disponible après 5 paiements à la livraison réussis', code: 'ADVANCE_HISTORY' });
+    if (q.outstanding) throw new BadRequestException({ message: 'Une avance est déjà en cours de remboursement', code: 'ADVANCE_OPEN' });
+    const want = Math.min(amount ?? q.max, q.max);
+    if (want < 1000) throw new BadRequestException({ message: 'Pas assez de colis en route pour une avance', code: 'ADVANCE_TOO_LOW' });
+    const fee = Math.max(100, Math.round((want * tenant.advanceFeeBps) / 10_000));
+    return this.ds.transaction(async (m) => {
+      const a = await m.save(m.create(MerchantAdvance, { tenantId: tenant.id, merchantId: user.sub, amount: want, fee, outstanding: want, rideIds: q.rideIds }));
+      await this.move(m, tenant.id, user.sub, 'advance', want, { note: `Avance sur ${q.rideIds.length} colis en route` });
+      await this.move(m, tenant.id, user.sub, 'advance_fee', -fee, { note: 'Frais d’avance' }, true);
+      return a;
+    });
   }
 
   async summary(user: AuthUser) {

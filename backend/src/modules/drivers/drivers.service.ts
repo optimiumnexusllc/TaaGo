@@ -2,7 +2,8 @@ import { BadRequestException, ForbiddenException, Injectable, OnModuleInit } fro
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, Repository } from 'typeorm';
 import { AuthUser } from '../../common/auth';
-import { Driver, DriverStatus, PaymentMethod, Ride, RideStatus, User } from '../../database/entities';
+import { Driver, DriverStatus, PaymentMethod, Ride, RideStatus, User, LeaseContract,
+} from '../../database/entities';
 import { DriverLocationsService } from '../geo/driver-locations.service';
 import { PaymentsService } from '../payments/payments.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
@@ -81,6 +82,11 @@ export class DriversService implements OnModuleInit {
     }
     if (driver.insuranceExpiry && driver.insuranceExpiry < today) {
       throw new ForbiddenException({ message: 'Votre assurance est expirée : envoyez la nouvelle attestation', code: 'INSURANCE_EXPIRED' });
+    }
+    // location-vente : au-delà du délai de grâce, le véhicule loué est immobilisé (plus de courses)
+    const lease = await this.drivers.manager.findOne(LeaseContract, { where: { driverId: driver.id, status: 'defaulted' } });
+    if (lease) {
+      throw new ForbiddenException({ message: `Échéances de location-vente en retard (${lease.overdueDays} jours) : rechargez votre portefeuille`, code: 'LEASE_OVERDUE' });
     }
     // selfie de contrôle : la personne au volant est bien le titulaire du compte
     if (TenantsService.features(tenant).driverSelfie && this.selfies.needsDriverSelfie(driver, tenant.selfieValidityHours)) {

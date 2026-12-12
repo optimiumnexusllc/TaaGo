@@ -120,6 +120,8 @@ grep -q '^DATA_REGION=.\+' "$BE" || setkv "$BE" DATA_REGION "Mali"
 grep -q '^CALLS_PROVIDER=' "$BE" || setkv "$BE" CALLS_PROVIDER none
 grep -q '^FACE_MATCH_PROVIDER=' "$BE" || setkv "$BE" FACE_MATCH_PROVIDER manual
 grep -q '^PAYMENTS_MOCK=' "$BE" || setkv "$BE" PAYMENTS_MOCK false
+# passerelle USSD / SMS entrants (version 9) : secret partagé avec l'opérateur ou Africa's Talking
+grep -q '^USSD_WEBHOOK_SECRET=.\+' "$BE" || setkv "$BE" USSD_WEBHOOK_SECRET "$(openssl rand -hex 20)"
 chown deploy:deploy "$BE"; chmod 600 "$BE"
 
 SA="$APP_DIR/secrets/firebase-service-account.json"
@@ -201,7 +203,13 @@ cat <<FIN
           sinon les codes de connexion des apps ne partent pas
   • Paiements Orange Money / Moov Money / Wave, appels masqués : mêmes fichier et procédure
   • Puis appliquez : sudo -u deploy $APP_DIR/scripts/deploy.sh $VERSION
+  • Commande sans smartphone : déclarez chez l'opérateur USSD les adresses données par le bilan ci-dessous
+  • Bilan complet avant l'ouverture au public : sudo -u deploy $APP_DIR/scripts/mise-en-service.sh
 FIN
 [[ $WITH_CI == yes ]] && echo "  • GitHub : copiez $SECRETS_FILE dans les secrets de l'environnement, puis supprimez-le (voir DEPLOIEMENT.md)"
+echo
+echo
+echo "${bold}Bilan de mise en service${off}"
+sudo -u deploy env APP_DIR="$APP_DIR" "$APP_DIR/scripts/mise-en-service.sh" || true
 echo
 echo "Journal : $APP_DIR/deploy.log · Retour arrière : sudo -u deploy $APP_DIR/scripts/rollback.sh"

@@ -20,8 +20,12 @@ export class FilesService {
   }
 
   async save(buffer: Buffer, mime: string): Promise<string> {
-    const ext = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' } as Record<string, string>)[mime];
-    if (!ext) throw new BadRequestException('Format accepté : JPG, PNG, WEBP ou PDF');
+    const ext = ({
+      'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf',
+      // messages vocaux (repère d'adresse) : formats des enregistreurs Android et iOS
+      'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac', 'audio/ogg': 'ogg', 'audio/webm': 'webm', 'audio/wav': 'wav', 'audio/3gpp': '3gp', 'audio/amr': 'amr',
+    } as Record<string, string>)[mime];
+    if (!ext) throw new BadRequestException('Format accepté : JPG, PNG, WEBP, PDF ou message vocal');
     await mkdir(this.dir, { recursive: true });
     const name = `${randomBytes(18).toString('hex')}.${ext}`;
     // pièces d'identité chiffrées au repos (AES-256-GCM) : un vol du disque ou d'une

@@ -21,6 +21,11 @@ class T {
       'where_to': 'I bɛ taa min?', 'order': 'A wele', 'continue': 'Taa a fɛ', 'cancel': 'A dabila',
       'searching': 'Bolifɛnmisɛnna ɲinini bɛ kɛ…', 'completed': 'Taama banna', 'accept': 'A sɔn', 'decline': 'A ban',
     },
+    // haoussa (Niger) : première version, à faire relire par un locuteur natif
+    'ha': {
+      'where_to': 'Ina za ka?', 'order': 'Nema', 'continue': 'Ci gaba', 'cancel': 'Soke', 'searching': 'Ana neman direba…',
+      'completed': 'Tafiya ta ƙare', 'accept': 'Karɓa', 'decline': 'Ƙi', 'history': 'Tafiye-tafiyena', 'pay': 'Biya',
+    },
     'en': {
       'phone': 'Phone number', 'continue': 'Continue', 'code': 'SMS code', 'verify': 'Verify', 'where_to': 'Where to?',
       'pickup': 'Pickup', 'dropoff': 'Destination', 'order': 'Request', 'searching': 'Finding a driver…',

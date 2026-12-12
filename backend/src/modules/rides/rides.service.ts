@@ -19,12 +19,14 @@ import {
   User,
   UserRole,
   WalletTxType,
+  Tenant,
 } from '../../database/entities';
 import { DispatchService } from '../dispatch/dispatch.service';
 import { DriverLocationsService } from '../geo/driver-locations.service';
 import { InjectRedis } from '../geo/redis.provider';
 import { FilesService } from '../files/files.service';
 import { MerchantService } from '../merchant/merchant.service';
+import { RideExtensionsService } from '../v9/ride-extensions.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PaymentsService } from '../payments/payments.service';
 import { PricingService } from '../pricing/pricing.service';
@@ -66,15 +68,26 @@ export class RidesService {
     private readonly notifications: NotificationsService,
     private readonly files: FilesService,
     private readonly merchant: MerchantService,
+    private readonly ext: RideExtensionsService,
   ) {}
 
   // --------------------------------------------------------------- passager
+  private normalizeOptional(tenant: Tenant, raw?: string) {
+    if (!raw) return undefined;
+    try {
+      return normalizePhone(raw, tenant.phonePrefix);
+    } catch {
+      throw new BadRequestException('Numéro de téléphone invalide');
+    }
+  }
+
   async quote(user: AuthUser, dto: QuoteDto) {
     const tenant = await this.tenants.byId(user.tenantId!);
+    await this.ext.prepare(tenant, user.sub, dto as any, this.normalizeOptional(tenant, dto.recipientPhone));
     return this.pricing.quotes(tenant, user.sub, dto);
   }
 
-  async create(user: AuthUser, dto: CreateRideDto) {
+  async create(user: AuthUser, dto: CreateRideDto, opts: { source?: string; merchantId?: string; convoyId?: string; discountBps?: number; allowConcurrent?: boolean } = {}) {
     const tenant = await this.tenants.byId(user.tenantId!);
     const f = TenantsService.features(tenant);
     if (f.riderSelfie) {
@@ -82,7 +95,7 @@ export class RidesService {
       if (!me?.selfieVerifiedAt) throw new ForbiddenException({ message: 'Vérifiez votre identité par un selfie avant votre première course', code: 'SELFIE_REQUIRED' });
     }
     const active = await this.rides.findOne({ where: { passengerId: user.sub, status: In(ACTIVE_RIDE_STATUSES) } });
-    if (active && !dto.scheduledAt) throw new ConflictException({ message: 'Vous avez déjà une course en cours', rideId: active.id });
+    if (active && !dto.scheduledAt && !opts.allowConcurrent) throw new ConflictException({ message: 'Vous avez déjà une course en cours', rideId: active.id });
     this.payments.assertMethodAllowed(tenant, dto.paymentMethod);
 
     const serviceType = dto.serviceType ?? 'ride';
@@ -122,6 +135,8 @@ export class RidesService {
       }
     };
 
+    if (dto.codAmount && dto.relayPointId) throw new BadRequestException({ message: 'Le paiement à la livraison se fait en main propre : pas de point relais', code: 'COD_RELAY' });
+    const { relay } = await this.ext.prepare(tenant, user.sub, dto as any, phone(dto.recipientPhone));
     const { cityId, quotes } = await this.pricing.quotes(tenant, user.sub, dto);
     const q = quotes.find((x) => x.vehicleClassCode === dto.vehicleClassCode);
     if (!q) throw new BadRequestException('Catégorie indisponible');
@@ -133,6 +148,8 @@ export class RidesService {
       fare = dto.offeredFare;
     }
 
+    // remise de groupe (convois)
+    const groupDiscount = opts.discountBps ? Math.round((fare * Math.min(opts.discountBps, 5000)) / 10_000) : 0;
     const ride = await this.rides.save(
       this.rides.create({
         tenantId: tenant.id,
@@ -156,6 +173,12 @@ export class RidesService {
         cargo: dto.cargo ? { ...dto.cargo, description: dto.cargo.description.trim() } : null,
         extras: q.extras?.total ? q.extras : null,
         codAmount: serviceType === 'delivery' ? dto.codAmount ?? null : null,
+        merchantId: opts.merchantId ?? null,
+        source: opts.source ?? 'app',
+        convoyId: opts.convoyId ?? null,
+        dropoffLandmark: dto.dropoffLandmark?.trim() || null,
+        relayPointId: relay?.id ?? null,
+        offerCode: dto.offerCode?.toLowerCase() ?? null,
         pickupLat: dto.pickupLat,
         pickupLng: dto.pickupLng,
         pickupAddress: dto.pickupAddress ?? '',
@@ -165,10 +188,10 @@ export class RidesService {
         passengerNote: dto.note,
         estimatedDistanceM: q.distanceM,
         estimatedDurationS: q.durationS,
-        estimatedFare: fare,
+        estimatedFare: fare - groupDiscount,
         // pas de remise promo cumulée avec un prix négocié
         surgeMultiplier: pricingMode === 'offer' ? 1 : q.surgeMultiplier,
-        discount: pricingMode === 'offer' ? 0 : q.discount,
+        discount: (pricingMode === 'offer' ? 0 : q.discount) + groupDiscount,
         promoCode: pricingMode === 'fixed' && q.discount ? dto.promoCode?.toUpperCase() : undefined,
         currency: tenant.currency,
         paymentMethod: dto.paymentMethod,
@@ -176,6 +199,7 @@ export class RidesService {
         shareToken: randomToken(12),
       }),
     );
+    await this.ext.afterCreate(ride, relay);
     this.rt.toAdmins(tenant.id, 'ride:new', { rideId: ride.id });
     if (!scheduledAt) await this.launchSearch(ride);
     return this.view(ride.id, user);
@@ -333,10 +357,14 @@ export class RidesService {
     const track = `${process.env.PUBLIC_URL ?? ''}/t/${ride.shareToken}`;
     const veh = `${driver?.vehicleMake ?? ''} ${driver?.vehicleModel ?? ''} ${driver?.vehiclePlate ?? ''}`.trim();
     const sms = (to: string | undefined, text: string) => (to ? this.notifications.sendSms(to, text).catch(() => undefined) : undefined);
+    // commande sans application (USSD / SMS) : tout passe par SMS
+    if (['ussd', 'sms'].includes(ride.source) && passenger?.phone) {
+      await sms(passenger.phone, `${app} : chauffeur ${driver?.user?.firstName ?? ''} en route, ${veh}. Code de démarrage : ${ride.startPin}.${ride.deliveryCode ? ` Code de livraison : ${ride.deliveryCode}.` : ''}`);
+    }
     if (ride.riderPhone) {
       await sms(ride.riderPhone, `${app} : ${passenger?.firstName || 'Un proche'} vous a commandé une course. Chauffeur ${driver?.user?.firstName ?? ''}, ${veh}. Code de démarrage : ${ride.startPin}. Suivi : ${track}`);
     }
-    if (ride.serviceType !== 'ride' && ride.recipientPhone) {
+    if (ride.serviceType !== 'ride' && ride.recipientPhone && !(await this.ext.notifyRelay(ride, app))) {
       const cod = ride.codAmount ? ` Montant à régler au livreur : ${ride.codAmount} ${ride.currency}.` : '';
       await sms(ride.recipientPhone, `${app} : un colis arrive pour vous (${ride.packageDescription ?? 'colis'}).${cod} Donnez le code ${ride.deliveryCode} au livreur à la remise. Suivi : ${track}`);
     }
@@ -442,6 +470,7 @@ export class RidesService {
     const done = await this.load(rideId);
     // paiement à la livraison : montant encaissé par le livreur, crédité au commerçant
     if (done.codAmount) await this.merchant.collect(done);
+    await this.ext.onCompleted(done);
     if (done.promoCode) await this.promos.increment({ tenantId: done.tenantId, code: done.promoCode }, 'usedCount', 1);
     if (flags.length) this.rt.toAdmins(done.tenantId, 'ride:flagged', { rideId: done.id, flags });
     if (finalFare === 0 && done.paymentMethod !== PaymentMethod.CASH) {
@@ -755,6 +784,14 @@ export class RidesService {
       extras: ride.extras ?? null,
       codAmount: ride.codAmount ?? null,
       codCollectedAt: ride.codCollectedAt ?? null,
+      source: ride.source,
+      dropoffLandmark: ride.dropoffLandmark ?? null,
+      dropoffVoiceUrl: ride.dropoffVoiceFile ? this.files.signedUrl(ride.dropoffVoiceFile) : null,
+      relayPointId: ride.relayPointId ?? null,
+      // point relais : lieu, horaires et code de retrait (l'expéditeur peut le transmettre au destinataire)
+      relay: ride.relayPointId ? await this.ext.relayInfo(ride.id, isPassenger) : null,
+      offerCode: ride.offerCode ?? null,
+      convoyId: ride.convoyId ?? null,
       proofPhotos: (ride.proofPhotos ?? []).map((p) => ({ stage: p.stage, at: p.at, url: this.files.signedUrl(p.file) })),
       tip: ride.tip,
       creditUsed: ride.creditUsed,
@@ -782,6 +819,9 @@ export class RidesService {
     const active = ACTIVE_RIDE_STATUSES.includes(ride.status);
     return {
       status: ride.status,
+      serviceType: ride.serviceType,
+      // le destinataire peut mémoriser ce lieu pour ses prochaines livraisons (consentement explicite)
+      canRemember: ride.serviceType === 'delivery' && ride.status === RideStatus.COMPLETED && !!ride.recipientPhone && !ride.relayPointId,
       pickup: { lat: ride.pickupLat, lng: ride.pickupLng, address: ride.pickupAddress },
       dropoff: { lat: ride.dropoffLat, lng: ride.dropoffLng, address: ride.dropoffAddress },
       driver: ride.driver
@@ -815,6 +855,7 @@ export class RidesService {
       await this.rides.update({ id: ride.id }, { cancelledAt: ride.cancelledAt });
       if (ride.status === RideStatus.CANCELLED_BY_PASSENGER || to === RideStatus.CANCELLED_BY_ADMIN) await this.dispatch.stop(ride);
     }
+    if (to.startsWith('cancelled') || to === RideStatus.NO_DRIVER) await this.ext.onCancelled(ride);
     if (to.startsWith('cancelled') || to === RideStatus.COMPLETED) await this.dispatch.release(ride);
     await this.broadcast(ride);
   }
