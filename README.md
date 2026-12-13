@@ -596,6 +596,23 @@ La seconde, `e2e-features.js`, déroule 30 vérifications sur les fonctionnalit�
 
 L'envoi de documents et les liens signés ont également été testés.
 
+## Skills et experts
+
+Le dossier [`.claude/skills/`](.claude/skills) contient huit guides de travail. Claude les lit avant d'intervenir dans le domaine concerné :
+
+| Skill | Domaine |
+|---|---|
+| `conventions-plateforme` | organisation, publication, portage entre TaaGo et Hanyago |
+| `paiements-mobile-money` | fournisseurs, webhooks, envois d'argent |
+| `cloisonnement-multimarque` | marques, rôles, endpoints du back-office |
+| `integrite-argent` | soldes, cagnottes, avances, concurrence |
+| `donnees-personnelles-mali-niger` | APDP (Mali), HAPDP (Niger), notifications |
+| `mobile-flutter-terrain` | apps Android pour le terrain |
+| `exploitation-production` | déploiement, sauvegardes, incidents |
+| `tests-non-regression` | suites de tests, compteurs, preuves |
+
+Les vérifications qui demandent une personne qualifiée (test d'intrusion, juriste, recette des paiements, réglementation, exploitation, mobile, UX terrain, fraude, comptabilité) sont décrites dans [`docs/EXPERTS.md`](docs/EXPERTS.md).
+
 ---
 
 <p align="center"><sub>Code original · TaaGo · Afrique de l'Ouest</sub></p>
