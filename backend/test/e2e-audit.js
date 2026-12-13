@@ -110,6 +110,9 @@ const waitFor = (s, ev, ms = 20000) => new Promise((res, rej) => { const t = set
   ds.close();
 
   // ---------- iPayMoney : montant vérifié, rejeu sans double crédit, statut intermédiaire ignoré
+  // connexion iPayMoney de test ; si la marque en a déjà une (réutilisée par d'autres moyens), elle est restaurée à la fin
+  const prevConn = (await db.query(`select * from payment_connections where "tenantId" = $1 and provider = 'ipaymoney'`, [ml.id])).rows[0];
+  if (prevConn) await db.query('delete from payment_connections where id = $1', [prevConn.id]);
   await call('PUT', `/admin/payment-settings/connections/ipaymoney?tenantId=${ml.id}`, { mode: 'test', values: { publicKey: 'pk_audit', secretKey: `sk_audit_${sfx}` } }, superadmin);
   const mkPay = async (amount) => {
     const ref = `AUDIT-${sfx}-${Math.random().toString(36).slice(2, 8)}`;
@@ -160,7 +163,12 @@ const waitFor = (s, ev, ms = 20000) => new Promise((res, rej) => { const t = set
   const audit = (await db.query(`select count(*)::int n from audit_logs where "actorId" = (select id from users where email = $1) and action like 'admin.%'`, [`admin.${sfx}@audit.test`])).rows[0].n;
   ok(audit >= 2, `journal d’audit : chaque modification de l’équipe est tracée (${audit})`);
 
-  await call('DELETE', `/admin/payment-settings/connections/ipaymoney?tenantId=${ml.id}`, null, superadmin);
+  await db.query(`delete from payment_connections where "tenantId" = $1 and provider = 'ipaymoney'`, [ml.id]);
+  if (prevConn) {
+    const cols = Object.keys(prevConn);
+    const val = (v) => (v !== null && typeof v === 'object' && !(v instanceof Date) ? JSON.stringify(v) : v);
+    await db.query(`insert into payment_connections (${cols.map((k) => `"${k}"`).join(', ')}) values (${cols.map((_, i) => `$${i + 1}`).join(', ')})`, cols.map((k) => val(prevConn[k])));
+  }
   await db.end();
   console.log(`\n${n} vérifications « audit » réussies`);
   process.exit(0);
