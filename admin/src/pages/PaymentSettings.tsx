@@ -58,7 +58,9 @@ export default function PaymentSettings() {
       sub={ov ? `${ov.tenant.name} · ${ov.tenant.country} : moyens proposés aux clients, connexions aux opérateurs et agrégateurs, santé des encaissements.` : 'Chargement…'}
       actions={<div className="row">{TABS.map(([k, l]) => (
         <button key={k} className={tab === k ? 'primary' : ''} onClick={() => setTab(k)}>
-          {l}{k === 'verify' && !!verify.data?.length && <span className="badge warn" style={{ marginLeft: 8 }}>{verify.data.length}</span>}
+          {l}{k === 'verify' && !!verify.data?.length && (
+            <span className={tab === 'verify' ? 'badge' : 'badge warn'} style={{ marginLeft: 8, ...(tab === 'verify' && { background: 'rgba(0,0,0,.28)', color: 'inherit' }) }}>{verify.data.length}</span>
+          )}
         </button>
       ))}</div>}
     >
@@ -396,7 +398,7 @@ function Verify({ ov, readOnly, items, reload }: { ov: Overview; readOnly: boole
         <thead><tr><th>Déclaré le</th><th>Objet</th><th>Moyen</th><th>Montant</th><th>Référence opérateur</th><th>Numéro payeur</th><th>Client</th><th /></tr></thead>
         <tbody>{items.map((p) => (
           <tr key={p.id}>
-            <td>{dt(p.declaredAt)}<div className="muted">{p.reference}</div></td><td>{PURPOSE[p.purpose] ?? p.purpose}</td><td>{ov.methodLabels[p.method] ?? p.method}{p.provider !== 'merchant_code' && <div className="muted">via {p.provider}</div>}</td>
+            <td>{dt(p.declaredAt ?? p.createdAt)}<div className="muted">{p.reference}</div></td><td>{PURPOSE[p.purpose] ?? p.purpose}</td><td>{ov.methodLabels[p.method] ?? p.method}{p.provider !== 'merchant_code' && <div className="muted">via {ov.providers.find((x) => x.id === p.provider)?.name ?? p.provider}</div>}</td>
             <td><b>{money(p.amount, p.currency)}</b>{p.needsReview && <div className="badge warn" title="Confirmation de l’agrégateur à contrôler">{p.needsReview}</div>}</td><td><code>{p.declaredTxId ?? p.providerRef ?? '—'}</code></td><td>{p.declaredPhone ?? '—'}</td>
             <td>{p.payer?.name ?? '—'}<div className="muted">{p.payer?.phone}</div></td>
             <td>{!readOnly && <div className="row"><button className="primary" onClick={() => decide(p, true)}>Valider</button><button className="ghost" onClick={() => decide(p, false)}>Refuser</button></div>}</td>
