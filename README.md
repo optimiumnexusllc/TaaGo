@@ -45,6 +45,7 @@ Plateforme de mobilité et de livraison pour Bamako et l'Afrique de l'Ouest : co
 - 📦 **Quatre services** : courses, **livraison de colis**, **déménagement** (déménageurs, étages, assurance) et **fret** (poids, volume, réservation jusqu'à 30 jours), avec photo du chargement et code de livraison.
 - 🤝 **Prix fixe ou négocié** : le passager propose son prix, les chauffeurs font une offre.
 - 🛡️ **Confiance** : appels masqués, selfie du chauffeur avant service, permis vérifiés, bouton SOS, suivi partagé.
+- 🔒 **Sécurité auditée** : cloisonnement strict entre marques, double authentification imposée au back-office, journal d'audit, webhooks de paiement vérifiés au montant près, jetons chiffrés dans les apps ([détails](#historique-des-versions)).
 - ⚖️ **Équité** : forfaits sans commission, « passager absent » sans pénalité, contestations traitées par l'équipe.
 - 🏷️ **Marque blanche** : plusieurs pays et plusieurs marques sur un seul serveur, réglés depuis le back-office.
 - 📟 **Sans smartphone ni Internet** : commande par **USSD** et par **SMS** (« MOTO Badalabougou > Hamdallaye »), menus en français et en bambara.
@@ -59,7 +60,7 @@ Plateforme de mobilité et de livraison pour Bamako et l'Afrique de l'Ouest : co
 
 ## 📸 Aperçu
 
-<sub>Captures prises sur la version actuelle, avec les données de démonstration (`npm run seed:demo` et `npm run demo:services`).</sub>
+<sub>Captures prises sur la version actuelle (mises à jour le 13 décembre 2026), avec les données de démonstration (`npm run seed:demo` et `npm run demo:services`).</sub>
 
 <p align="center"><img src="docs/images/admin-tableau-de-bord.png" alt="Tableau de bord" width="100%"/></p>
 <p align="center"><i>Tableau de bord en temps réel : courses, volume d'affaires, commission, chauffeurs en ligne, activité sur 14 jours.</i></p>
@@ -379,6 +380,26 @@ Plus rien n'attend l'équipe dans le cas normal : l'argent et les récompenses p
 
 ## Historique des versions
 
+<details open>
+<summary><b>Quatrième audit : sécurité, argent et apps mobiles (décembre 2026)</b></summary>
+
+Revue complète (sécurité, logique, architecture, interfaces, preuves de test, conformité), puis corrections dans les deux plateformes.
+
+| Domaine | Correction |
+|---|---|
+| Argent | La tontine ne verse plus que les cotisations réellement prélevées ; retraits, avances, achats de forfaits et cagnottes verrouillés contre les demandes simultanées ; exposition du paiement à la livraison plafonnée par chauffeur |
+| Paiements | Un succès d'agrégateur n'est crédité qu'avec le montant complet, sinon il passe « À vérifier » ; un envoi d'argent à la réponse ambiguë reste « en cours » et n'est jamais renvoyé ; adresses d'API limitées aux domaines officiels |
+| Marques | Un administrateur ne voit et ne modifie que sa marque ; moyens de paiement et commission réservés au super-administrateur ; crédit manuel plafonné |
+| Back-office | Double authentification imposée dès la connexion, journal d'audit de toutes les modifications (secrets masqués), liens piégés neutralisés |
+| Comptes | Codes de démarrage et de livraison bloqués après 5 erreurs, limites des codes SMS atomiques, verrouillage de connexion par adresse IP |
+| Données personnelles | Notifications sans nom, prénom d'enfant, numéro ni ville ; historiques sans codes ni numéros |
+| Production | L'API refuse de démarrer avec un secret faible, le simulateur de paiement actif ou un CORS ouvert ; fichiers téléversés inclus dans la sauvegarde hors serveur |
+| Apps mobiles | Jetons de session chiffrés (Keystore, Trousseau), sauvegarde Android et trafic HTTP en clair désactivés, publication refusée sans API en https, premiers tests Flutter |
+
+`npm run test:e2e` : 18 tests unitaires et **378 vérifications** de bout en bout, dont 29 dédiées à l'audit ; 16 tests Flutter en CI.
+
+</details>
+
 <details>
 <summary><b>Version 6 : sécurité avancée (troisième audit)</b></summary>
 
@@ -551,13 +572,15 @@ Pour des itinéraires précis sans coût par requête, installez **OSRM** sur le
 
 Le code est prêt, mais ces éléments ne peuvent pas être fournis par le logiciel :
 
+La plupart relèvent d'un expert dont l'appel à candidatures et le cahier des charges sont prêts : voir [`docs/EXPERTS.md`](docs/EXPERTS.md).
+
 - [ ] **Société et autorisations** : immatriculation, statut d'exploitant de plateforme de transport, conditions imposées aux chauffeurs (permis, assurance, autorisation de transport). À valider avec un avocat local.
 - [ ] **Données personnelles** : déclaration auprès de l'APDP (Autorité de Protection des Données à caractère Personnel du Mali). Politique de confidentialité et CGU à publier (URL à saisir dans Marques).
 - [ ] **Marque** : recherche d'antériorité et dépôt à l'OAPI, nom de domaine.
 - [ ] **Paiements** : comptes marchands Orange Money (Web Pay) et Wave, et un agrégateur pour Moov Money et la carte (CinetPay, Moneroo ou PayDunya). Clés à saisir dans **Back-office > Moyens de paiement > Connexions**, en mode test d'abord. **Vérifiez chaque intégration en bac à sable** : les champs d'API suivent la documentation publique des fournisseurs et peuvent varier selon votre contrat. Sama Money : numéro marchand pour le paiement par code marchand.
 - [ ] **SMS** : compte Orange SMS API (ou Africa's Talking / Twilio) avec un nom d'expéditeur validé.
-- [ ] **Notifications push** : projet Firebase. Le point d'accroche se trouve dans `NotificationsService.push` ; en attendant, tout passe par le temps réel tant que l'app est ouverte.
-- [ ] **Serveur** : un VPS de 4 Go de RAM suffit au départ. Prévoyez des sauvegardes quotidiennes de Postgres et du volume `uploads`.
+- [ ] **Notifications push** : projet Firebase et clé de compte de service à déposer en secret Docker (voir `SECURITY.md`).
+- [ ] **Serveur** : un VPS de 4 Go de RAM suffit au départ. Les sauvegardes de la base et des fichiers téléversés sont automatiques ; il reste à brancher un stockage distant chiffré (`backup-offsite.sh`) et à tester une restauration.
 - [ ] **Stores** : compte Google Play (Android en priorité au Mali), compte Apple Developer, captures et fiches.
 - [ ] **Tarifs** : les tarifs de départ (moto à partir de 500 FCFA, éco à 1 000, confort à 2 000) sont indicatifs. Calibrez-les sur le marché de Bamako.
 - [ ] **Traductions en bambara** : faites traduire `mobile/i18n/bambara-a-traduire.csv` (59 phrases) par un locuteur natif, puis relire par un second.
