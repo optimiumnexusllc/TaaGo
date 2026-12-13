@@ -19,4 +19,4 @@ Public : téléphones Android d'entrée de gamme, forfaits de données coûteux,
 
 ## Vérification
 
-Si le SDK Flutter est disponible : `flutter analyze` et `flutter test` dans chaque app. Sinon, la CI (`Apps mobiles (analyse)`, `APK passenger`, `APK driver`) fait foi : attendre qu'elle soit verte avant de fusionner, et le dire.
+Si le SDK Flutter est disponible : `flutter analyze` et `flutter test` dans chaque app. Sinon, la CI (`Apps mobiles (analyse)`, qui lance aussi `flutter test` du paquet commun, `APK passenger`, `APK driver`) fait foi : attendre qu'elle soit verte avant de fusionner, et le dire.

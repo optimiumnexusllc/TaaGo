@@ -22,6 +22,13 @@ flutter pub get
 ```
 `flutter create .` conserve le dossier `lib/` existant.
 
+## Sécurité des apps
+
+- **Jetons de session** : stockés chiffrés (`flutter_secure_storage` : Keystore Android, Trousseau iOS). Au premier lancement d'une nouvelle version, les jetons des versions précédentes sont déplacés depuis le stockage simple puis effacés.
+- **Manifeste Android** (ajouté par `scripts/prepare-native.sh`) : pas de sauvegarde Android des données de l'app (`allowBackup="false"`) et aucun trafic HTTP en clair (`usesCleartextTraffic="false"`). Pour développer contre une API locale en http (`http://10.0.2.2:3000`), préparez le projet avec `ALLOW_CLEARTEXT=1`.
+- **Publication** : la construction signée refuse de partir sans clé de signature ni adresse d'API en `https://`.
+- **Tests** : `flutter test` dans `packages/taago_core` (montants, statuts, configuration de marque, jetons, bouton principal), lancé par la CI à chaque modification.
+
 ## 2. Permissions
 
 **Android** : dans `android/app/src/main/AndroidManifest.xml`, avant `<application>` :

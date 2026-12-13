@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'env.dart';
 import 'models.dart';
+import 'token_store.dart';
 
 class ApiException implements Exception {
   final int status;
@@ -25,13 +26,16 @@ class Api {
   TenantConfig? config;
   void Function()? onLoggedOut;
 
+  /// Stockage des jetons (chiffré par défaut ; remplaçable dans les tests).
+  static TokenStore store = const SecureTokenStore();
+
   bool get isLoggedIn => _access != null;
   String? get accessToken => _access;
 
   Future<void> init() async {
-    final p = await SharedPreferences.getInstance();
-    _access = p.getString('access');
-    _refresh = p.getString('refresh');
+    await migrateLegacyTokens(store);
+    _access = await store.read('access');
+    _refresh = await store.read('refresh');
   }
 
   Future<TenantConfig> loadConfig() async {
@@ -51,17 +55,16 @@ class Api {
   Future<void> saveTokens(Map<String, dynamic> j) async {
     _access = j['accessToken'];
     _refresh = j['refreshToken'] ?? _refresh;
-    final p = await SharedPreferences.getInstance();
-    await p.setString('access', _access!);
-    if (_refresh != null) await p.setString('refresh', _refresh!);
+    await store.write('access', _access!);
+    if (_refresh != null) await store.write('refresh', _refresh!);
   }
 
   Future<void> logout() async {
     _access = null;
     _refresh = null;
-    final p = await SharedPreferences.getInstance();
-    await p.remove('access');
-    await p.remove('refresh');
+    for (final k in tokenKeys) {
+      await store.delete(k);
+    }
     onLoggedOut?.call();
   }
 

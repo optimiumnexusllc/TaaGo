@@ -4,7 +4,8 @@
 # - génère android/ s'il manque (flutter create conserve lib/)
 # - ajoute les permissions, les requêtes d'intentions (appel, navigation) et le nom affiché
 # - fixe minSdk 23 (exigé par Firebase) et la signature de publication si android/key.properties existe
-# Variables : APP_ORG (défaut com.taago), APP_LABEL (défaut « TaaGo » / « TaaGo Chauffeur »)
+# Variables : APP_ORG (défaut com.taago), APP_LABEL (défaut « TaaGo » / « TaaGo Chauffeur »),
+#   ALLOW_CLEARTEXT=1 pour autoriser une API locale en http (développement seulement)
 set -Eeuo pipefail
 APP=${1:?usage : prepare-native.sh passenger|driver}
 [[ $APP == passenger || $APP == driver ]] || { echo "App inconnue : $APP" >&2; exit 2; }
@@ -21,7 +22,7 @@ if [[ ! -d android ]]; then
   flutter create --org "$ORG" --project-name "$NAME" --platforms android . >/dev/null
 fi
 
-APP_DIR=android/app APP="$APP" LABEL="$LABEL" python3 - <<'PY'
+APP_DIR=android/app APP="$APP" LABEL="$LABEL" ALLOW_CLEARTEXT="${ALLOW_CLEARTEXT:-}" python3 - <<'PY'
 import os, re
 app, label, d = os.environ['APP'], os.environ['LABEL'], os.environ['APP_DIR']
 driver = app == 'driver'
@@ -50,6 +51,16 @@ if 'android.intent.action.DIAL' not in s:
     else:
         s = s.replace('</manifest>', q + '</manifest>', 1)
 s = re.sub(r'android:label="[^"]*"', f'android:label="{label}"', s, count=1)
+# publication : pas de sauvegarde Android des données de l'app (cache, positions en attente),
+# et aucun trafic HTTP en clair (Android 6 à 8 l'autorisent par défaut).
+# ALLOW_CLEARTEXT=1 seulement pour développer contre une API locale en http.
+app_attrs = ['android:allowBackup="false"', 'android:fullBackupContent="false"']
+if os.environ.get('ALLOW_CLEARTEXT') != '1':
+    app_attrs.append('android:usesCleartextTraffic="false"')
+for attr in app_attrs:
+    name = attr.split('=')[0]
+    if name not in s:
+        s = s.replace('<application', f'<application {attr}', 1)
 open(p, 'w', encoding='utf-8').write(s)
 
 # ---- build.gradle(.kts) : minSdk et signature

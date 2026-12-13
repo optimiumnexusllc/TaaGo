@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 
+/// Couleur « #RRGGBB » de la marque. Une valeur mal saisie dans le back-office
+/// donne la couleur par défaut au lieu de faire planter l'app au démarrage.
 Color _hex(String? h, Color fallback) {
-  if (h == null || h.length < 7) return fallback;
+  if (h == null || !RegExp(r'^#[0-9a-fA-F]{6}').hasMatch(h)) return fallback;
   return Color(int.parse('FF${h.substring(1, 7)}', radix: 16));
 }
 
