@@ -17,6 +17,8 @@ Avant de travailler, lire le skill qui correspond dans `.claude/skills/` :
 
 Experts humains à associer : `docs/EXPERTS.md`.
 
+Le plugin Security Guidance relit chaque modification, chaque commit et chaque push avec les règles du projet décrites dans `.claude/claude-security-guidance.md`. Un constat grave se corrige avant de publier.
+
 Règles absolues :
 - Commits et PR au nom d'OPTIMIUM NEXUS LLC, jamais de mention de l'assistant.
 - Tout en français.
