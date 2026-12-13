@@ -11,3 +11,4 @@ dump.rdb
 # Flutter
 .dart_tool/
 build/
+.claude/claude-security-guidance.local.md
