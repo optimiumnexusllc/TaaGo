@@ -1,4 +1,4 @@
-# Intégration continue : compile tout et lance les 167 vérifications de bout en bout
+# Intégration continue : compile tout, lance les tests unitaires et les 378 vérifications de bout en bout
 # contre une vraie base Postgres + Redis. Appelée aussi par le workflow de déploiement
 # (rien n'est publié si un seul test échoue).
 name: CI
@@ -48,8 +48,9 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit -p .
       - run: npm run build
+      - run: node --test test/unit/*.test.js
       - run: node dist/database/seed.js
-      - run: bash scripts/test-all.sh
+      - run: SKIP_UNIT=1 bash scripts/test-all.sh
       - if: failure()
         run: tail -200 /tmp/api.log
 

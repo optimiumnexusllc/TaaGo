@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { api, dt, money } from '../api';
+import { api, dt, money, safeUrl } from '../api';
 import { Field, Modal, PAY_LABEL, Page, Status, useLoad } from '../components/ui';
 import { useApp } from '../store';
 
@@ -80,7 +80,7 @@ export default function DriverDetail() {
             {d.documents.map((doc: any) => (
               <tr key={doc.type}>
                 <td>{DOC_LABEL[doc.type]}<br /><Status s={doc.status} />{doc.expiresAt && <div className="muted">expire le {doc.expiresAt}</div>}</td>
-                <td><a href={doc.url} target="_blank" rel="noreferrer">{/\.(png|jpe?g|webp)$/i.test(doc.url) ? <img src={doc.url} alt={doc.type} /> : 'Ouvrir'}</a></td>
+                <td>{safeUrl(doc.url) ? <a href={safeUrl(doc.url)} target="_blank" rel="noreferrer noopener">{/\.(png|jpe?g|webp)$/i.test(doc.url) ? <img src={safeUrl(doc.url)} alt={doc.type} /> : 'Ouvrir'}</a> : <span className="badge bad">Lien refusé</span>}</td>
                 <td className="row">
                   <button onClick={() => setDocStatus(doc.type, 'approved')}>✓</button>
                   <button className="danger" onClick={() => setDocStatus(doc.type, 'rejected')}>✕</button>

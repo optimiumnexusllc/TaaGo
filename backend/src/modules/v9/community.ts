@@ -8,7 +8,7 @@ import { DataSource, In, LessThanOrEqual } from 'typeorm';
 import { AuthUser, CurrentUser, Roles, scopeTenant } from '../../common/auth';
 import { normalizePhone } from '../../common/util';
 import {
-  Driver, LeaseContract, ProfitShareRun, RewardItem, RewardRedemption, Ride, RideStatus, Tenant, Tontine, TontineMember, TontineRound, User, UserRole, WalletTxType,
+  Driver, DriverStatus, LeaseContract, ProfitShareRun, RewardItem, RewardRedemption, Ride, RideStatus, Tenant, Tontine, TontineMember, TontineRound, User, UserRole, WalletTxType,
 } from '../../database/entities';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AirtimeService } from '../payments/airtime.service';
@@ -64,8 +64,16 @@ export class CommunityService {
   }
 
   // ---------------------------------------------------------- tontine
+  /** Réservé aux chauffeurs validés par l'équipe : un compte créé à la volée ne manipule pas d'argent */
+  private async approvedDriver(user: AuthUser) {
+    const d = user.driverId ? await this.ds.getRepository(Driver).findOneBy({ id: user.driverId, tenantId: user.tenantId! }) : null;
+    if (!d || d.status !== DriverStatus.APPROVED) throw new ForbiddenException('Réservé aux chauffeurs validés');
+    return d;
+  }
+
   async createTontine(user: AuthUser, dto: TontineDto) {
     const t = await this.enabled(user.tenantId!, 'driverFinance');
+    await this.approvedDriver(user);
     const open = await this.ds.getRepository(TontineMember).createQueryBuilder('m').innerJoin(Tontine, 't', 't.id = m.tontineId')
       .where('m.driverId = :d AND t.status IN (:...s)', { d: user.driverId, s: ['forming', 'active'] }).getCount();
     if (open >= 3) throw new BadRequestException('3 tontines en cours maximum');
@@ -98,6 +106,7 @@ export class CommunityService {
 
   async joinTontine(user: AuthUser, id: string) {
     await this.enabled(user.tenantId!, 'driverFinance');
+    await this.approvedDriver(user);
     return this.ds.transaction(async (m) => {
       const t = await m.findOne(Tontine, { where: { id, tenantId: user.tenantId! }, lock: { mode: 'pessimistic_write' } });
       if (!t) throw new NotFoundException();
@@ -112,18 +121,20 @@ export class CommunityService {
 
   /** Démarrage par la créatrice ou le créateur : ordre de passage tiré au sort, publié à tous */
   async startTontine(user: AuthUser, id: string) {
-    const t = await this.ds.getRepository(Tontine).findOneBy({ id, tenantId: user.tenantId! });
-    if (!t) throw new NotFoundException();
-    if (t.createdByDriverId !== user.driverId) throw new ForbiddenException('Seul le créateur démarre la tontine');
-    if (t.status !== 'forming') throw new BadRequestException('Déjà démarrée');
-    const members = await this.ds.getRepository(TontineMember).find({ where: { tontineId: id } });
-    if (members.length < 2) throw new BadRequestException('2 membres minimum');
-    // Fisher-Yates avec un générateur cryptographique : personne ne choisit sa place
-    for (let i = members.length - 1; i > 0; i--) {
-      const j = randomInt(0, i + 1);
-      [members[i], members[j]] = [members[j], members[i]];
-    }
+    await this.approvedDriver(user);
+    // verrou sur la tontine : une adhésion simultanée ne peut pas se glisser sans place attribuée
     await this.ds.transaction(async (m) => {
+      const t = await m.findOne(Tontine, { where: { id, tenantId: user.tenantId! }, lock: { mode: 'pessimistic_write' } });
+      if (!t) throw new NotFoundException();
+      if (t.createdByDriverId !== user.driverId) throw new ForbiddenException('Seul le créateur démarre la tontine');
+      if (t.status !== 'forming') throw new BadRequestException('Déjà démarrée');
+      const members = await m.find(TontineMember, { where: { tontineId: id } });
+      if (members.length < 2) throw new BadRequestException('2 membres minimum');
+      // Fisher-Yates avec un générateur cryptographique : personne ne choisit sa place
+      for (let i = members.length - 1; i > 0; i--) {
+        const j = randomInt(0, i + 1);
+        [members[i], members[j]] = [members[j], members[i]];
+      }
       for (let i = 0; i < members.length; i++) await m.update(TontineMember, { id: members[i].id }, { position: i + 1 });
       await m.update(Tontine, { id }, { status: 'active', currentRound: 0, nextRoundAt: new Date() });
     });
@@ -132,8 +143,9 @@ export class CommunityService {
   }
 
   /**
-   * Tour de tontine : chaque membre cotise (débit du portefeuille, même en dessous de zéro :
-   * la dette bloque ensuite les courses jusqu'à la recharge), le bénéficiaire du tour reçoit la cagnotte.
+   * Tour de tontine : chaque membre cotise depuis son portefeuille, seulement si son solde couvre
+   * la cotisation ; sinon il est noté en défaut pour ce tour. Le bénéficiaire reçoit exactement ce
+   * qui a été collecté : la cagnotte ne crée jamais d'argent qui n'existe pas.
    */
   async runDueTontines() {
     const due = await this.ds.getRepository(Tontine).find({ where: { status: 'active', nextRoundAt: LessThanOrEqual(new Date()) } });
@@ -149,11 +161,19 @@ export class CommunityService {
             await m.update(Tontine, { id: t.id }, { status: 'completed', nextRoundAt: null });
             return;
           }
+          let pot = 0;
+          const defaulted: string[] = [];
           for (const mb of members) {
+            const d = await m.findOne(Driver, { where: { id: mb.driverId, tenantId: t.tenantId }, lock: { mode: 'pessimistic_write' } });
+            if (!d || d.walletBalance < t.contribution) {
+              defaulted.push(mb.driverId);
+              continue;
+            }
             await this.wallet.apply(t.tenantId, mb.driverId, WalletTxType.TONTINE_CONTRIBUTION, -t.contribution, { note: `Tontine « ${t.name} », tour ${round}` }, m);
+            pot += t.contribution;
           }
-          const pot = t.contribution * members.length;
-          await this.wallet.apply(t.tenantId, beneficiary.driverId, WalletTxType.TONTINE_PAYOUT, pot, { note: `Cagnotte tontine « ${t.name} », tour ${round}` }, m);
+          if (pot > 0) await this.wallet.apply(t.tenantId, beneficiary.driverId, WalletTxType.TONTINE_PAYOUT, pot, { note: `Cagnotte tontine « ${t.name} », tour ${round}${defaulted.length ? ` (${defaulted.length} cotisation(s) manquante(s))` : ''}` }, m);
+          for (const id of defaulted) this.rt.toDriver(id, 'tontine:defaulted', { tontineId: t.id, round });
           await m.save(m.create(TontineRound, { tontineId: t.id, round, beneficiaryDriverId: beneficiary.driverId, collected: pot }));
           await m.update(TontineMember, { id: beneficiary.id }, { receivedAt: new Date() });
           const last = round >= members.length;
@@ -292,7 +312,15 @@ export class CommunityService {
   async reconcileRewards() {
     const list = await this.ds.getRepository(RewardRedemption).find({ where: { status: 'processing' }, take: 100 });
     for (const r of list) {
-      if (!r.reference) continue;
+      if (!r.reference) {
+        // envoi sans référence du fournisseur (délai dépassé) : rendu à l'équipe après 1 h, avec consigne de
+        // vérifier chez le fournisseur avant de relancer (pour ne pas envoyer deux fois)
+        if (Date.now() - r.createdAt.getTime() > 3600_000) {
+          await this.ds.getRepository(RewardRedemption).update({ id: r.id, status: 'processing' }, { status: 'pending', failureReason: 'Envoi sans confirmation du fournisseur : vérifiez son relevé avant de relancer ou de rembourser' });
+          this.rt.toAdmins(r.tenantId, 'reward:redeem', { id: r.id });
+        }
+        continue;
+      }
       await this.applyReward(r, await this.airtime.status(r.reference));
     }
     return list.length;

@@ -26,8 +26,12 @@ export class NotificationsService {
           return await this.sendTwilio(to, text);
         case 'africastalking':
           return await this.sendAfricasTalking(to, text);
-        default:
+        case 'console':
           this.log.log(`[SMS console] → ${to} : ${text}`);
+          return;
+        default:
+          // aucun fournisseur configuré (production) : rien n'est journalisé, le contenu peut contenir un code
+          this.log.warn(`SMS non envoyé vers ${to.slice(0, -4)}**** : SMS_PROVIDER non configuré`);
       }
     } catch (e) {
       this.log.error(`Échec SMS vers ${to} : ${(e as Error).message}`);
@@ -152,7 +156,7 @@ export class NotificationsService {
    * code ni de contenu de message : uniquement un texte neutre et des identifiants
    * techniques ; l'app récupère le détail par l'API, de façon authentifiée.
    */
-  static readonly PUSH_DATA_KEYS = ['rideId', 'type', 'bidId'];
+  static readonly PUSH_DATA_KEYS = ['rideId', 'type', 'bidId', 'orderId', 'loadId', 'subscriptionId', 'payoutId'];
 
   async push(pushToken: string | undefined | null, title: string, body: string, rawData: Record<string, string> = {}) {
     if (!pushToken) return false;

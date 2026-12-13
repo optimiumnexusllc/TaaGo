@@ -163,12 +163,16 @@ export class GrowthService {
     if (!tenant.features.driverSubscriptions) throw new BadRequestException('Forfaits non disponibles');
     const plan = await this.plans.findOneBy({ id: planId, tenantId: d.tenantId, active: true });
     if (!plan) throw new NotFoundException('Forfait introuvable');
-    if (d.walletBalance < plan.price) throw new BadRequestException('Solde insuffisant : rechargez votre portefeuille');
-    await this.wallet.apply(d.tenantId, d.id, WalletTxType.SUBSCRIPTION, -plan.price, { note: `Forfait ${plan.name}` });
-    const base = d.subscriptionUntil && d.subscriptionUntil > new Date() ? d.subscriptionUntil : new Date();
-    const until = new Date(base.getTime() + plan.durationHours * 3600_000);
-    await this.drivers.update({ id: d.id }, { subscriptionUntil: until });
-    return { subscriptionUntil: until };
+    // contrôle du solde, débit et prolongation sous le verrou du chauffeur : un double appui ne débite qu'une fois par prolongation
+    return this.drivers.manager.transaction(async (m) => {
+      const locked = await m.findOneOrFail(Driver, { where: { id: d.id }, lock: { mode: 'pessimistic_write' } });
+      if (locked.walletBalance < plan.price) throw new BadRequestException('Solde insuffisant : rechargez votre portefeuille');
+      await this.wallet.apply(d.tenantId, d.id, WalletTxType.SUBSCRIPTION, -plan.price, { note: `Forfait ${plan.name}` }, m);
+      const base = locked.subscriptionUntil && locked.subscriptionUntil > new Date() ? locked.subscriptionUntil : new Date();
+      const until = new Date(base.getTime() + plan.durationHours * 3600_000);
+      await m.update(Driver, { id: d.id }, { subscriptionUntil: until });
+      return { subscriptionUntil: until };
+    });
   }
 
   // ------------------------------------------------------------ lieux favoris

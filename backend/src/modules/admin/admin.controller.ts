@@ -47,7 +47,27 @@ import { TenantsService } from '../tenants/tenants.service';
 import { WalletService } from '../wallet/wallet.service';
 import { SessionsService } from '../../common/sessions.service';
 
-const page = (limit?: string, offset?: string) => ({ take: Math.min(Number(limit) || 50, 200), skip: Number(offset) || 0 });
+const page = (limit?: string, offset?: string) => ({ take: Math.min(Math.max(Number(limit) || 50, 1), 200), skip: Math.max(Number(offset) || 0, 0) });
+
+/**
+ * Corps d'une création : jamais d'identifiant ni de dates fournis par le client. Sans cela, un `id`
+ * existant transformerait la création en mise à jour d'une ligne… d'une autre marque.
+ */
+const fresh = <T extends object>(body: T | undefined): Omit<T, 'id' | 'createdAt' | 'updatedAt'> => {
+  const { id, createdAt, updatedAt, ...rest } = (body ?? {}) as any;
+  return rest;
+};
+
+/** Champs d'une marque modifiables par son administrateur (le reste : super-administrateur ou écran dédié) */
+const TENANT_ADMIN_FIELDS = [
+  'name', 'branding', 'defaultLocale', 'locales', 'timezone', 'features', 'negotiationMinPct', 'driverMinBalance',
+  'referralRewardPassenger', 'referralRewardDriver', 'referralDriverRides', 'supportPhone', 'supportWhatsapp', 'supportEmail',
+  'legalName', 'operatorLicenseRef', 'selfieValidityHours', 'ussdCode',
+];
+const TENANT_SUPERADMIN_FIELDS = [
+  ...TENANT_ADMIN_FIELDS, 'countryCode', 'currency', 'currencyDecimals', 'phonePrefix', 'commissionBps', 'codFeeBps', 'codFeeMin',
+  'advanceFeeBps', 'advanceMaxBps', 'freightCommissionBps', 'seatCommissionBps', 'active',
+];
 
 /**
  * API du back-office. Un ADMIN ne voit que sa marque (tenant) ; le SUPERADMIN
@@ -178,18 +198,11 @@ export class AdminController {
   async updateTenant(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: Partial<Tenant>) {
     assertTenantAccess(u, id);
     this.writeAccess(u);
-    const { id: _id, slug, createdAt, updatedAt, ...patch } = body as any;
-    if (u.role !== UserRole.SUPERADMIN) {
-      // un admin de marque ne change pas les paramètres financiers de la plateforme
-      delete patch.commissionBps;
-      delete patch.codFeeBps;
-      delete patch.codFeeMin;
-      delete patch.advanceFeeBps;
-      delete patch.advanceMaxBps;
-      delete patch.freightCommissionBps;
-      delete patch.seatCommissionBps;
-      delete patch.active;
-    }
+    // liste blanche : un admin de marque ne change pas les paramètres financiers de la plateforme ;
+    // les moyens de paiement passent par « Moyens de paiement » (validations, journal)
+    const allowed = u.role === UserRole.SUPERADMIN ? TENANT_SUPERADMIN_FIELDS : TENANT_ADMIN_FIELDS;
+    const patch = Object.fromEntries(Object.entries(body ?? {}).filter(([k]) => allowed.includes(k)));
+    if (!Object.keys(patch).length) throw new BadRequestException('Aucun champ modifiable');
     await this.tenantsRepo.update({ id }, patch);
     this.tenants.invalidate();
     await this.log(u, 'tenant.update', 'tenant', id, patch, id);
@@ -208,7 +221,7 @@ export class AdminController {
     this.writeAccess(u);
     const tenantId = scopeTenant(u, body.tenantId) ?? body.tenantId;
     if (!tenantId) throw new BadRequestException('tenantId requis');
-    return this.cities.save(this.cities.create({ ...body, tenantId }));
+    return this.cities.save(this.cities.create({ ...fresh(body), tenantId }));
   }
 
   @Patch('cities/:id')
@@ -234,9 +247,10 @@ export class AdminController {
   @Post('vehicle-classes')
   async createClass(@CurrentUser() u: AuthUser, @Body() body: Partial<VehicleClass>) {
     this.writeAccess(u);
-    const city = await this.cities.findOneByOrFail({ id: body.cityId! });
+    if (!body.cityId) throw new BadRequestException('cityId requis');
+    const city = await this.cities.findOneByOrFail({ id: body.cityId });
     assertTenantAccess(u, city.tenantId);
-    const vc = await this.classes.save(this.classes.create({ ...body, tenantId: city.tenantId }));
+    const vc = await this.classes.save(this.classes.create({ ...fresh(body), tenantId: city.tenantId }));
     await this.log(u, 'pricing.create', 'vehicle_class', vc.id, body as any, city.tenantId);
     return vc;
   }
@@ -262,10 +276,11 @@ export class AdminController {
   @Post('surge-rules')
   async createSurge(@CurrentUser() u: AuthUser, @Body() body: Partial<SurgeRule>) {
     this.writeAccess(u);
-    const city = await this.cities.findOneByOrFail({ id: body.cityId! });
+    if (!body.cityId) throw new BadRequestException('cityId requis');
+    const city = await this.cities.findOneByOrFail({ id: body.cityId });
     assertTenantAccess(u, city.tenantId);
     if (!body.multiplier || body.multiplier < 1 || body.multiplier > 3) throw new BadRequestException('Multiplicateur entre 1 et 3');
-    return this.surges.save(this.surges.create({ ...body, tenantId: city.tenantId }));
+    return this.surges.save(this.surges.create({ ...fresh(body), tenantId: city.tenantId }));
   }
 
   @Patch('surge-rules/:id')
@@ -391,6 +406,9 @@ export class AdminController {
     const d = await this.drivers.findOneByOrFail({ id });
     assertTenantAccess(u, d.tenantId);
     if (!Number.isInteger(body.amount) || !body.note) throw new BadRequestException('Montant entier et motif requis');
+    // crédit manuel plafonné pour un admin de marque (l'argent peut ensuite être retiré) : au-delà, super-administrateur
+    const cap = Number(process.env.ADMIN_WALLET_CREDIT_MAX ?? 50000);
+    if (u.role !== UserRole.SUPERADMIN && body.amount > cap) throw new ForbiddenException(`Crédit manuel limité à ${cap} : demandez au super-administrateur`);
     const type = body.type && [WalletTxType.BONUS, WalletTxType.ADJUSTMENT, WalletTxType.TOPUP].includes(body.type) ? body.type : WalletTxType.ADJUSTMENT;
     const tx = await this.wallet.apply(d.tenantId, id, type, body.amount, { note: body.note, createdBy: u.sub });
     await this.log(u, 'wallet.adjust', 'driver', id, body as any, d.tenantId);
@@ -409,7 +427,7 @@ export class AdminController {
     this.writeAccess(u);
     const tenantId = scopeTenant(u, body.tenantId) ?? body.tenantId;
     if (!tenantId || !body.name) throw new BadRequestException('tenantId et name requis');
-    return this.fleets.save(this.fleets.create({ ...body, tenantId }));
+    return this.fleets.save(this.fleets.create({ ...fresh(body), tenantId }));
   }
 
   @Patch('fleets/:id')
@@ -510,11 +528,14 @@ export class AdminController {
     const allowed = u.role === UserRole.SUPERADMIN ? [UserRole.ADMIN, UserRole.SUPPORT, UserRole.SUPERADMIN, UserRole.FLEET_MANAGER] : [UserRole.ADMIN, UserRole.SUPPORT, UserRole.FLEET_MANAGER];
     if (!allowed.includes(body.role)) throw new ForbiddenException('Rôle non autorisé');
     if (!body.password || body.password.length < 10) throw new BadRequestException('Mot de passe de 10 caractères minimum');
+    const email = String(body.email ?? '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new BadRequestException('Adresse e-mail invalide');
+    if (await this.users.createQueryBuilder('x').where('lower(x.email) = :e', { e: email }).getExists()) throw new BadRequestException('Cette adresse e-mail est déjà utilisée');
     const tenantId = body.role === UserRole.SUPERADMIN ? null : scopeTenant(u, body.tenantId) ?? body.tenantId;
     if (body.role !== UserRole.SUPERADMIN && !tenantId) throw new BadRequestException('tenantId requis');
     const user = await this.users.save(
       this.users.create({
-        email: body.email.toLowerCase(),
+        email,
         passwordHash: await bcrypt.hash(body.password, 12),
         firstName: body.firstName ?? '',
         lastName: body.lastName ?? '',
@@ -556,7 +577,7 @@ export class AdminController {
     this.writeAccess(u);
     const tenantId = scopeTenant(u, body.tenantId) ?? body.tenantId;
     if (!tenantId || !body.code) throw new BadRequestException('tenantId et code requis');
-    return this.promos.save(this.promos.create({ ...body, code: body.code.toUpperCase(), tenantId }));
+    return this.promos.save(this.promos.create({ ...fresh(body), code: String(body.code).toUpperCase(), tenantId }));
   }
 
   @Patch('promos/:id')
@@ -587,7 +608,7 @@ export class AdminController {
     this.writeAccess(u);
     const tenantId = scopeTenant(u, body.tenantId) ?? body.tenantId;
     if (!tenantId || !body.name || !body.durationHours || body.price == null) throw new BadRequestException('Nom, durée et prix requis');
-    return this.plans.save(this.plans.create({ ...body, tenantId }));
+    return this.plans.save(this.plans.create({ ...fresh(body), tenantId }));
   }
 
   @Patch('subscription-plans/:id')
@@ -620,7 +641,7 @@ export class AdminController {
     if (!tenantId || !body.name || !body.ridesTarget || !body.bonus || !body.startsAt || !body.endsAt) {
       throw new BadRequestException('Nom, objectif, prime et période requis');
     }
-    return this.programs.save(this.programs.create({ ...body, tenantId }));
+    return this.programs.save(this.programs.create({ ...fresh(body), tenantId }));
   }
 
   @Patch('incentives/:id')

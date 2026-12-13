@@ -37,6 +37,9 @@ export class DispatchService implements OnModuleDestroy {
     private readonly notifications: NotificationsService,
   ) {}
 
+  /** Fin de vie d'une course expirée ici (sans chauffeur) : branchée par RidesService (colis, avances, relais) */
+  onTerminal?: (ride: Ride) => Promise<void>;
+
   onModuleDestroy() {
     this.timers.forEach((t) => clearTimeout(t));
   }
@@ -135,10 +138,18 @@ export class DispatchService implements OnModuleDestroy {
     this.schedule(rideId, 8000, () => this.offerNext(rideId));
   }
 
+  /**
+   * Retire l'offre seulement si elle est toujours au nom de ce chauffeur, en une seule opération
+   * Redis : l'acceptation et l'expiration ne peuvent plus réussir toutes les deux.
+   */
+  private takeOffer(rideId: string, driverId: string): Promise<boolean> {
+    return this.redis
+      .eval(`if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end`, 1, `offer:${rideId}`, driverId)
+      .then((n) => Number(n) === 1);
+  }
+
   private async expireOffer(rideId: string, driverId: string) {
-    const current = await this.redis.get(`offer:${rideId}`);
-    if (current !== driverId) return; // déjà accepté / refusé
-    await this.redis.del(`offer:${rideId}`);
+    if (!(await this.takeOffer(rideId, driverId))) return; // déjà accepté / refusé
     await this.locations.markFree((await this.rides.findOneByOrFail({ id: rideId })).tenantId, driverId);
     this.rt.toDriver(driverId, 'ride:offer_expired', { rideId });
     await this.offerNext(rideId);
@@ -249,15 +260,13 @@ export class DispatchService implements OnModuleDestroy {
 
   /** Le chauffeur accepte : retourne true s'il a bien obtenu la course */
   async accept(rideId: string, driverId: string): Promise<boolean> {
-    const current = await this.redis.get(`offer:${rideId}`);
-    if (current !== driverId) return false;
+    if (!(await this.takeOffer(rideId, driverId))) return false;
     const res = await this.rides
       .createQueryBuilder()
       .update(Ride)
       .set({ status: RideStatus.ACCEPTED, driverId, acceptedAt: () => 'now()' })
       .where('id = :id AND status = :s', { id: rideId, s: RideStatus.SEARCHING })
       .execute();
-    await this.redis.del(`offer:${rideId}`);
     clearTimeout(this.timers.get(rideId));
     if (!res.affected) {
       const ride = await this.rides.findOneByOrFail({ id: rideId });
@@ -307,6 +316,7 @@ export class DispatchService implements OnModuleDestroy {
     if (res.affected) {
       this.rt.toUser(ride.passengerId, 'ride:update', { rideId: ride.id, status: RideStatus.NO_DRIVER });
       this.rt.toAdmins(ride.tenantId, 'ride:update', { rideId: ride.id, status: RideStatus.NO_DRIVER });
+      await this.onTerminal?.({ ...ride, status: RideStatus.NO_DRIVER } as Ride).catch(() => undefined);
     }
   }
 }

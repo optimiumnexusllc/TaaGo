@@ -19,7 +19,12 @@ export interface AuthUser {
   driverId?: string;
   /** version de session */
   tv?: number;
+  /** double authentification obligatoire mais pas encore activée : jeton restreint */
+  enr?: boolean;
 }
+
+/** Seules routes ouvertes à un jeton restreint (activation de la double authentification) */
+const ENROLL_ROUTES = /\/auth\/(admin\/2fa\/(setup|enable)|me|logout)$/;
 
 export const IS_PUBLIC = 'isPublic';
 export const Public = () => SetMetadata(IS_PUBLIC, true);
@@ -49,6 +54,9 @@ export class AuthGuard implements CanActivate {
       throw new UnauthorizedException('Jeton invalide ou expiré');
     }
     if (!(await this.sessions.isValid(req.user.sub, req.user.tv))) throw new UnauthorizedException('Session expirée, reconnectez-vous');
+    if (req.user.enr && !ENROLL_ROUTES.test(String(req.originalUrl ?? req.url).split('?')[0])) {
+      throw new ForbiddenException({ message: 'Activez la double authentification pour accéder au back-office', code: 'MFA_ENROLL_REQUIRED' });
+    }
     const roles = this.reflector.getAllAndOverride<UserRole[]>(ROLES, targets);
     if (roles?.length) {
       const role: UserRole = req.user.role;

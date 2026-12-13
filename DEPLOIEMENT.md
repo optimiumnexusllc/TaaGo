@@ -217,6 +217,14 @@ ssh deploy@IP
 cd /opt/taago && scripts/restore.sh backups/predeploy/taago-…-avant-v1.4.0.dump   # demande confirmation
 ```
 
+**Fichiers téléversés** (pièces d'identité chiffrées, photos, preuves de livraison) : la sauvegarde hors serveur les copie dans `backups/uploads/` avant l'envoi. Pour les restaurer :
+
+```bash
+docker compose --env-file .env cp backups/uploads/. api:/data/uploads/
+```
+
+Le stockage distant doit être chiffré (remote rclone de type `crypt`) : le script vous prévient sinon.
+
 Testez une restauration complète sur la préproduction au moins une fois par trimestre. Une sauvegarde jamais restaurée n'est pas une sauvegarde.
 
 ---

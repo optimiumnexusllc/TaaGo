@@ -1,3 +1,4 @@
+import { createHmac } from 'crypto';
 import { BadRequestException, ForbiddenException, Global, Injectable, Logger, Module, NotFoundException } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { createHash } from 'crypto';
@@ -29,6 +30,20 @@ export interface RideV9Input {
  * Extensions des courses (version 9), sans dépendance au module des courses :
  * offre de saison, adresse mémorisée du destinataire, point relais, fidélité, suivi des ventes.
  */
+/** Livraison vers l'adresse mémorisée du destinataire : l'expéditeur n'en voit qu'une position approchée */
+export const KNOWN_ADDRESS_LABEL = 'Adresse mémorisée du destinataire';
+
+/** Position arrondie à environ 1 km, pour les vues de l'expéditeur */
+export const approx = (v: number) => Math.round(v * 100) / 100;
+
+/**
+ * Clé du destinataire, jointe à SON lien de suivi (SMS) : elle seule permet de mémoriser ou
+ * d'effacer son adresse. Le lien partagé à l'expéditeur ne la contient pas.
+ */
+export function recipientKey(rideId: string) {
+  return createHmac('sha256', process.env.JWT_SECRET ?? 'change-me-in-production').update(`recipient:${rideId}`).digest('hex').slice(0, 24);
+}
+
 @Injectable()
 export class RideExtensionsService {
   private readonly log = new Logger('RideExt');
@@ -77,7 +92,8 @@ export class RideExtensionsService {
       if (!known) throw new BadRequestException({ message: 'Aucune adresse mémorisée utilisable pour ce destinataire', code: 'NO_KNOWN_ADDRESS' });
       dto.dropoffLat = known.lat;
       dto.dropoffLng = known.lng;
-      dto.dropoffAddress = dto.dropoffAddress || 'Adresse mémorisée du destinataire';
+      // libellé imposé : il signale aux vues côté expéditeur de ne montrer qu'une position approchée
+      dto.dropoffAddress = KNOWN_ADDRESS_LABEL;
     }
     return { offer, relay };
   }
@@ -97,6 +113,7 @@ export class RideExtensionsService {
 
   /** Enregistrement par le destinataire depuis sa page de suivi (consentement explicite) */
   async remember(ride: Ride, landmark?: string) {
+    if (landmark !== undefined && typeof landmark !== 'string') throw new BadRequestException('Repère invalide');
     if (!ride.recipientPhone || ride.serviceType !== 'delivery' || ride.status !== RideStatus.COMPLETED || ride.relayPointId) {
       throw new BadRequestException('Seul le lieu d’une livraison terminée peut être mémorisé');
     }

@@ -126,7 +126,13 @@ last=$(find backups \( -name '*.dump' -o -name '*.sql.gz' \) -mtime -1 2>/dev/nu
 [[ -n ${OFFSITE_REMOTE:-} ]] && ok "copie des sauvegardes hors du serveur ($OFFSITE_REMOTE)" || advise "sauvegardes hors site non configurées (scripts/backup-offsite.sh)"
 free=$(df -Pm "$APP_DIR" | awk 'NR==2{print $4}')
 [[ ${free:-0} -gt 5000 ]] && ok "espace disque libre : $((free / 1024)) Go" || advise "moins de 5 Go libres sur le disque"
-has CALLS_PROVIDER && [[ $(val CALLS_PROVIDER) != none ]] && ok "appels masqués" || advise "appels masqués désactivés (CALLS_PROVIDER)"
+case $(val CALLS_PROVIDER) in
+  mock) block "CALLS_PROVIDER=mock : les appels masqués seraient simulés" ;;
+  ""|none) advise "appels masqués désactivés (CALLS_PROVIDER)" ;;
+  *) ok "appels masqués ($(val CALLS_PROVIDER))" ;;
+esac
+has DATA_REGION && ok "région d'hébergement déclarée : $(val DATA_REGION)" || advise "DATA_REGION vide : les apps affichent « non déclarée » ; indiquez le pays réel du serveur"
+[[ $(val CORS_ORIGINS) == "*" || -z $(val CORS_ORIGINS) ]] && block "CORS_ORIGINS doit lister le domaine du back-office (l'API refuse de démarrer sinon)" || ok "CORS limité à $(val CORS_ORIGINS)"
 
 echo
 if [[ $blocking -eq 0 ]]; then

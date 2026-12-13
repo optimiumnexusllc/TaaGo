@@ -846,6 +846,8 @@ export class MerchantPayout {
   /** Envoi automatique : canal utilisé et raison d'un éventuel renvoi vers l'équipe */
   @Column({ default: false }) auto!: boolean;
   @Column({ type: 'varchar', nullable: true }) provider?: string | null;
+  /** Identifiant de l'envoi chez l'opérateur (rapprochement d'un envoi « en cours ») */
+  @Column({ type: 'varchar', length: 120, nullable: true }) providerRef?: string | null;
   @Column({ type: 'varchar', length: 300, nullable: true }) failureReason?: string | null;
   @Column({ type: 'int', default: 0 }) attempts!: number;
   @Column('uuid', { nullable: true }) processedBy?: string | null;

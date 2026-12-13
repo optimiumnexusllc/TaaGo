@@ -20,7 +20,8 @@ export default () => ({
     devFixedCode: process.env.OTP_DEV_FIXED_CODE,
   },
   sms: {
-    provider: process.env.SMS_PROVIDER ?? 'console', // console | orange | twilio | africastalking
+    // en production, aucun fournisseur par défaut : les codes ne doivent pas finir dans les journaux
+    provider: process.env.SMS_PROVIDER ?? (process.env.NODE_ENV === 'production' ? 'none' : 'console'), // console | orange | twilio | africastalking
     sender: process.env.SMS_SENDER ?? 'TAAGO',
     orange: {
       clientId: process.env.ORANGE_SMS_CLIENT_ID,
@@ -39,7 +40,7 @@ export default () => ({
   },
   /** Appels masqués : la plateforme appelle d'abord l'appelant, puis le met en relation */
   calls: {
-    provider: process.env.CALLS_PROVIDER ?? 'mock', // mock | twilio | africastalking | none
+    provider: process.env.CALLS_PROVIDER ?? (process.env.NODE_ENV === 'production' ? 'none' : 'mock'), // mock | twilio | africastalking | none
     fromNumber: process.env.CALLS_FROM_NUMBER, // numéro de la plateforme affiché aux deux parties
     callbackToken: process.env.CALLS_CALLBACK_TOKEN, // secret dans l'URL de rappel Africa's Talking
     maxDurationS: parseInt(process.env.CALLS_MAX_DURATION_S ?? '600', 10),
@@ -111,7 +112,18 @@ export default () => ({
     },
     /** Plafonds des envois automatiques (au-delà : validation par l'équipe) */
     autoPayoutMax: parseInt(process.env.AUTO_PAYOUT_MAX ?? '250000', 10),
+    /**
+     * Paiement à la livraison : argent encaissé non encore reversé qu'un livreur peut porter. Au-delà,
+     * il ne peut plus accepter de colis à encaisser avant d'avoir reversé (borne la perte en cas de fraude).
+     */
+    codDriverMaxExposure: parseInt(process.env.COD_DRIVER_MAX_EXPOSURE ?? '300000', 10),
     autoPayoutDailyMax: parseInt(process.env.AUTO_PAYOUT_DAILY_MAX ?? '1000000', 10),
+    /**
+     * Marques autorisées à utiliser les clés de paiement de CE fichier (la marque de la plateforme) :
+     * une autre marque doit connecter ses propres comptes, sinon elle encaisserait — ou ferait des
+     * envois — sur le compte marchand de la plateforme. Liste de slugs séparés par des virgules.
+     */
+    envTenants: (process.env.PAYMENTS_ENV_TENANTS ?? 'taago-ml').split(',').map((s) => s.trim()).filter(Boolean),
     /** Permet de tester tout le parcours sans compte marchand */
     mockEnabled: process.env.PAYMENTS_MOCK === 'true',
   },

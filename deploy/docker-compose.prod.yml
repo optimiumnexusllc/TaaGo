@@ -53,6 +53,7 @@ services:
       redis: { condition: service_healthy }
     volumes: [uploads:/data/uploads]
     stop_grace_period: 30s
+    security_opt: ["no-new-privileges:true"]
     logging: *logging
 
   admin:
@@ -60,6 +61,7 @@ services:
     restart: unless-stopped
     environment:
       API_URL: https://${API_DOMAIN:?définir API_DOMAIN}
+    security_opt: ["no-new-privileges:true"]
     logging: *logging
 
   caddy:

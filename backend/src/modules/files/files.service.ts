@@ -35,7 +35,7 @@ export class FilesService {
   }
 
   path(name: string) {
-    if (!/^[a-f0-9]{36}\.(jpg|png|webp|pdf)$/.test(name)) throw new BadRequestException();
+    if (!/^[a-f0-9]{36}\.(jpg|png|webp|pdf|mp3|m4a|aac|ogg|webm|wav|3gp|amr)$/.test(name)) throw new BadRequestException();
     return join(this.dir, name);
   }
 

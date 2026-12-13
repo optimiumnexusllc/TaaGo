@@ -204,7 +204,7 @@ export const PROVIDERS: ProviderDef[] = [
     ],
     capabilities: { collect: true, payout: false, statusCheck: false, webhook: true },
     docsUrl: 'https://ipaymoney.gitbook.io/ipaymoney',
-    notes: 'Agrégateur nigérien agréé : Airtel Money, Moov Money (Flooz), Zamani Cash et carte. Pas d’API de statut publiée : la confirmation arrive par webhook, signé par votre clé secrète.',
+    notes: 'Agrégateur nigérien agréé : Airtel Money, Moov Money (Flooz), Zamani Cash et carte. Pas d’API de statut publiée : la confirmation arrive par webhook, signé par votre clé secrète. Un succès n’est crédité automatiquement que si le webhook annonce le montant complet ; sinon le paiement passe dans « À vérifier ».',
   },
   // ------------------------------------------------------------------ sans API
   {
@@ -238,6 +238,30 @@ export function providerDef(id: string) {
 /** Fournisseurs qui proposent ce moyen dans ce pays */
 export function providersFor(country: string, method: string) {
   return PROVIDERS.filter((p) => p.coverage[country]?.includes(method));
+}
+
+/**
+ * Domaines autorisés pour l'URL d'API d'une connexion : une URL libre permettrait d'envoyer
+ * les vérifications de statut vers un faux serveur qui répondrait « payé ».
+ */
+export const ALLOWED_API_HOSTS: Record<string, string[]> = {
+  orange_money: ['api.orange.com'],
+  wave: ['api.wave.com'],
+  airtel_money: ['openapi.airtel.africa', 'openapiuat.airtel.africa'],
+  cinetpay: ['api-checkout.cinetpay.com', 'client.cinetpay.com'],
+  moneroo: ['api.moneroo.io'],
+  fedapay: ['api.fedapay.com', 'sandbox-api.fedapay.com'],
+  paydunya: ['app.paydunya.com'],
+  ipaymoney: ['i-pay.money'],
+};
+
+export function apiUrlAllowed(provider: string, url: string) {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && (ALLOWED_API_HOSTS[provider] ?? []).includes(u.hostname);
+  } catch {
+    return false;
+  }
 }
 
 /** URL par défaut selon le mode (test ou production) */

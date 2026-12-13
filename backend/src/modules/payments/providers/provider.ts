@@ -31,6 +31,9 @@ export interface WebhookMatch {
   providerRef?: string;
   secret?: string;
   status?: 'succeeded' | 'failed';
+  /** montant et devise annoncés par le webhook (fournisseurs sans API de statut) */
+  amount?: number;
+  currency?: string;
 }
 
 export interface HostedContext {

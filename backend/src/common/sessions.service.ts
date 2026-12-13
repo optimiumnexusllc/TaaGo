@@ -32,7 +32,11 @@ export class SessionsService {
   async revokeAll(userId: string) {
     await this.users.increment({ id: userId }, 'tokenVersion', 1);
     await this.redis.del(`tv:${userId}`);
+    // connexions temps réel déjà ouvertes : coupées aussi (branché par la passerelle)
+    this.onRevoke?.(userId);
   }
+
+  onRevoke?: (userId: string) => void;
 
   async refreshCache(userId: string) {
     await this.redis.del(`tv:${userId}`);

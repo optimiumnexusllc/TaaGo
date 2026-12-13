@@ -56,16 +56,16 @@ export class SchedulerService implements OnModuleInit, OnModuleDestroy {
     if (!lock) return;
     // 1) réservations
     const due = await this.rides.find({ where: { status: RideStatus.SCHEDULED, scheduledAt: LessThanOrEqual(new Date(Date.now() + 15 * 60_000)) } });
-    for (const r of due) await this.ridesService.activateScheduled(r);
+    for (const r of due) {
+      // réservation dépassée depuis plus d'une heure (serveur arrêté…) : expirée, pas lancée en retard
+      if (r.scheduledAt && r.scheduledAt.getTime() < Date.now() - 3600_000) await this.ridesService.expire(r, RideStatus.CANCELLED_BY_ADMIN, 'Réservation expirée');
+      else await this.ridesService.activateScheduled(r);
+    }
     // 2) prix proposé
     const offers = await this.rides.find({ where: { status: RideStatus.SEARCHING, pricingMode: 'offer' } });
     for (const r of offers) {
       if (Date.now() - r.updatedAt.getTime() > 10 * 60_000) {
-        const res = await this.rides.update({ id: r.id, status: RideStatus.SEARCHING }, { status: RideStatus.NO_DRIVER });
-        if (res.affected) {
-          await this.dispatch.closeBroadcast(r);
-          this.rt.toUser(r.passengerId, 'ride:update', { rideId: r.id, status: RideStatus.NO_DRIVER });
-        }
+        if (await this.ridesService.expire(r, RideStatus.NO_DRIVER)) await this.dispatch.closeBroadcast(r);
       } else {
         await this.dispatch.broadcast(r.id);
       }
@@ -77,8 +77,7 @@ export class SchedulerService implements OnModuleInit, OnModuleDestroy {
     for (const r of searching) {
       // une recherche de plus de 10 min n'a plus de sens (le client est parti) : elle expire
       if (Date.now() - r.updatedAt.getTime() > 10 * 60_000) {
-        const res = await this.rides.update({ id: r.id, status: RideStatus.SEARCHING }, { status: RideStatus.NO_DRIVER });
-        if (res.affected) this.rt.toUser(r.passengerId, 'ride:update', { rideId: r.id, status: RideStatus.NO_DRIVER });
+        await this.ridesService.expire(r, RideStatus.NO_DRIVER);
         continue;
       }
       if (Date.now() - r.updatedAt.getTime() < 20_000) continue;
@@ -106,8 +105,10 @@ export class SchedulerService implements OnModuleInit, OnModuleDestroy {
       await this.selfies.purgeOld();
       await this.complianceSweep();
     }
-    // 4) réservations oubliées depuis plus d'une heure : annulées
-    await this.rides.update({ status: RideStatus.SCHEDULED, scheduledAt: LessThan(new Date(Date.now() - 3600_000)) }, { status: RideStatus.CANCELLED_BY_ADMIN, cancelReason: 'Réservation expirée' });
+    // 4) réservations oubliées depuis plus d'une heure : annulées (même chemin que les autres annulations)
+    for (const r of await this.rides.find({ where: { status: RideStatus.SCHEDULED, scheduledAt: LessThan(new Date(Date.now() - 3600_000)) }, take: 200 })) {
+      await this.ridesService.expire(r, RideStatus.CANCELLED_BY_ADMIN, 'Réservation expirée');
+    }
   }
 
   /**

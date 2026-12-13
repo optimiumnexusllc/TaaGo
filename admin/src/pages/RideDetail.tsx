@@ -1,5 +1,5 @@
 import { useParams } from 'react-router-dom';
-import { api, dt, money } from '../api';
+import { api, dt, money, safeUrl } from '../api';
 import { PAY_LABEL, Page, Status, useLoad } from '../components/ui';
 import { useApp } from '../store';
 
@@ -40,8 +40,8 @@ export default function RideDetail() {
     ...(r.relayPointId ? [['Point relais', r.relayPointId] as [string, any]] : []),
     ...(r.extras?.total ? [['Suppléments', `${money(r.extras.total, currency)} (déménageurs ${money(r.extras.helpers, currency)} · étages ${money(r.extras.floors, currency)} · assurance ${money(r.extras.insurance, currency)}${r.extras.season ? ` · saison ${money(r.extras.season, currency)}` : ''})`] as [string, any]] : []),
     ...(r.proofPhotos?.length ? [['Photos preuves', <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>{r.proofPhotos.map((p: any, i: number) => (
-      <a key={i} href={p.url} target="_blank" rel="noreferrer" style={{ textAlign: 'center' }}>
-        <img src={p.url} alt={p.stage} style={{ width: 120, height: 90, objectFit: 'cover', borderRadius: 10, display: 'block' }} />
+      <a key={i} href={safeUrl(p.url)} target="_blank" rel="noreferrer noopener" style={{ textAlign: 'center' }}>
+        <img src={safeUrl(p.url)} alt={p.stage} style={{ width: 120, height: 90, objectFit: 'cover', borderRadius: 10, display: 'block' }} />
         <span className="muted">{p.stage === 'pickup' ? 'Chargement' : 'Livraison'} · {dt(p.at)}</span></a>))}</div>] as [string, any]] : []),
     ['Tarification', r.pricingMode === 'offer' ? `Prix proposé ${money(r.offeredFare, currency)} (recommandé ${money(r.recommendedFare, currency)})` : 'Prix calculé'],
     ...(r.scheduledAt ? [['Réservée pour', dt(r.scheduledAt)] as [string, any]] : []),

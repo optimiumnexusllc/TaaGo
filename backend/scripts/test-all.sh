@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Lance les six suites de bout en bout contre une API locale fraîchement démarrée.
+# Lance les tests unitaires puis toutes les suites de bout en bout contre une API locale fraîchement démarrée.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export OTP_DEV_FIXED_CODE=${OTP_DEV_FIXED_CODE:-123456} PAYMENTS_MOCK=true LONG_STOP_MINUTES=0.05 NO_SHOW_WAIT_MINUTES=0.02 CALLS_PROVIDER=mock FACE_MATCH_PROVIDER=mock
 export RESTART_CMD="bash scripts/restart-api.sh"
+[ -n "${SKIP_UNIT:-}" ] || node --test test/unit/*.test.js
 # configuration de test : faux serveur Firebase local + secret Wave
 eval "$(node -e '
 const { generateKeyPairSync } = require("crypto");
@@ -15,7 +16,7 @@ console.log("export FCM_TEST_PUBLIC_KEY=" + q(publicKey));
 ')"
 # isolation : aucun chauffeur d'une suite précédente ne reste en ligne (base de TEST uniquement)
 reset() {
-  for pat in 'geo:*' 'online:*' 'busy:*' 'drv:*' 'drvride:*' 'drvdest:*' 'throttle:*' 'adminfail:*'; do
+  for pat in 'geo:*' 'online:*' 'busy:*' 'drv:*' 'drvride:*' 'drvdest:*' 'throttle:*' 'adminfail:*' 'otpcool:*' 'otphour:*' 'comp:*' 'codefail:*'; do
     redis-cli --scan --pattern "$pat" | xargs -r redis-cli del >/dev/null
   done
   psql "$DATABASE_URL" -qc 'update drivers set online = false' >/dev/null 2>&1 || true
@@ -36,3 +37,4 @@ reset && bash scripts/restart-api.sh && node test/e2e-cod.js
 reset && bash scripts/restart-api.sh && node test/e2e-v9.js
 reset && bash scripts/restart-api.sh && node test/e2e-auto.js
 reset && bash scripts/restart-api.sh && node test/e2e-payments.js
+reset && bash scripts/restart-api.sh && node test/e2e-audit.js

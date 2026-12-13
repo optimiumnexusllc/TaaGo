@@ -20,13 +20,32 @@
 
 ## Notifications : confidentialité
 
-Une notification transite par Google (Android) ou Apple (iOS) et s'affiche sur l'écran verrouillé. Elle ne contient donc **jamais** d'adresse, de nom, de code de démarrage ni de contenu de message. Le serveur filtre les données jointes : seuls `rideId`, `type` et `bidId` passent. À mentionner dans la déclaration APDP : transfert de données techniques (identifiants d'appareil) vers Google et Apple.
+Une notification transite par Google (Android) ou Apple (iOS) et s'affiche sur l'écran verrouillé. Elle ne contient donc **jamais** d'adresse, de nom, de code de démarrage ni de contenu de message. Le serveur filtre les données jointes : seuls des identifiants techniques passent (`rideId`, `type`, `bidId`, `orderId`, `loadId`, `subscriptionId`, `payoutId`). Les textes restent neutres : pas de prénom d'enfant (convois scolaires), d'acheteur, de numéro ni de ville. Sans fournisseur SMS configuré, le contenu d'un SMS n'est jamais écrit dans les journaux. À mentionner dans la déclaration APDP : transfert de données techniques (identifiants d'appareil) vers Google et Apple.
 
 ## Back-office
 
-- Activez la **double authentification** pour chaque compte (Équipe & audit → Double authentification). Pour l'**imposer** aux administrateurs, mettez `ADMIN_2FA_REQUIRED=true`.
-- Le compte est verrouillé 15 min après 5 échecs. Chaque action sensible est journalisée (audit).
+- Activez la **double authentification** pour chaque compte (Équipe & audit → Double authentification). Avec `ADMIN_2FA_REQUIRED=true`, un administrateur qui ne l'a pas encore activée est **guidé dès la connexion** pour le faire et ne peut rien faire d'autre (ni API ni temps réel) avant.
+- Après 5 échecs, la connexion depuis la même adresse IP est bloquée 15 min ; au-delà de 30 échecs toutes adresses confondues, le compte est bloqué 15 min. Un attaquant ne peut donc pas verrouiller un administrateur depuis l'extérieur avec quelques essais.
+- **Journal d'audit** : toute modification faite depuis le back-office (création, modification, suppression) est enregistrée avec son auteur, sa marque et son contenu ; mots de passe, clés, codes et valeurs secrètes y sont masqués.
+- Un administrateur ne voit et ne modifie que **sa** marque. Les moyens de paiement, la commission et le statut d'une marque ne se changent que par le super-administrateur ; le crédit manuel d'un portefeuille est plafonné (`ADMIN_WALLET_CREDIT_MAX`).
+- Les liens de documents chauffeur, d'images et de pièces jointes ne s'ouvrent que s'ils sont en `https` : un lien piégé (`javascript:`) est refusé à l'enregistrement et neutralisé à l'affichage.
 - Le serveur web du back-office envoie des en-têtes de sécurité stricts (CSP, anti-clickjacking).
+
+## Refus au démarrage en production
+
+L'API refuse de démarrer (`NODE_ENV=production`) si :
+- `JWT_SECRET` manque, vaut la valeur d'exemple ou fait moins de 32 caractères ;
+- le simulateur de paiement est actif (`PAYMENTS_MOCK=true`) ;
+- `CORS_ORIGINS` vaut `*`.
+
+`scripts/mise-en-service.sh` vérifie en plus la région des données (`DATA_REGION`), le fournisseur d'appels et chaque connexion de paiement.
+
+## Paiements
+
+- Un webhook n'est accepté que signé par la clé **de la marque concernée**. Un succès sans montant, ou d'un montant inférieur, n'est jamais crédité : il passe dans **Moyens de paiement → À vérifier**.
+- Un envoi d'argent dont la réponse de l'opérateur est ambiguë (erreur serveur, réponse illisible) reste « en cours » et est vérifié auprès de l'opérateur : il n'est jamais renvoyé une seconde fois.
+- Les adresses d'API des fournisseurs sont limitées à leurs domaines officiels.
+- Les clés de l'environnement (`.env`) ne servent qu'aux marques listées dans `PAYMENTS_ENV_TENANTS`.
 
 ## Sessions
 

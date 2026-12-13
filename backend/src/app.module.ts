@@ -1,11 +1,12 @@
-import { Controller, Get, Inject, Module, Res } from '@nestjs/common';
+import { Controller, Get, Inject, Logger, Module, Res } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { Response } from 'express';
 import Redis from 'ioredis';
 import { DataSource } from 'typeorm';
 import { REDIS } from './modules/geo/redis.provider';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { AdminAuditInterceptor } from './common/admin-audit.interceptor';
 import { JwtModule } from '@nestjs/jwt';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -52,7 +53,9 @@ class HealthController {
         await Promise.race([f(), new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 2000))]);
         return { ok: true, ms: Date.now() - t };
       } catch (e) {
-        return { ok: false, error: (e as Error).message };
+        // le détail (hôtes, erreurs d'authentification) reste dans les journaux, pas sur une sonde publique
+        new Logger('Health').warn((e as Error).message);
+        return { ok: false, error: 'indisponible' };
       }
     };
     const [database, redis] = await Promise.all([check(() => this.ds.query('select 1')), check(() => this.redis.ping())]);
@@ -111,6 +114,7 @@ class HealthController {
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: AuthGuard },
+    { provide: APP_INTERCEPTOR, useClass: AdminAuditInterceptor },
   ],
 })
 export class AppModule {}

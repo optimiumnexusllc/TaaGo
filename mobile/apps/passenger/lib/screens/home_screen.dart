@@ -28,7 +28,7 @@ class _HomeScreenState extends State<HomeScreen> {
   _Tap _tapMode = _Tap.dropoff;
   List<Quote>? _quotes;
   String? _selected;
-  late String _payment = widget.config.paymentMethods.first.method;
+  late String _payment = widget.config.paymentMethods.isEmpty ? 'cash' : widget.config.paymentMethods.first.method;
   String? _promo;
   bool _busy = false;
   List<Map<String, dynamic>> _places = [];
@@ -566,7 +566,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ]),
       const SizedBox(height: 6),
       DropdownButtonFormField<String>(
-        value: _payment,
+        value: c.paymentMethods.any((p) => p.method == _payment) ? _payment : null,
         decoration: InputDecoration(labelText: tr('payment_method'), isDense: true),
         items: c.paymentMethods.map((p) => DropdownMenuItem(value: p.method, child: Text(p.label))).toList(),
         onChanged: (v) => setState(() => _payment = v!),

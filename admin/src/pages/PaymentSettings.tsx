@@ -371,13 +371,13 @@ function Health({ ov }: { ov: Overview }) {
   );
 }
 
-// ------------------------------------------------------------------ code marchand à vérifier
+// ------------------------------------------------------------------ code marchand et confirmations incomplètes à vérifier
 const PURPOSE: Record<string, string> = { ride: 'Course', tip: 'Pourboire', driver_topup: 'Recharge chauffeur' };
 function Verify({ ov, readOnly, items, reload }: { ov: Overview; readOnly: boolean; items: any[]; reload: () => void }) {
   const decide = async (p: any, approve: boolean) => {
     let note: string | null | undefined;
     if (approve) {
-      if (!confirm(`Valider ${money(p.amount, p.currency)} (${ov.methodLabels[p.method]}, référence ${p.declaredTxId}) ?\n\nVérifiez d’abord sur le relevé de l’opérateur que la référence et le montant correspondent.`)) return;
+      if (!confirm(`Valider ${money(p.amount, p.currency)} (${ov.methodLabels[p.method]}, référence ${p.declaredTxId ?? p.providerRef ?? p.reference}) ?\n\nVérifiez d’abord sur le relevé de l’opérateur que la référence et le montant correspondent.`)) return;
     } else {
       note = prompt('Motif du refus (communiqué au client) ?');
       if (!note?.trim()) return;
@@ -388,15 +388,16 @@ function Verify({ ov, readOnly, items, reload }: { ov: Overview; readOnly: boole
   return (
     <div className="card">
       <p className="muted" style={{ marginTop: 0 }}>
-        Paiements par code marchand : le client a payé par USSD et saisi la référence de son SMS. Contrôlez sur le relevé de l’opérateur que la référence
-        et le montant correspondent, puis validez : la course, la recharge ou l’abonnement est réglé aussitôt. Une référence ne peut servir qu’une fois.
+        Paiements par code marchand (le client a payé par USSD et saisi la référence de son SMS) et confirmations d’agrégateur incomplètes (montant non annoncé
+        ou inférieur). Contrôlez sur le relevé de l’opérateur ou de l’agrégateur que la référence et le montant correspondent, puis validez : la course, la recharge
+        ou l’abonnement est réglé aussitôt. Une référence ne peut servir qu’une fois.
       </p>
       <table>
         <thead><tr><th>Déclaré le</th><th>Objet</th><th>Moyen</th><th>Montant</th><th>Référence opérateur</th><th>Numéro payeur</th><th>Client</th><th /></tr></thead>
         <tbody>{items.map((p) => (
           <tr key={p.id}>
-            <td>{dt(p.declaredAt)}<div className="muted">{p.reference}</div></td><td>{PURPOSE[p.purpose] ?? p.purpose}</td><td>{ov.methodLabels[p.method] ?? p.method}</td>
-            <td><b>{money(p.amount, p.currency)}</b></td><td><code>{p.declaredTxId}</code></td><td>{p.declaredPhone ?? '—'}</td>
+            <td>{dt(p.declaredAt)}<div className="muted">{p.reference}</div></td><td>{PURPOSE[p.purpose] ?? p.purpose}</td><td>{ov.methodLabels[p.method] ?? p.method}{p.provider !== 'merchant_code' && <div className="muted">via {p.provider}</div>}</td>
+            <td><b>{money(p.amount, p.currency)}</b>{p.needsReview && <div className="badge warn" title="Confirmation de l’agrégateur à contrôler">{p.needsReview}</div>}</td><td><code>{p.declaredTxId ?? p.providerRef ?? '—'}</code></td><td>{p.declaredPhone ?? '—'}</td>
             <td>{p.payer?.name ?? '—'}<div className="muted">{p.payer?.phone}</div></td>
             <td>{!readOnly && <div className="row"><button className="primary" onClick={() => decide(p, true)}>Valider</button><button className="ghost" onClick={() => decide(p, false)}>Refuser</button></div>}</td>
           </tr>

@@ -71,6 +71,7 @@ export class PaymentsController {
   @Public()
   @Get('mock/:reference')
   mockPage(@Param('reference') ref: string, @Res() res: Response) {
+    if (!this.payments.mockEnabled()) throw new NotFoundException();
     res.type('html').send(
       `<!doctype html><meta name=viewport content="width=device-width"><body style="font-family:sans-serif;padding:30px">` +
         `<h3>Paiement de test</h3><p>Référence ${ref.replace(/[^\w-]/g, '')}</p>` +

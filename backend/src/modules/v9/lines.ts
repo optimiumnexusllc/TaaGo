@@ -4,7 +4,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
 import { DataSource, In, MoreThanOrEqual } from 'typeorm';
-import { AuthUser, CurrentUser, Public, Roles } from '../../common/auth';
+import { assertTenantAccess, AuthUser, CurrentUser, Public, Roles } from '../../common/auth';
 import { normalizePhone, randomPin } from '../../common/util';
 import { BusParcel, Departure, Line, Payment, PaymentMethod, SeatBooking, User, UserRole, WalletTxType } from '../../database/entities';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -122,8 +122,13 @@ export class LinesService {
     return { booking, payment };
   }
 
+  /** Paiement reçu pour un billet : réglé si le billet est toujours valable, sinon à rembourser */
   private async onSeatPaid(p: Payment) {
-    await this.ds.getRepository(SeatBooking).update({ id: p.refId! }, { paymentStatus: 'paid' });
+    const res = await this.ds.getRepository(SeatBooking).update({ id: p.refId!, status: 'booked' }, { paymentStatus: 'paid' });
+    if (!res.affected) {
+      await this.ds.getRepository(SeatBooking).update({ id: p.refId! }, { paymentStatus: 'refund_due' });
+      this.rt.toAdmins(p.tenantId, 'seat:refund_due', { bookingId: p.refId, paymentId: p.id });
+    }
   }
 
   async myBookings(user: AuthUser) {
@@ -192,10 +197,14 @@ export class LinesService {
   async setDepartureStatus(user: AuthUser, id: string, status: 'departed' | 'arrived' | 'cancelled') {
     const dep = await this.ds.getRepository(Departure).findOneBy({ id });
     if (!dep) throw new NotFoundException();
-    const isStaff = [UserRole.ADMIN, UserRole.SUPERADMIN, UserRole.SUPPORT].includes(user.role);
-    if (!isStaff && dep.driverId !== user.driverId) throw new ForbiddenException();
+    // l'équipe d'une autre marque n'agit pas sur ce départ ; le support consulte sans modifier
+    const isStaff = [UserRole.ADMIN, UserRole.SUPERADMIN].includes(user.role);
+    if (isStaff) assertTenantAccess(user, dep.tenantId);
+    else if (dep.driverId !== user.driverId) throw new ForbiddenException();
     if (!['departed', 'arrived', 'cancelled'].includes(status)) throw new BadRequestException('Statut invalide');
-    await this.ds.getRepository(Departure).update({ id }, { status });
+    const from: Record<string, string[]> = { departed: ['scheduled', 'boarding'], arrived: ['departed'], cancelled: ['scheduled', 'boarding'] };
+    const res = await this.ds.getRepository(Departure).update({ id, status: In(from[status]) }, { status });
+    if (!res.affected) throw new BadRequestException(`Action impossible : départ « ${dep.status} »`);
     if (status === 'departed') await this.ds.getRepository(SeatBooking).update({ departureId: id, status: 'booked' }, { status: 'no_show' });
     if (status === 'cancelled') {
       const bookings = await this.ds.getRepository(SeatBooking).find({ where: { departureId: id, status: 'booked' } });

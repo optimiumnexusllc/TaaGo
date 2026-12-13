@@ -1,7 +1,8 @@
 import { FormEvent, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api, saveSession } from '../api';
+import { api, saveSession, session } from '../api';
 import { Aurora } from '../components/motion';
+import { TwoFactor } from './Staff';
 
 /** Écran de connexion : itinéraires lumineux animés en arrière-plan */
 export default function Login() {
@@ -12,6 +13,8 @@ export default function Login() {
   const [needTotp, setNeedTotp] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // double authentification imposée (ADMIN_2FA_REQUIRED) et pas encore activée sur ce compte
+  const [enroll, setEnroll] = useState<boolean>(!!(session() as any)?.mustEnroll2fa);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -19,6 +22,10 @@ export default function Login() {
     try {
       const r = await api('/auth/admin/login', { method: 'POST', body: { email, password, ...(needTotp && { totp }) } });
       saveSession(r);
+      if (r.mustEnroll2fa) {
+        setEnroll(true);
+        return;
+      }
       nav('/');
       location.reload();
     } catch (err: any) {
@@ -47,6 +54,14 @@ export default function Login() {
           <g className="dot"><circle cx="720" cy="660" r="7" fill="#ffc53d" /><circle cx="720" cy="660" r="16" fill="none" stroke="#ffc53d" opacity=".35" /></g>
           <g className="dot" style={{ animationDelay: '-2s' }}><circle cx="860" cy="220" r="6" fill="#00f5a8" /><circle cx="860" cy="220" r="14" fill="none" stroke="#00f5a8" opacity=".35" /></g>
         </svg>
+        {enroll ? (
+          <div className="card" style={{ maxWidth: 560, animation: 'pop .6s var(--ease) both' }}>
+            <h1 style={{ fontSize: 22 }}>Double authentification obligatoire</h1>
+            <p className="sub">Votre plateforme exige un code à 6 chiffres pour accéder au back-office. Activez-la maintenant, puis reconnectez-vous avec votre code.</p>
+            <TwoFactor onDone={() => { saveSession(null); setEnroll(false); setNeedTotp(true); setError('Double authentification activée : reconnectez-vous avec votre code.'); }} />
+            <button className="ghost" style={{ marginTop: 10 }} onClick={() => { saveSession(null); setEnroll(false); }}>Annuler</button>
+          </div>
+        ) : (
         <form className="card" onSubmit={submit} style={{ display: 'grid', gap: 16, animation: 'pop .6s var(--ease) both' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <img src="/taago-mark.svg" alt="" style={{ width: 46, filter: 'drop-shadow(0 6px 20px rgba(0,245,168,.45))' }} />
@@ -66,6 +81,7 @@ export default function Login() {
           {error && <div className="err">{error}</div>}
           <button className="primary" disabled={busy} style={{ padding: 12 }}>{busy ? 'Connexion…' : 'Se connecter'}</button>
         </form>
+        )}
       </div>
     </>
   );

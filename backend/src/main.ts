@@ -11,8 +11,12 @@ import { randomUUID } from 'crypto';
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
   const cfg = app.get(ConfigService);
-  if (cfg.get('env') === 'production' && cfg.get('jwt.secret') === 'change-me-in-production') {
-    throw new Error('JWT_SECRET doit être défini en production');
+  if (cfg.get('env') === 'production') {
+    // garde-fous de production : refus de démarrer plutôt que de tourner en mode dangereux
+    const secret = String(cfg.get('jwt.secret') ?? '');
+    if (!secret || secret === 'change-me-in-production' || secret.length < 32) throw new Error('JWT_SECRET (32 caractères minimum) doit être défini en production');
+    if (cfg.get('payments.mockEnabled')) throw new Error('PAYMENTS_MOCK=true est interdit en production : les paiements seraient simulés');
+    if (cfg.get<string[]>('corsOrigins')?.includes('*')) throw new Error('CORS_ORIGINS doit lister les domaines autorisés en production (pas « * »)');
   }
   app.set('trust proxy', 1);
   const io = new RedisIoAdapter(app, cfg.get<string>('redisUrl')!);
@@ -48,10 +52,11 @@ async function bootstrap() {
     .setVersion('1.0')
     .addBearerAuth()
     .build();
-  SwaggerModule.setup('docs', app, SwaggerModule.createDocument(app, doc));
+  // documentation de l'API : hors production, ou sur demande explicite (API_DOCS=true)
+  if (cfg.get('env') !== 'production' || process.env.API_DOCS === 'true') SwaggerModule.setup('docs', app, SwaggerModule.createDocument(app, doc));
 
   const port = cfg.get<number>('port')!;
   await app.listen(port, '0.0.0.0');
-  Logger.log(`API prête sur :${port} — documentation sur /docs`, 'Bootstrap');
+  Logger.log(`API prête sur :${port}`, 'Bootstrap');
 }
 bootstrap();

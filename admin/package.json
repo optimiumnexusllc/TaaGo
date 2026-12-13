@@ -13,7 +13,7 @@
     "qrcode": "^1.5.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-router-dom": "^6.30.6",
+    "react-router-dom": "^7.18.7",
     "socket.io-client": "^4.8.4"
   },
   "devDependencies": {
@@ -24,5 +24,9 @@
     "@vitejs/plugin-react": "^4.7.0",
     "typescript": "^5.9.3",
     "vite": "^5.4.21"
+  },
+  "overrides": {
+    "ws": "8.23.2",
+    "engine.io-client": "6.6.9"
   }
 }

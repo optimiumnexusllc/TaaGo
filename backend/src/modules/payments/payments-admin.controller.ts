@@ -53,8 +53,9 @@ export class PaymentsAdminController {
     return `${this.cfg.get('publicUrl')}/api/v1/payments/webhook/${provider}/t/${tenantId}`;
   }
 
-  /** Fournisseurs configurés par le fichier d'environnement du serveur (installations existantes) */
-  private envConfigured() {
+  /** Fournisseurs configurés par le fichier d'environnement du serveur, utilisables par cette marque seulement si autorisée */
+  private envConfigured(tenant?: Tenant) {
+    if (tenant && !this.svc.envAllowed(tenant)) return [];
     const p = this.cfg.get('payments');
     const out: string[] = [];
     if (p.cinetpay?.apiKey && p.cinetpay?.siteId) out.push('cinetpay');
@@ -76,7 +77,7 @@ export class PaymentsAdminController {
       countryMethods: COUNTRY_METHODS[cc] ?? [],
       methodLabels: METHOD_LABELS,
       methods: t.paymentProviders,
-      envConfigured: this.envConfigured(),
+      envConfigured: this.envConfigured(t),
       providers: PROVIDERS.map((p) => ({
         id: p.id,
         name: p.name,
@@ -191,7 +192,7 @@ export class PaymentsAdminController {
     if (!out.some((m) => m.enabled)) throw new BadRequestException('Gardez au moins un moyen de paiement actif');
     // moyen actif dont le fournisseur n'a ni connexion ni configuration serveur : prévenir
     const conns = new Set((await this.connections.list(t.id)).filter((c) => c.enabled).map((c) => c.provider));
-    const env = new Set(this.envConfigured());
+    const env = new Set(this.envConfigured(t));
     for (const m of out) {
       if (!m.enabled || m.method === PaymentMethod.CASH || m.provider === 'mock') continue;
       if (!conns.has(m.provider) && !env.has(m.provider)) warnings.push(`${m.label} : ${providerDef(m.provider)?.name} n'est pas encore connecté (onglet Connexions).`);
@@ -246,11 +247,14 @@ export class PaymentsAdminController {
   @Get('to-verify')
   async toVerify(@CurrentUser() u: AuthUser, @Query('tenantId') tid?: string) {
     const t = await this.tenantOf(u, tid);
-    const items = await this.payments.find({
-      where: { tenantId: t.id, provider: 'merchant_code', status: In([PaymentStatus.PROCESSING]) },
-      order: { updatedAt: 'ASC' },
-      take: 200,
-    });
+    // code marchand déclaré, ou succès annoncé sans montant vérifiable (iPayMoney)
+    const items = await this.payments
+      .createQueryBuilder('p')
+      .where('p."tenantId" = :t AND p.status = :s', { t: t.id, s: PaymentStatus.PROCESSING })
+      .andWhere(`(p.provider = 'merchant_code' OR p.raw ? 'needsReview')`)
+      .orderBy('p."updatedAt"', 'ASC')
+      .take(200)
+      .getMany();
     const users = items.length ? await this.users.find({ where: { id: In([...new Set(items.map((p) => p.userId))]) } }) : [];
     const byId = new Map(users.map((x) => [x.id, x]));
     return items.map((p) => {
@@ -267,6 +271,9 @@ export class PaymentsAdminController {
         declaredAt: r?.declaredAt,
         declaredTxId: r?.declaredTxId,
         declaredPhone: r?.declaredPhone,
+        provider: p.provider,
+        needsReview: r?.needsReview ?? null,
+        providerRef: r?.providerRef ?? p.providerRef ?? null,
         payer: usr ? { name: [usr.firstName, usr.lastName].filter(Boolean).join(' ') || null, phone: usr.phone } : null,
       };
     });

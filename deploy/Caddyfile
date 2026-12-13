@@ -18,6 +18,12 @@
 
 {$API_DOMAIN} {
 	import securite
+	header {
+		# pages publiques (suivi, lien de vente, paiement) : pas d'intégration dans un site tiers,
+		# géolocalisation pour « Partager ma position », ni caméra ni micro
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=()"
+	}
 	reverse_proxy api:3000 {
 		health_uri /health
 		health_interval 10s
@@ -30,5 +36,12 @@
 
 {$ADMIN_DOMAIN} {
 	import securite
+	header {
+		# back-office : scripts du seul domaine, appels uniquement vers l'API, aucune intégration en cadre
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://{$API_DOMAIN} wss://{$API_DOMAIN}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "geolocation=(), camera=(), microphone=(), payment=()"
+	}
 	reverse_proxy admin:80
 }

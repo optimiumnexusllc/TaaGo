@@ -172,7 +172,7 @@ class _RideScreenState extends State<RideScreen> {
   }
 
   void _share() {
-    final url = '${Env.apiUrl}/api/v1/public/track/${_ride.shareToken}';
+    final url = '${Env.apiUrl}/t/${_ride.shareToken}';
     SharePlus.instance.share(ShareParams(text: 'Suivez mon trajet ${widget.config.branding.appName} en direct : $url'));
   }
 

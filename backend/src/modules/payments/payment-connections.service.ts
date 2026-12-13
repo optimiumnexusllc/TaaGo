@@ -4,7 +4,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { encryptionKey, openText, sealText } from '../../common/crypto-box';
 import { PaymentConnection, Tenant } from '../../database/entities';
-import { defaultBaseUrl, providerDef } from './catalog';
+import { ALLOWED_API_HOSTS, apiUrlAllowed, defaultBaseUrl, providerDef } from './catalog';
 import { AirtelMoneyProvider } from './providers/airtel-money.provider';
 import { CinetPayProvider } from './providers/cinetpay.provider';
 import { CinetPayTransferProvider } from './providers/cinetpay-transfer.provider';
@@ -97,7 +97,11 @@ export class PaymentConnectionsService {
         else if (!f.secret) delete next[f.key];
       }
     }
-    if (next.baseUrl && !/^https:\/\/[^\s]+$/i.test(next.baseUrl)) throw new BadRequestException("L'URL de l'API doit commencer par https://");
+    for (const key of ['baseUrl', 'scriptUrl']) {
+      if (next[key] && !apiUrlAllowed(provider, next[key])) {
+        throw new BadRequestException(`Adresse non autorisée pour ${def.name} : seuls ses domaines officiels en https sont acceptés (${(ALLOWED_API_HOSTS[provider] ?? []).join(', ')})`);
+      }
+    }
     const enabled = body.enabled ?? existing?.enabled ?? true;
     const missing = def.fields.filter((f) => f.required && !next[f.key]).map((f) => f.label);
     if (enabled && missing.length) throw new BadRequestException(`À renseigner : ${missing.join(', ')}`);

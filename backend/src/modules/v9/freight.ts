@@ -135,7 +135,7 @@ export class FreightService {
     const bid = await repo.save({ ...(existing ?? {}), loadId, driverId: user.driverId!, price: dto.price, message: dto.message ?? null, status: 'pending' });
     this.rt.toUser(load.shipperId, 'freight:bid', { loadId, bidId: bid.id, price: dto.price });
     const shipper = await this.ds.getRepository(User).findOneBy({ id: load.shipperId });
-    await this.notifications.push(shipper?.pushToken, 'Nouvelle offre de transport', `${load.originCity} → ${load.destCity} : ${dto.price}`, { loadId });
+    await this.notifications.push(shipper?.pushToken, 'Nouvelle offre de transport', 'Un transporteur a fait une offre : ouvrez l’app pour la voir', { loadId });
     return bid;
   }
 
@@ -150,7 +150,7 @@ export class FreightService {
         return { ...b, driver: { name: d?.user?.firstName ?? '', rating: d?.user?.rating ?? null, vehicle: `${d?.vehicleMake ?? ''} ${d?.vehicleModel ?? ''}`.trim(), plate: d?.vehiclePlate ?? null } };
       }),
       documents: l.documents.map((d) => ({ kind: d.kind, at: d.at, url: this.files.signedUrl(d.file) })),
-      trackUrl: `${process.env.PUBLIC_URL ?? ''}/api/v1/public/freight/${l.trackingToken}`,
+      trackUrl: `${process.env.PUBLIC_URL ?? 'http://localhost:3000'}/api/v1/public/freight/${l.trackingToken}`,
     }));
   }
 
@@ -301,7 +301,7 @@ export class FreightService {
       if (silentMin >= driverMin && (!l.driverRemindedAt || l.driverRemindedAt.getTime() < seen)) {
         await this.ds.getRepository(FreightLoad).update({ id: l.id }, { driverRemindedAt: new Date() });
         const d = await this.ds.getRepository(Driver).findOne({ where: { id: l.driverId! }, relations: { user: true } });
-        await this.notifications.push(d?.user?.pushToken, 'Suivi du transport interrompu', `Aucune position depuis ${silentH >= 1 ? `${Math.floor(silentH)} h` : `${Math.ceil(silentMin)} min`} (${l.originCity} → ${l.destCity}). Ouvrez l'application dès que vous avez du réseau.`, { loadId: l.id });
+        await this.notifications.push(d?.user?.pushToken, 'Suivi du transport interrompu', `Aucune position depuis ${silentH >= 1 ? `${Math.floor(silentH)} h` : `${Math.ceil(silentMin)} min`} . Ouvrez l'application dès que vous avez du réseau.`, { loadId: l.id });
         this.rt.toDriver(l.driverId!, 'freight:silence', { loadId: l.id });
         alerts++;
       }
@@ -312,7 +312,7 @@ export class FreightService {
         const shipper = await this.ds.getRepository(User).findOneBy({ id: l.shipperId });
         const tenant = await this.tenants.byId(l.tenantId);
         const text = `${tenant.branding.appName} : pas de position du camion ${l.originCity} → ${l.destCity} depuis ${silentH >= 1 ? `${Math.floor(silentH)} h` : `${Math.ceil(silentMin)} min`}.${zones} Les positions enregistrées hors réseau arriveront dès son retour.`;
-        await this.notifications.push(shipper?.pushToken, 'Camion sans nouvelles', text, { loadId: l.id });
+        await this.notifications.push(shipper?.pushToken, 'Camion sans nouvelles', 'Pas de position récente du camion : ouvrez l’app pour le détail', { loadId: l.id });
         if (shipper?.phone) await this.notifications.sendSms(shipper.phone, text).catch(() => undefined);
         this.rt.toAdmins(l.tenantId, 'freight:silence', { loadId: l.id, hours: Math.floor(silentH) });
         alerts++;
@@ -334,7 +334,7 @@ export class FreightService {
     await this.ds.getRepository(TruckAvailability).update({ driverId: load.driverId!, active: true }, { active: false });
     this.rt.toUser(load.shipperId, 'freight:update', { loadId, status: 'delivered' });
     const shipper = await this.ds.getRepository(User).findOneBy({ id: load.shipperId });
-    await this.notifications.push(shipper?.pushToken, 'Marchandise livrée', `${load.originCity} → ${load.destCity}`, { loadId });
+    await this.notifications.push(shipper?.pushToken, 'Marchandise livrée', 'Votre marchandise est livrée : ouvrez l’app pour le détail', { loadId });
     return { delivered: true, commission: load.commission };
   }
 }

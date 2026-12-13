@@ -48,7 +48,12 @@ export class AuthService implements OnModuleInit {
   async requestOtp(slug: string, rawPhone: string) {
     const tenant = await this.tenants.bySlug(slug);
     const phone = this.phone(rawPhone, tenant.phonePrefix);
-    // anti-abus PAR NUMÉRO : 1 code / 45 s et 5 codes / heure (protège aussi contre le pompage de SMS)
+    // anti-abus PAR NUMÉRO : 1 code / 45 s et 5 codes / heure (protège aussi contre le pompage de SMS).
+    // Réservation atomique dans Redis : des demandes simultanées ne passent pas toutes.
+    if (!(await this.redis.set(`otpcool:${tenant.id}:${phone}`, '1', 'EX', 45, 'NX'))) throw new BadRequestException('Patientez avant de redemander un code');
+    const perHour = await this.redis.incr(`otphour:${tenant.id}:${phone}`);
+    if (perHour === 1) await this.redis.expire(`otphour:${tenant.id}:${phone}`, 3600);
+    if (perHour > 5) throw new BadRequestException('Trop de demandes pour ce numéro, réessayez dans une heure');
     const recent = await this.otps.findOne({
       where: { phone, tenantId: tenant.id, createdAt: MoreThan(new Date(Date.now() - 45_000)) },
     });
@@ -115,10 +120,13 @@ export class AuthService implements OnModuleInit {
     return { ...(await this.issueTokensRotating(user, driver?.id)), user, driver, isNew };
   }
 
-  async adminLogin(email: string, password: string, totp?: string) {
-    // verrouillage : 5 échecs → compte bloqué 15 min (contre le forçage de mot de passe)
-    const key = `adminfail:${email.toLowerCase()}`;
-    if (Number(await this.redis.get(key)) >= 5) throw new UnauthorizedException('Trop de tentatives : compte verrouillé 15 minutes');
+  async adminLogin(email: string, password: string, totp?: string, ip = '') {
+    // verrouillage : 5 échecs depuis une même adresse → bloquée 15 min pour ce compte ; au-delà de 30 échecs
+    // toutes adresses confondues, le compte est verrouillé. Un inconnu ne peut donc plus, avec 5 essais,
+    // empêcher l'administrateur légitime de se connecter depuis son propre réseau.
+    const key = `adminfail:${email.toLowerCase()}:${ip}`;
+    const all = `adminfail:${email.toLowerCase()}:*all`;
+    if (Number(await this.redis.get(key)) >= 5 || Number(await this.redis.get(all)) >= 30) throw new UnauthorizedException('Trop de tentatives : compte verrouillé 15 minutes');
     const user = await this.users
       .createQueryBuilder('u')
       .addSelect('u.passwordHash')
@@ -129,7 +137,7 @@ export class AuthService implements OnModuleInit {
       })
       .getOne();
     if (!user?.passwordHash || !(await bcrypt.compare(password, user.passwordHash)) || user.blocked) {
-      await this.redis.multi().incr(key).expire(key, 900).exec();
+      await this.redis.multi().incr(key).expire(key, 900).incr(all).expire(all, 900).exec();
       throw new UnauthorizedException('Identifiants invalides');
     }
     // double authentification : 2e facteur exigé si activé
@@ -138,15 +146,14 @@ export class AuthService implements OnModuleInit {
       const step = verifyTotp(openText(user.totpSecret!), totp);
       // un code déjà utilisé est refusé (anti-rejeu dans sa fenêtre de 30 s)
       if (step === null || !(await this.redis.set(`totpused:${user.id}:${step}`, '1', 'EX', 120, 'NX'))) {
-        await this.redis.multi().incr(key).expire(key, 900).exec();
+        await this.redis.multi().incr(key).expire(key, 900).incr(all).expire(all, 900).exec();
         throw new UnauthorizedException({ message: 'Code de double authentification invalide', code: 'TOTP_INVALID' });
       }
     }
-    await this.redis.del(key);
+    await this.redis.del(key, all);
     delete user.passwordHash;
     delete user.totpSecret;
-    const mustEnroll = process.env.ADMIN_2FA_REQUIRED === 'true' && !user.totpEnabled && [UserRole.SUPERADMIN, UserRole.ADMIN].includes(user.role);
-    return { ...(await this.issueTokensRotating(user)), user, mustEnroll2fa: mustEnroll };
+    return { ...(await this.issueTokensRotating(user)), user, mustEnroll2fa: AuthService.mustEnroll(user) };
   }
 
   async refresh(refreshToken: string) {
@@ -160,18 +167,18 @@ export class AuthService implements OnModuleInit {
     const user = await this.users.findOne({ where: { id: payload.sub } });
     if (!user || user.blocked || user.deletedAt || (payload.tv ?? 0) !== user.tokenVersion) throw new UnauthorizedException('Session expirée, reconnectez-vous');
     const jti = (payload as any).jti as string | undefined;
-    if (jti) {
-      // Rotation : chaque jeton de renouvellement ne sert qu'UNE fois.
-      const live = await this.redis.del(`rt:${jti}`);
-      if (!live) {
-        // Réutilisé : soit deux requêtes simultanées de la même app (toléré 30 s),
-        // soit un jeton volé rejoué → toutes les sessions sont coupées par précaution.
-        if (await this.redis.get(`rtused:${jti}`)) throw new UnauthorizedException('Renouvellement déjà effectué');
-        await this.sessions.revokeAll(user.id);
-        throw new UnauthorizedException({ message: 'Session compromise : reconnectez-vous', code: 'TOKEN_REUSE' });
-      }
-      await this.redis.set(`rtused:${jti}`, '1', 'EX', 30);
+    // jeton émis avant la rotation (sans identifiant) : on ne peut pas garantir son usage unique
+    if (!jti) throw new UnauthorizedException('Session expirée, reconnectez-vous');
+    // Rotation : chaque jeton de renouvellement ne sert qu'UNE fois.
+    const live = await this.redis.del(`rt:${jti}`);
+    if (!live) {
+      // Réutilisé : soit deux requêtes simultanées de la même app (toléré 30 s),
+      // soit un jeton volé rejoué → toutes les sessions sont coupées par précaution.
+      if (await this.redis.get(`rtused:${jti}`)) throw new UnauthorizedException('Renouvellement déjà effectué');
+      await this.sessions.revokeAll(user.id);
+      throw new UnauthorizedException({ message: 'Session compromise : reconnectez-vous', code: 'TOKEN_REUSE' });
     }
+    await this.redis.set(`rtused:${jti}`, '1', 'EX', 30);
     return this.issueTokensRotating(user, payload.driverId);
   }
 
@@ -200,8 +207,16 @@ export class AuthService implements OnModuleInit {
     return { enabled: true };
   }
 
+  /**
+   * ADMIN_2FA_REQUIRED=true : un administrateur sans double authentification ne reçoit qu'un
+   * jeton restreint (enr) qui n'ouvre que l'activation du 2e facteur (voir AuthGuard).
+   */
+  static mustEnroll(user: User) {
+    return process.env.ADMIN_2FA_REQUIRED === 'true' && !user.totpEnabled && [UserRole.SUPERADMIN, UserRole.ADMIN].includes(user.role);
+  }
+
   issueTokens(user: User, driverId?: string, jti?: string) {
-    const base: AuthUser = { sub: user.id, role: user.role, tenantId: user.tenantId ?? null, driverId, tv: user.tokenVersion ?? 0 };
+    const base: AuthUser = { sub: user.id, role: user.role, tenantId: user.tenantId ?? null, driverId, tv: user.tokenVersion ?? 0, ...(AuthService.mustEnroll(user) && { enr: true }) };
     return {
       accessToken: this.jwt.sign({ ...base, typ: 'access' }, { expiresIn: this.cfg.get('jwt.accessTtl') }),
       refreshToken: this.jwt.sign({ ...base, typ: 'refresh', ...(jti && { jti }) }, { expiresIn: this.cfg.get('jwt.refreshTtl') }),
