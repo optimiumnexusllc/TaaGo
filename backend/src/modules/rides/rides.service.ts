@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import Redis from 'ioredis';
 import { In, LessThan, Repository } from 'typeorm';
@@ -26,7 +27,7 @@ import { DriverLocationsService } from '../geo/driver-locations.service';
 import { InjectRedis } from '../geo/redis.provider';
 import { FilesService } from '../files/files.service';
 import { MerchantService } from '../merchant/merchant.service';
-import { RideExtensionsService } from '../v9/ride-extensions.service';
+import { approx, KNOWN_ADDRESS_LABEL, recipientKey, RideExtensionsService } from '../v9/ride-extensions.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PaymentsService } from '../payments/payments.service';
 import { PricingService } from '../pricing/pricing.service';
@@ -48,6 +49,7 @@ const TRANSITIONS: Record<string, RideStatus[]> = {
 
 @Injectable()
 export class RidesService {
+  private readonly log = new Logger('Rides');
   constructor(
     @InjectRepository(Ride) private readonly rides: Repository<Ride>,
     @InjectRepository(Driver) private readonly drivers: Repository<Driver>,
@@ -69,7 +71,29 @@ export class RidesService {
     private readonly files: FilesService,
     private readonly merchant: MerchantService,
     private readonly ext: RideExtensionsService,
-  ) {}
+    private readonly cfg: ConfigService,
+  ) {
+    this.dispatch.onTerminal = (ride) => this.afterTerminal(ride);
+  }
+
+  /** Étapes communes à toute course qui se termine sans livraison (annulée, sans chauffeur, expirée) */
+  private async afterTerminal(ride: Ride) {
+    await this.ext.onCancelled(ride);
+    await this.merchant.onRideCancelled(ride).catch((e) => this.log.error(`avance ${ride.id} : ${(e as Error).message}`));
+  }
+
+  /**
+   * Expiration décidée par le planificateur (recherche trop longue, réservation oubliée) : même
+   * chemin que les autres fins de course, pour libérer colis, relais et avances.
+   */
+  async expire(ride: Ride, to: RideStatus.NO_DRIVER | RideStatus.CANCELLED_BY_ADMIN, reason?: string) {
+    try {
+      await this.transition(ride, to, reason ? { cancelReason: reason } : {});
+      return true;
+    } catch {
+      return false; // déjà changée entre-temps
+    }
+  }
 
   // --------------------------------------------------------------- passager
   private normalizeOptional(tenant: Tenant, raw?: string) {
@@ -274,6 +298,7 @@ export class RidesService {
     if (ride.passengerId !== user.sub) throw new ForbiddenException();
     const bid = await this.bids.findOne({ where: { id: bidId, rideId, status: 'pending' } });
     if (!bid) throw new NotFoundException('Offre expirée');
+    await this.assertCodExposure(rideId, bid.driverId);
     const ok = await this.dispatch.assignFromBid(rideId, bid.driverId, bid.amount);
     if (!ok) {
       await this.bids.update({ id: bid.id }, { status: 'withdrawn' });
@@ -292,7 +317,8 @@ export class RidesService {
     if (ride.passengerId !== user.sub || ride.pricingMode !== 'offer') throw new ForbiddenException();
     if (![RideStatus.SEARCHING, RideStatus.NO_DRIVER].includes(ride.status)) throw new BadRequestException();
     if (offeredFare <= (ride.offeredFare ?? 0)) throw new BadRequestException('Le nouveau prix doit être plus élevé');
-    await this.rides.update({ id: ride.id }, { offeredFare, estimatedFare: offeredFare, status: RideStatus.SEARCHING });
+    const res = await this.rides.update({ id: ride.id, status: In([RideStatus.SEARCHING, RideStatus.NO_DRIVER]) }, { offeredFare, estimatedFare: offeredFare, status: RideStatus.SEARCHING });
+    if (!res.affected) throw new ConflictException('La course a changé entre-temps (offre acceptée ?)');
     await this.bids.update({ rideId, status: 'pending', amount: LessThan(offeredFare) }, { status: 'rejected' });
     await this.dispatch.broadcast(ride.id);
     return this.view(rideId, user);
@@ -318,8 +344,8 @@ export class RidesService {
       fee = await this.pricing.cancellationFee(ride);
     }
     await this.transition(ride, RideStatus.CANCELLED_BY_PASSENGER, { cancelReason: reason, cancellationFeeCharged: fee });
-    if (fee && ride.driverId) {
-      // dédommagement du chauffeur (la plateforme le récupère sur la course suivante du passager — à brancher selon votre politique)
+    if (fee && ride.driverId && (await this.compensationAllowed(ride))) {
+      // dédommagement du chauffeur, avancé par la plateforme
       await this.wallet.apply(ride.tenantId, ride.driverId, WalletTxType.BONUS, fee, { rideId: ride.id, note: 'Frais d’annulation passager' });
     }
     return this.view(ride.id, user);
@@ -340,6 +366,7 @@ export class RidesService {
   // -------------------------------------------------------------- chauffeur
   async accept(user: AuthUser, rideId: string) {
     const driverId = this.driverId(user);
+    await this.assertCodExposure(rideId, driverId);
     const ok = await this.dispatch.accept(rideId, driverId);
     if (!ok) throw new ConflictException('Course déjà attribuée ou offre expirée');
     await this.afterAccepted(await this.load(rideId));
@@ -354,7 +381,7 @@ export class RidesService {
     const driver = await this.drivers.findOne({ where: { id: ride.driverId! }, relations: { user: true } });
     const tenant = await this.tenants.byId(ride.tenantId);
     const app = tenant.branding.appName;
-    const track = `${process.env.PUBLIC_URL ?? ''}/t/${ride.shareToken}`;
+    const track = `${this.cfg.get<string>('publicUrl')}/t/${ride.shareToken}`;
     const veh = `${driver?.vehicleMake ?? ''} ${driver?.vehicleModel ?? ''} ${driver?.vehiclePlate ?? ''}`.trim();
     const sms = (to: string | undefined, text: string) => (to ? this.notifications.sendSms(to, text).catch(() => undefined) : undefined);
     // commande sans application (USSD / SMS) : tout passe par SMS
@@ -366,7 +393,21 @@ export class RidesService {
     }
     if (ride.serviceType !== 'ride' && ride.recipientPhone && !(await this.ext.notifyRelay(ride, app))) {
       const cod = ride.codAmount ? ` Montant à régler au livreur : ${ride.codAmount} ${ride.currency}.` : '';
-      await sms(ride.recipientPhone, `${app} : un colis arrive pour vous (${ride.packageDescription ?? 'colis'}).${cod} Donnez le code ${ride.deliveryCode} au livreur à la remise. Suivi : ${track}`);
+      await sms(ride.recipientPhone, `${app} : un colis arrive pour vous (${ride.packageDescription ?? 'colis'}).${cod} Donnez le code ${ride.deliveryCode} au livreur à la remise. Suivi : ${track}?r=${recipientKey(ride.id)}`);
+    }
+  }
+
+  /**
+   * Paiement à la livraison : un livreur qui porte déjà trop d'argent encaissé non reversé
+   * n'accepte plus de colis à encaisser (borne la perte si un livreur disparaît avec l'argent).
+   */
+  private async assertCodExposure(rideId: string, driverId: string) {
+    const ride = await this.rides.findOne({ where: { id: rideId }, select: ['id', 'codAmount'] });
+    if (!ride?.codAmount) return;
+    const driver = await this.drivers.findOneByOrFail({ id: driverId });
+    const max = this.cfg.get<number>('payments.codDriverMaxExposure') ?? 300000;
+    if (driver.walletBalance - ride.codAmount < -max) {
+      throw new ForbiddenException({ message: 'Reversez d’abord l’argent encaissé lors de vos livraisons pour accepter ce colis', code: 'COD_EXPOSURE' });
     }
   }
 
@@ -378,6 +419,8 @@ export class RidesService {
   async arrived(user: AuthUser, rideId: string) {
     const ride = await this.ownRideAsDriver(user, rideId);
     await this.transition(ride, RideStatus.ARRIVED, { arrivedAt: new Date() });
+    const pos = await this.locations.position(ride.driverId!);
+    if (pos && haversineMeters(pos.lat, pos.lng, ride.pickupLat, ride.pickupLng) <= 500) await this.redis.set(`arrivednear:${ride.id}`, '1', 'EX', 6 * 3600);
     const passenger = await this.users.findOneBy({ id: ride.passengerId });
     await this.notifications.push(passenger?.pushToken, 'Votre chauffeur est arrivé', 'Ouvrez l’app pour voir votre code de démarrage', { rideId });
     return this.view(rideId, user);
@@ -385,7 +428,7 @@ export class RidesService {
 
   async start(user: AuthUser, rideId: string, pin: string) {
     const ride = await this.ownRideAsDriver(user, rideId);
-    if (pin !== ride.startPin) throw new BadRequestException('Code incorrect : demandez le code au passager');
+    await this.checkCode(ride, 'start', pin, ride.startPin, 'Code incorrect : demandez le code au passager');
     if (this.needsProof(ride) && !ride.proofPhotos?.some((p) => p.stage === 'pickup')) {
       throw new BadRequestException({ message: 'Photographiez le chargement avant de partir', code: 'PROOF_REQUIRED', stage: 'pickup' });
     }
@@ -421,9 +464,7 @@ export class RidesService {
     if (this.needsProof(ride) && !ride.proofPhotos?.some((p) => p.stage === 'dropoff')) {
       throw new BadRequestException({ message: 'Photographiez le chargement livré avant de terminer', code: 'PROOF_REQUIRED', stage: 'dropoff' });
     }
-    if (ride.serviceType !== 'ride' && deliveryCode !== ride.deliveryCode) {
-      throw new BadRequestException('Code de livraison incorrect : demandez-le au destinataire');
-    }
+    if (ride.serviceType !== 'ride') await this.checkCode(ride, 'delivery', deliveryCode, ride.deliveryCode, 'Code de livraison incorrect : demandez-le au destinataire');
     const tracked = Number(await this.redis.get(`ridedist:${ride.id}`)) || 0;
     const durationS = Math.round((Date.now() - (ride.startedAt?.getTime() ?? Date.now())) / 1000);
     const pos = await this.locations.position(ride.driverId!);
@@ -455,10 +496,7 @@ export class RidesService {
     // crédit passager (parrainage…) : financé par la plateforme comme une remise
     const passenger = await this.users.findOneByOrFail({ id: ride.passengerId });
     const creditUsed = Math.min(passenger.creditBalance, finalFare);
-    if (creditUsed > 0) {
-      await this.users.decrement({ id: passenger.id }, 'creditBalance', creditUsed);
-      finalFare -= creditUsed;
-    }
+    finalFare -= creditUsed;
     await this.transition(ride, RideStatus.COMPLETED, {
       completedAt: new Date(),
       finalFare,
@@ -467,6 +505,12 @@ export class RidesService {
       discount: ride.discount + creditUsed,
       flags,
     });
+    // crédit consommé APRÈS le passage à « terminée » (un double appui ne le prélève pas deux fois),
+    // et seulement s'il est toujours disponible
+    if (creditUsed > 0) {
+      await this.users.createQueryBuilder().update(User).set({ creditBalance: () => `"creditBalance" - ${Number(creditUsed)}` })
+        .where('id = :id AND "creditBalance" >= :c', { id: passenger.id, c: creditUsed }).execute();
+    }
     const done = await this.load(rideId);
     // paiement à la livraison : montant encaissé par le livreur, crédité au commerçant
     if (done.codAmount) await this.merchant.collect(done);
@@ -483,8 +527,12 @@ export class RidesService {
       await this.rides.update({ id: done.id }, { paymentStatus: PaymentStatus.SUCCEEDED });
       await this.wallet.settleRide(await this.tenants.byId(done.tenantId), done.id);
     } else {
-      const payment = await this.payments.initiateRidePayment(done);
-      this.rt.toUser(done.passengerId, 'payment:required', {
+      const payment = await this.payments.initiateRidePayment(done).catch((e: Error) => {
+        // la course est terminée : le chauffeur peut encaisser en espèces (collect-cash)
+        this.rt.toUser(done.passengerId, 'payment:required', { rideId: done.id, amount: done.finalFare, currency: done.currency, status: 'failed', reason: e.message });
+        return null;
+      });
+      if (payment) this.rt.toUser(done.passengerId, 'payment:required', {
         rideId: done.id,
         amount: payment.amount,
         currency: payment.currency,
@@ -602,6 +650,7 @@ export class RidesService {
       .execute();
     if (!res.affected) throw new ConflictException('La course a changé entre-temps');
     await this.dispatch.release(ride);
+    this.rt.leaveRide(driverId, rideId);
     await this.drivers.increment({ id: driverId }, 'cancellations', 1);
     await this.messages.save(this.messages.create({ rideId, senderId: user.sub, senderRole: 'driver', text: `[Désistement du chauffeur] ${reason ?? ''}`.trim() })).catch(() => undefined);
     const fresh = await this.load(rideId);
@@ -633,8 +682,33 @@ export class RidesService {
     }
     const fee = await this.pricing.cancellationFee(ride);
     await this.transition(ride, RideStatus.CANCELLED_BY_DRIVER, { cancelReason: 'passenger_no_show', cancellationFeeCharged: fee });
-    if (fee) await this.wallet.apply(ride.tenantId, ride.driverId!, WalletTxType.BONUS, fee, { rideId: ride.id, note: 'Passager absent : frais d’attente' });
-    return { ok: true, fee };
+    const paid = fee > 0 && (await this.compensationAllowed(ride));
+    if (paid) await this.wallet.apply(ride.tenantId, ride.driverId!, WalletTxType.BONUS, fee, { rideId: ride.id, note: 'Passager absent : frais d’attente' });
+    return { ok: true, fee: paid ? fee : 0 };
+  }
+
+  /**
+   * Dédommagement d'annulation ou d'absence, avancé par la plateforme : versé seulement si le chauffeur
+   * a signalé son arrivée près du point de départ (GPS), et au plus une fois par jour pour un même
+   * couple chauffeur-passager (sinon un faux passager complice suffirait à le « cultiver »).
+   */
+  private async compensationAllowed(ride: Ride) {
+    if (!ride.driverId || !(await this.redis.get(`arrivednear:${ride.id}`))) return false;
+    return !!(await this.redis.set(`comp:${ride.driverId}:${ride.passengerId}`, ride.id, 'EX', 86400, 'NX'));
+  }
+
+  /** Codes à 4 chiffres (démarrage, livraison) : 5 erreurs par course, puis blocage et alerte */
+  private async checkCode(ride: Ride, kind: 'start' | 'delivery', given: string | undefined, expected: string | null | undefined, message: string) {
+    const key = `codefail:${kind}:${ride.id}`;
+    if (Number(await this.redis.get(key)) >= 5) {
+      throw new BadRequestException({ message: 'Trop de codes incorrects : contactez le support', code: 'CODE_LOCKED' });
+    }
+    if (!expected || given !== expected) {
+      const n = await this.redis.incr(key);
+      await this.redis.expire(key, 6 * 3600);
+      if (n >= 5) this.rt.toAdmins(ride.tenantId, 'ride:flagged', { rideId: ride.id, flags: [`${kind}_code_bruteforce`] });
+      throw new BadRequestException(message);
+    }
   }
 
   async ratePassenger(user: AuthUser, rideId: string, rating: number) {
@@ -703,7 +777,7 @@ export class RidesService {
     if (u?.emergencyContactPhone) {
       const tenant = await this.tenants.byId(ride.tenantId);
       await this.notifications
-        .sendSms(u.emergencyContactPhone, `${tenant.branding.appName} ALERTE : ${u.firstName || u.phone} a déclenché un SOS pendant une course. Suivi : ${process.env.PUBLIC_URL}/t/${ride.shareToken}`)
+        .sendSms(u.emergencyContactPhone, `${tenant.branding.appName} ALERTE : ${u.firstName || u.phone} a déclenché un SOS pendant une course. Suivi : ${this.cfg.get<string>('publicUrl')}/t/${ride.shareToken}`)
         .catch(() => undefined);
     }
     return { ok: true, alertId: alert.id };
@@ -718,13 +792,30 @@ export class RidesService {
   }
 
   /** Réservations à venir du passager */
-  scheduled(user: AuthUser) {
-    return this.rides.find({ where: { passengerId: user.sub, status: RideStatus.SCHEDULED }, order: { scheduledAt: 'ASC' } });
+  async scheduled(user: AuthUser) {
+    const list = await this.rides.find({ where: { passengerId: user.sub, status: RideStatus.SCHEDULED }, order: { scheduledAt: 'ASC' } });
+    return list.map((r) => RidesService.listItem(r, false));
   }
 
   async history(user: AuthUser, limit = 20, offset = 0) {
     const where = user.driverId ? { driverId: user.driverId } : { passengerId: user.sub };
-    return this.rides.find({ where, order: { createdAt: 'DESC' }, take: Math.min(limit, 100), skip: offset });
+    const list = await this.rides.find({ where, order: { createdAt: 'DESC' }, take: Math.min(Math.max(Number(limit) || 20, 1), 100), skip: Math.max(Number(offset) || 0, 0) });
+    return list.map((r) => RidesService.listItem(r, !!user.driverId));
+  }
+
+  /**
+   * Course dans une liste : mêmes noms de champs que l'entité (compatibilité des apps), sans les
+   * secrets (codes, jeton de suivi, numéros, fichiers de preuve) ni, côté passager, les montants internes.
+   */
+  static listItem(r: Ride, asDriver: boolean) {
+    const { startPin, deliveryCode, shareToken, riderPhone, recipientPhone, proofPhotos, flags, commission, fleetShare, driverEarning, ...rest } = r as any;
+    const hidden = !asDriver && rest.dropoffAddress === KNOWN_ADDRESS_LABEL;
+    return {
+      ...rest,
+      ...(hidden && { dropoffLat: approx(rest.dropoffLat), dropoffLng: approx(rest.dropoffLng) }),
+      proofCount: proofPhotos?.length ?? 0,
+      ...(asDriver ? { commission, driverEarning } : {}),
+    };
   }
 
   /** Vue d'une course adaptée à qui la regarde (le passager ne voit pas la commission, etc.) */
@@ -747,7 +838,10 @@ export class RidesService {
       status: ride.status,
       vehicleClassCode: ride.vehicleClassCode,
       pickup: { lat: ride.pickupLat, lng: ride.pickupLng, address: ride.pickupAddress },
-      dropoff: { lat: ride.dropoffLat, lng: ride.dropoffLng, address: ride.dropoffAddress },
+      // adresse mémorisée du destinataire : l'expéditeur n'en voit qu'une position approchée, le livreur la position exacte
+      dropoff: isPassenger && ride.dropoffAddress === KNOWN_ADDRESS_LABEL
+        ? { lat: approx(ride.dropoffLat), lng: approx(ride.dropoffLng), address: ride.dropoffAddress }
+        : { lat: ride.dropoffLat, lng: ride.dropoffLng, address: ride.dropoffAddress },
       estimatedFare: ride.estimatedFare,
       finalFare: ride.finalFare,
       discount: ride.discount,
@@ -823,7 +917,10 @@ export class RidesService {
       // le destinataire peut mémoriser ce lieu pour ses prochaines livraisons (consentement explicite)
       canRemember: ride.serviceType === 'delivery' && ride.status === RideStatus.COMPLETED && !!ride.recipientPhone && !ride.relayPointId,
       pickup: { lat: ride.pickupLat, lng: ride.pickupLng, address: ride.pickupAddress },
-      dropoff: { lat: ride.dropoffLat, lng: ride.dropoffLng, address: ride.dropoffAddress },
+      // adresse mémorisée du destinataire : le lien partagé (aussi connu de l'expéditeur) n'en donne qu'une position approchée
+      dropoff: ride.dropoffAddress === KNOWN_ADDRESS_LABEL
+        ? { lat: approx(ride.dropoffLat), lng: approx(ride.dropoffLng), address: ride.dropoffAddress }
+        : { lat: ride.dropoffLat, lng: ride.dropoffLng, address: ride.dropoffAddress },
       driver: ride.driver
         ? {
             firstName: ride.driver.user?.firstName,
@@ -855,7 +952,7 @@ export class RidesService {
       await this.rides.update({ id: ride.id }, { cancelledAt: ride.cancelledAt });
       if (ride.status === RideStatus.CANCELLED_BY_PASSENGER || to === RideStatus.CANCELLED_BY_ADMIN) await this.dispatch.stop(ride);
     }
-    if (to.startsWith('cancelled') || to === RideStatus.NO_DRIVER) await this.ext.onCancelled(ride);
+    if (to.startsWith('cancelled') || to === RideStatus.NO_DRIVER) await this.afterTerminal(ride);
     if (to.startsWith('cancelled') || to === RideStatus.COMPLETED) await this.dispatch.release(ride);
     await this.broadcast(ride);
   }

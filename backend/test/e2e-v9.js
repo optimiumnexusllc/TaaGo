@@ -144,7 +144,11 @@ const lastSms = (re) => {
   const svDone = await call('GET', `/rides/${disp.rideId}`, null, shop.accessToken);
   let known = await call('GET', `/addresses/known?phone=${local(P[1] + '2')}`, null, shop.accessToken);
   ok(!known.known, 'aucune adresse mémorisée sans accord du destinataire');
-  await call('POST', `/public/track/${svDone.shareToken}/remember`, { landmark: 'portail vert, après la boulangerie' });
+  // seul le destinataire (clé jointe au lien reçu par SMS) peut mémoriser ou effacer son adresse
+  const rkey = require('crypto').createHmac('sha256', process.env.JWT_SECRET ?? 'change-me-in-production').update(`recipient:${disp.rideId}`).digest('hex').slice(0, 24);
+  e = await fails(() => call('POST', `/public/track/${svDone.shareToken}/remember`, { landmark: 'piège' }));
+  ok(e && e.status === 403, 'le lien partagé seul (connu de l’expéditeur) ne permet pas de mémoriser l’adresse');
+  await call('POST', `/public/track/${svDone.shareToken}/remember`, { landmark: 'portail vert, après la boulangerie', key: rkey });
   known = await call('GET', `/addresses/known?phone=${local(P[1] + '2')}`, null, shop.accessToken);
   ok(known.known && known.landmark.includes('portail vert') && known.lat === undefined, 'destinataire d’accord : l’expéditeur sait qu’une adresse existe, sans coordonnées');
   const stranger = await login(local(P[1] + '3'), 'passenger');
@@ -152,7 +156,9 @@ const lastSms = (re) => {
   ok(!known.known, 'un inconnu qui n’a jamais livré ce numéro ne voit rien');
   const kq = await call('POST', '/rides/quote', { pickupLat: L0.lat, pickupLng: L0.lng, dropoffLat: L0.lat, dropoffLng: L0.lng, serviceType: 'delivery', useKnownAddress: true, recipientPhone: local(P[1] + '2') }, shop.accessToken);
   ok(kq.quotes.length && kq.quotes[0].distanceM > 100, 'devis calculé vers l’adresse mémorisée');
-  await call('POST', `/public/track/${svDone.shareToken}/forget`);
+  e = await fails(() => call('POST', `/public/track/${svDone.shareToken}/forget`, {}));
+  ok(e && e.status === 403, 'l’expéditeur ne peut pas effacer l’adresse du destinataire');
+  await call('POST', `/public/track/${svDone.shareToken}/forget`, { key: rkey });
   known = await call('GET', `/addresses/known?phone=${local(P[1] + '2')}`, null, shop.accessToken);
   ok(!known.known, 'le destinataire peut effacer son adresse');
 
@@ -339,6 +345,23 @@ const lastSms = (re) => {
   ok(dl.delivered && dl.commission === Math.round((850000 * tenant.freightCommissionBps) / 10000), 'livré : commission de fret prélevée');
 
   // ================================================================ tontine des chauffeurs
+  // un compte chauffeur créé à la volée (non validé) ne manipule pas d'argent
+  const raw = await login(local(P[0] + '8'), 'driver');
+  e = await fails(() => call('POST', '/driver/tontines', { name: 'Pirate', contribution: 1000000, periodDays: 7, maxMembers: 2 }, raw.accessToken));
+  ok(e && e.status === 403, 'tontine réservée aux chauffeurs validés');
+  // cotisations impossibles (solde insuffisant) : aucune cagnotte créée à partir de rien
+  const big = await call('POST', '/driver/tontines', { name: 'Trop grosse', contribution: 1_000_000, periodDays: 7, maxMembers: 2 }, A.accessToken);
+  await call('POST', `/driver/tontines/${big.id}/join`, null, B.accessToken);
+  await call('POST', `/driver/tontines/${big.id}/start`, null, A.accessToken);
+  const bigView = (await call('GET', '/driver/tontines', null, A.accessToken)).find((t) => t.id === big.id);
+  const paidIn = [...(await call('GET', '/driver/wallet', null, A.accessToken)).transactions, ...(await call('GET', '/driver/wallet', null, B.accessToken)).transactions]
+    .filter((t) => t.type === 'tontine_contribution' && t.note.includes('Trop grosse')).reduce((a, t) => a - t.amount, 0);
+  ok(bigView.rounds[0]?.collected === paidIn && paidIn < 2_000_000, `cagnotte = cotisations réellement prélevées (${paidIn}) : aucun argent créé`);
+  // solde porté à au moins 1 000 pour cotiser
+  for (const d of [A, B]) {
+    const bal = (await call('GET', '/driver/wallet', null, d.accessToken)).balance;
+    if (bal < 1000) await call('POST', `/admin/drivers/${d.driver.id}/wallet`, { amount: 1000 - bal, type: 'topup', note: 'Cotisation de test' }, admin);
+  }
   const tont = await call('POST', '/driver/tontines', { name: 'Tontine des motos', contribution: 1000, periodDays: 7, maxMembers: 2 }, A.accessToken);
   await call('POST', `/driver/tontines/${tont.id}/join`, null, B.accessToken);
   e = await fails(() => call('POST', `/driver/tontines/${tont.id}/start`, null, B.accessToken));
@@ -348,8 +371,8 @@ const lastSms = (re) => {
   ok(tl1.status === 'active' && tl1.rounds.length === 1 && tl1.myPosition, 'ordre tiré au sort, premier tour versé');
   const wa = await call('GET', '/driver/wallet', null, A.accessToken);
   const wb = await call('GET', '/driver/wallet', null, B.accessToken);
-  const payouts = [...wa.transactions, ...wb.transactions].filter((t) => t.type === 'tontine_payout');
-  ok(payouts.length === 1 && payouts[0].amount === 2000 && [...wa.transactions, ...wb.transactions].filter((t) => t.type === 'tontine_contribution').length === 2, 'chacun cotise 1 000, le bénéficiaire reçoit 2 000');
+  const payouts = [...wa.transactions, ...wb.transactions].filter((t) => t.type === 'tontine_payout' && t.note.includes('Tontine des motos'));
+  ok(payouts.length === 1 && payouts[0].amount === 2000 && [...wa.transactions, ...wb.transactions].filter((t) => t.type === 'tontine_contribution' && t.note.includes('Tontine des motos')).length === 2, 'chacun cotise 1 000, le bénéficiaire reçoit 2 000');
 
   // ================================================================ location-vente
   const lease = await call('POST', `/admin/v9/lease-contracts?tenantId=${tenant.id}`, { driverPhone: local(P[0] + '4'), vehicleLabel: 'Tricycle', totalPrice: 900000, dailyInstallment: 500000, graceDays: 0, restDays: [] }, admin);

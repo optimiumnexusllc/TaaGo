@@ -95,7 +95,11 @@ export class PricingService {
     for (const r of rules) {
       if (r.vehicleClassCode && r.vehicleClassCode !== classCode) continue;
       if (r.daysOfWeek.length && !r.daysOfWeek.includes(dow)) continue;
-      if (r.startTime && r.endTime && !(hhmm >= r.startTime && hhmm < r.endTime)) continue;
+      if (r.startTime && r.endTime) {
+        // plage qui passe minuit (22:00–02:00) : avant la fin OU après le début
+        const inside = r.startTime <= r.endTime ? hhmm >= r.startTime && hhmm < r.endTime : hhmm >= r.startTime || hhmm < r.endTime;
+        if (!inside) continue;
+      }
       m = Math.max(m, r.multiplier);
     }
     return m;

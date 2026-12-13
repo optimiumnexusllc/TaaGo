@@ -58,7 +58,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         if (_licenseExpiry != null) 'licenseExpiry': _licenseExpiry,
         if (_insuranceExpiry != null) 'insuranceExpiry': _insuranceExpiry,
         'vehicleClassCodes': _classes.toList(),
-        'payoutMethod': widget.config.paymentMethods.firstWhere((p) => p.method != 'cash', orElse: () => widget.config.paymentMethods.first).method,
+        if (widget.config.paymentMethods.any((p) => p.method != 'cash'))
+          'payoutMethod': widget.config.paymentMethods.firstWhere((p) => p.method != 'cash').method,
       });
       await widget.onChanged();
       if (mounted) toast(context, 'Informations enregistrées');

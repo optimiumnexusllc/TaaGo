@@ -116,7 +116,10 @@ BE="$APP_DIR/backend.env"
 # valeurs sûres par défaut : rien de simulé en production, chaque service s'active une fois ses clés renseignées
 grep -q '^SEED_SUPERADMIN_PASSWORD=.\+' "$BE" || { ADMIN_PASSWORD=$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-20); setkv "$BE" SEED_SUPERADMIN_PASSWORD "$ADMIN_PASSWORD"; }
 setkv "$BE" SEED_SUPERADMIN_EMAIL "$ADMIN_EMAIL"
-grep -q '^DATA_REGION=.\+' "$BE" || setkv "$BE" DATA_REGION "Mali"
+# région d'hébergement affichée aux usagers : seulement si vous la déclarez (DATA_REGION=… à l'appel du script),
+# jamais devinée : un serveur hébergé hors du pays ne doit pas annoncer « hébergé au Mali »
+grep -q '^DATA_REGION=.\+' "$BE" || { [[ -n ${DATA_REGION:-} ]] && setkv "$BE" DATA_REGION "$DATA_REGION"; } || true
+grep -q '^CORS_ORIGINS=.\+' "$BE" || setkv "$BE" CORS_ORIGINS "https://$ADMIN_DOMAIN"
 grep -q '^CALLS_PROVIDER=' "$BE" || setkv "$BE" CALLS_PROVIDER none
 grep -q '^FACE_MATCH_PROVIDER=' "$BE" || setkv "$BE" FACE_MATCH_PROVIDER manual
 grep -q '^PAYMENTS_MOCK=' "$BE" || setkv "$BE" PAYMENTS_MOCK false

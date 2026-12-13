@@ -177,7 +177,8 @@ export class SchoolService {
     const hh = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: tenant.timezone ?? 'Africa/Bamako' });
     const text = `${sub.childName} ${EVENT_TEXT[dto.type]} (${hh}).`;
     this.rt.toUser(sub.parentId, 'school:event', { subscriptionId: sub.id, type: dto.type });
-    await this.notifications.push(parent?.pushToken, 'Transport scolaire', text, { subscriptionId: sub.id });
+    // la notification (écran verrouillé, serveurs Google/Apple) ne nomme pas l'enfant ; le SMS aux parents, si
+    await this.notifications.push(parent?.pushToken, 'Transport scolaire', `Nouvel événement sur le trajet scolaire (${hh}) : ouvrez l’app`, { subscriptionId: sub.id });
     for (const to of [parent?.phone, sub.guardianPhone]) if (to) await this.notifications.sendSms(to, `${tenant.branding.appName} : ${text}`).catch(() => undefined);
     return ev;
   }

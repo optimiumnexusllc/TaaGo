@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsDateString, IsEnum, IsIn, IsInt, IsLatitude, IsLongitude, IsNumber, IsOptional, IsString, IsUUID, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsDateString, IsEnum, IsIn, IsInt, IsLatitude, IsLongitude, IsNumber, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateNested } from 'class-validator';
 import { PaymentMethod } from '../../database/entities';
 
 export class DriverOnboardingDto {
@@ -23,8 +23,8 @@ export class DriverOnboardingDto {
 export class DocumentDto {
   @IsIn(['id_card', 'driving_license', 'vehicle_registration', 'insurance', 'vtc_permit', 'photo', 'other'])
   type!: 'id_card' | 'driving_license' | 'vehicle_registration' | 'insurance' | 'vtc_permit' | 'photo' | 'other';
-  /** URL du fichier déjà téléversé (stockage objet S3/R2 via URL pré-signée) */
-  @IsString() url!: string;
+  /** URL du fichier déjà téléversé (stockage objet S3/R2 via URL pré-signée) : https uniquement */
+  @IsString() @MaxLength(2000) @Matches(/^https:\/\/[^\s"'<>]+$/, { message: 'Adresse du document invalide (https://… attendu)' }) url!: string;
   @IsOptional() @IsString() expiresAt?: string;
 }
 

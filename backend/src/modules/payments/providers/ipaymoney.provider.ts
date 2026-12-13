@@ -8,7 +8,9 @@ import { hostedShell } from './hosted-page';
  * Moov Money (Flooz), Zamani Cash et carte. Le paiement se fait avec son script
  * (checkout.js), sur une page servie par notre API. iPayMoney ne publie pas d'API
  * de statut : la confirmation vient du webhook, dont l'en-tête porte votre clé
- * secrète (« Secret Hash »), comparée à temps constant.
+ * secrète (« Secret Hash »), comparée à temps constant. Le montant étant saisi dans
+ * la page du client, un succès n'est crédité automatiquement que si le webhook
+ * annonce un montant au moins égal ; sinon le paiement part « à vérifier ».
  */
 export class IPayMoneyProvider implements PaymentProvider {
   readonly name = 'ipaymoney';
@@ -46,10 +48,16 @@ export class IPayMoneyProvider implements PaymentProvider {
     if (!secret || given.length !== secret.length || !timingSafeEqual(Buffer.from(given), Buffer.from(secret))) return null;
     const d = body?.data ?? body ?? {};
     if (!d.external_reference) return null;
+    const st = String(d.status ?? '').toLowerCase();
+    // seuls un succès ou un échec explicites changent le paiement ; un statut intermédiaire est ignoré
+    const status = st === 'succeeded' || st === 'success' ? ('succeeded' as const) : ['failed', 'cancelled', 'canceled', 'expired', 'declined'].includes(st) ? ('failed' as const) : undefined;
+    const amount = Number(d.amount ?? d.montant);
     return {
       reference: String(d.external_reference),
       providerRef: d.reference ? String(d.reference) : undefined,
-      status: d.status === 'succeeded' ? ('succeeded' as const) : ('failed' as const),
+      status,
+      amount: Number.isFinite(amount) && amount > 0 ? amount : undefined,
+      currency: d.currency ? String(d.currency) : undefined,
     };
   }
 

@@ -31,7 +31,14 @@ export class RealtimeGateway implements OnGatewayConnection {
     private readonly jwt: JwtService,
     private readonly sessions: SessionsService,
     @InjectDataSource() private readonly ds: DataSource,
-  ) {}
+  ) {
+    this.sessions.onRevoke = (userId) => this.server?.in(`user:${userId}`).disconnectSockets(true);
+  }
+
+  /** Un chauffeur qui se désiste ne suit plus la course (positions du chauffeur suivant) */
+  leaveRide(driverId: string, rideId: string) {
+    this.server?.in(`driver:${driverId}`).socketsLeave(`ride:${rideId}`);
+  }
 
   async handleConnection(socket: Socket) {
     try {
@@ -39,6 +46,7 @@ export class RealtimeGateway implements OnGatewayConnection {
       const user = this.jwt.verify<AuthUser & { typ: string }>(token);
       if (user.typ !== 'access') throw new Error();
       if (!(await this.sessions.isValid(user.sub, user.tv))) throw new Error('session révoquée');
+      if (user.enr) throw new Error('double authentification à activer');
       socket.data.user = user;
       socket.join(`user:${user.sub}`);
       if (user.driverId) socket.join(`driver:${user.driverId}`);

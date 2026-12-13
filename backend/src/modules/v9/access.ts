@@ -1,5 +1,5 @@
 import {
-  BadRequestException, Body, Controller, ForbiddenException, Get, Header, HttpCode, Injectable, Logger, NotFoundException, Param, ParseUUIDPipe, Post, Query,
+  BadRequestException, Body, Controller, ForbiddenException, Get, Header, HttpCode, HttpException, Injectable, Logger, NotFoundException, Param, ParseUUIDPipe, Post, Query,
   UploadedFile, UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -13,6 +13,7 @@ import { normalizePhone } from '../../common/util';
 import { ACTIVE_RIDE_STATUSES, City, Landmark, PaymentMethod, RelayPoint, Ride, RideStatus, Tenant, User, UserRole } from '../../database/entities';
 import { FilesService } from '../files/files.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { recipientKey } from './ride-extensions.service';
 import { RidesService } from '../rides/rides.service';
 import { TenantsService } from '../tenants/tenants.service';
 import { RideExtensionsService } from './ride-extensions.service';
@@ -108,9 +109,16 @@ export class AccessService {
    * Réponse : « CON … » (le menu continue) ou « END … » (fin de session).
    */
   async ussd(slug: string, body: { sessionId?: string; phoneNumber?: string; text?: string }) {
-    const tenant = await this.tenants.bySlug(slug);
-    if (!TenantsService.features(tenant).ussd) return 'END Service indisponible';
-    const user = await this.userFor(tenant, String(body.phoneNumber ?? ''));
+    // la passerelle attend toujours « CON … » ou « END … », jamais une erreur JSON
+    let tenant: Tenant;
+    let user: User;
+    try {
+      tenant = await this.tenants.bySlug(slug);
+      if (!TenantsService.features(tenant).ussd) return 'END Service indisponible';
+      user = await this.userFor(tenant, String(body.phoneNumber ?? ''));
+    } catch (e) {
+      return `END ${AccessService.publicMessage(e, 'Service indisponible')}`.slice(0, 160);
+    }
     const parts = String(body.text ?? '').split('*').filter((x) => x !== '');
     // la langue choisie est mémorisée sur le compte
     let lang = (USSD_TEXT[user.locale as UssdLang] ? user.locale : 'fr') as UssdLang;
@@ -179,10 +187,22 @@ export class AccessService {
       const ride = await this.book(tenant, user, a.lm, b.lm, kind, recipient, 'ussd');
       return `END ${T().booked} ${ride.estimatedFare} ${tenant.currency}.\n${T().pin}: ${ride.startPin}. ${T().sms}`;
     } catch (e: any) {
-      const msg = e?.response?.message ?? e?.message ?? 'Erreur';
-      this.log.warn(`USSD ${tenant.slug}: ${msg}`);
-      return `END ${Array.isArray(msg) ? msg[0] : msg}`.slice(0, 160);
+      this.log.warn(`USSD ${tenant.slug}: ${e?.message}`);
+      return `END ${AccessService.publicMessage(e, 'Erreur, réessayez plus tard')}`.slice(0, 160);
     }
+  }
+
+  /**
+   * Message montrable sur un téléphone : celui d'une erreur métier (400, 403, 404…), jamais le
+   * texte d'une erreur interne (base de données, réseau) qui pourrait révéler le fonctionnement.
+   */
+  static publicMessage(e: any, fallback: string) {
+    if (e instanceof HttpException && e.getStatus() < 500) {
+      const r: any = e.getResponse();
+      const m = typeof r === 'string' ? r : r?.message;
+      return String(Array.isArray(m) ? m[0] : m ?? fallback);
+    }
+    return fallback;
   }
 
   // ------------------------------------------------------------------- SMS
@@ -223,7 +243,7 @@ export class AccessService {
         return { ok: true, help: true };
       }
       const rest = restWords.join(' ');
-      const [fromTxt, toTxtRaw] = rest.split(/>|->|\bà\b|\ba\b/i).map((x) => x.trim());
+      const [fromTxt, toTxtRaw] = rest.split(/\s*(?:->|>)\s*|\s+(?:à|a)\s+/i).map((x) => x.trim());
       if (!fromTxt || !toTxtRaw) {
         await reply('indiquez le départ et l’arrivée séparés par « > ».');
         return { ok: false };
@@ -251,8 +271,8 @@ export class AccessService {
       await reply(`${cmd === 'colis' ? 'livraison' : 'course'} ${a.name} → ${b.name} demandée, environ ${ride.estimatedFare} ${tenant.currency}. Code de démarrage : ${ride.startPin}. Vous recevrez un SMS dès qu’un chauffeur accepte.`);
       return { ok: true, rideId: ride.id };
     } catch (e: any) {
-      const msg = e?.response?.message ?? e?.message ?? 'erreur';
-      await reply(Array.isArray(msg) ? msg[0] : msg);
+      this.log.warn(`SMS entrant : ${e?.message}`);
+      await reply(AccessService.publicMessage(e, 'erreur, réessayez plus tard.'));
       return { ok: false };
     }
   }
@@ -276,11 +296,21 @@ export class AccessService {
     if (!ride) throw new NotFoundException();
     return ride;
   }
-  async remember(token: string, landmark?: string) {
-    return this.ext.remember(await this.rideByToken(token), landmark);
+  /** Réservé au destinataire : sa clé (lien reçu par SMS) est exigée, pas seulement le lien partagé */
+  private async recipientRide(token: string, key?: string) {
+    const ride = await this.rideByToken(token);
+    const expected = recipientKey(ride.id);
+    const given = String(key ?? '');
+    if (given.length !== expected.length || !timingSafeEqual(Buffer.from(given), Buffer.from(expected))) {
+      throw new ForbiddenException('Seul le destinataire peut mémoriser ou effacer son adresse (lien reçu par SMS)');
+    }
+    return ride;
   }
-  async forget(token: string) {
-    return this.ext.forget(await this.rideByToken(token));
+  async remember(token: string, landmark?: string, key?: string) {
+    return this.ext.remember(await this.recipientRide(token, key), landmark);
+  }
+  async forget(token: string, key?: string) {
+    return this.ext.forget(await this.recipientRide(token, key));
   }
 
   /** Message vocal du repère, enregistré par l'expéditeur pour le livreur (1 Mo maximum) */
@@ -326,11 +356,11 @@ export class AccessController {
   @ApiBearerAuth() @Get('addresses/known') known(@CurrentUser() u: AuthUser, @Query('phone') phone: string) {
     return this.svc.knownStatus(u, phone);
   }
-  @Public() @Post('public/track/:token/remember') remember(@Param('token') token: string, @Body() body: { landmark?: string }) {
-    return this.svc.remember(token, body?.landmark);
+  @Public() @Post('public/track/:token/remember') remember(@Param('token') token: string, @Body() body: { landmark?: string; key?: string }) {
+    return this.svc.remember(token, body?.landmark, body?.key);
   }
-  @Public() @Post('public/track/:token/forget') forget(@Param('token') token: string) {
-    return this.svc.forget(token);
+  @Public() @Post('public/track/:token/forget') forget(@Param('token') token: string, @Body() body: { key?: string }) {
+    return this.svc.forget(token, body?.key);
   }
   @ApiBearerAuth() @Roles(UserRole.PASSENGER) @Post('rides/:id/voice') @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 1024 * 1024 } }))
   voice(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @UploadedFile() file: Express.Multer.File) {

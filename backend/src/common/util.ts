@@ -21,7 +21,22 @@ export const NATIONAL_LENGTH: Record<string, number> = {
   '+237': 9, // Cameroun
   '+233': 9, // Ghana
   '+234': 10, // Nigeria
+  '+235': 8, // Tchad
+  '+242': 9, // Congo
+  '+241': 8, // Gabon
+  '+243': 9, // RD Congo
 };
+
+/** Indicatif téléphonique par pays (code ISO) : relie le pays d'une marque à NATIONAL_LENGTH */
+export const DIAL_CODE: Record<string, string> = {
+  ML: '+223', SN: '+221', CI: '+225', BF: '+226', NE: '+227', TG: '+228', BJ: '+229', GN: '+224', CM: '+237', GH: '+233',
+  TD: '+235', CG: '+242', GA: '+241', CD: '+243',
+};
+
+/** Longueur du numéro national d'un pays (code ISO), 8 chiffres à défaut */
+export function nationalLength(countryCode: string) {
+  return NATIONAL_LENGTH[DIAL_CODE[countryCode?.toUpperCase()] ?? ''] ?? 8;
+}
 
 /**
  * Normalise un numéro au format E.164 et le RESTREINT au pays de la marque.

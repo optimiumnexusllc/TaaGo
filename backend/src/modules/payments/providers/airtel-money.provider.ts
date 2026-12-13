@@ -1,4 +1,5 @@
 import { constants, publicEncrypt } from 'crypto';
+import { nationalLength } from '../../../common/util';
 import { Payment } from '../../../database/entities';
 import { InitiateResult, PaymentContext, PaymentProvider, StatusResult } from './provider';
 
@@ -59,7 +60,7 @@ export class AirtelMoneyProvider implements PaymentProvider {
       headers: this.headers(await this.auth(), country, p.currency),
       body: JSON.stringify({
         reference: ctx.description.replace(/[^\w\s-]/g, ' ').slice(0, 64),
-        subscriber: { country, currency: p.currency, msisdn: AirtelMoneyProvider.msisdn(ctx.customer.phone) },
+        subscriber: { country, currency: p.currency, msisdn: AirtelMoneyProvider.msisdn(ctx.customer.phone, nationalLength(country)) },
         transaction: { amount: p.amount, country, currency: p.currency, id: p.reference },
       }),
       signal: AbortSignal.timeout(20000),
@@ -98,14 +99,16 @@ export class AirtelMoneyProvider implements PaymentProvider {
       method: 'POST',
       headers: this.headers(await this.auth(), country, p.currency),
       body: JSON.stringify({
-        payee: { msisdn: AirtelMoneyProvider.msisdn(p.phone) },
+        payee: { msisdn: AirtelMoneyProvider.msisdn(p.phone, nationalLength(country)) },
         reference: p.reference.slice(0, 64),
         pin: this.encryptedPin(),
         transaction: { amount: p.amount, id: p.reference },
       }),
       signal: AbortSignal.timeout(20000),
     });
-    const j: any = await res.json().catch(() => ({}));
+    const j: any = await res.json().catch(() => null);
+    // erreur serveur ou réponse illisible : l'issue est inconnue, le rapprochement tranchera
+    if (!j || res.status >= 500) return { status: 'processing', reason: `Réponse incertaine d'Airtel (HTTP ${res.status})` };
     if (!res.ok || j.status?.success === false) return { status: 'failed', reason: j.status?.message ?? 'Versement refusé', raw: j };
     const st = j.data?.transaction?.status;
     if (st === 'TS') return { status: 'succeeded', providerRef: j.data.transaction.reference_id ?? j.data.transaction.airtel_money_id, raw: j };

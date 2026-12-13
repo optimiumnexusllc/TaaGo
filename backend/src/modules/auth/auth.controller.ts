@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Patch, Post } from '@nestjs/common';
+import { Ip, Body, Controller, Delete, Get, Patch, Post } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -43,8 +43,8 @@ export class AuthController {
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('admin/login')
-  adminLogin(@Body() dto: AdminLoginDto) {
-    return this.auth.adminLogin(dto.email, dto.password, dto.totp);
+  adminLogin(@Body() dto: AdminLoginDto, @Ip() ip: string) {
+    return this.auth.adminLogin(dto.email, dto.password, dto.totp, ip);
   }
 
   @ApiBearerAuth()

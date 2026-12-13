@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
@@ -7,6 +7,7 @@ import { METHOD_LABELS, providerDef } from './catalog';
 import { PaymentConnectionsService } from './payment-connections.service';
 import {
   Driver,
+  DriverStatus,
   Payment,
   PaymentMethod,
   PaymentStatus,
@@ -69,7 +70,19 @@ export class PaymentsService {
 
   /** Instance d'un fournisseur pour une marque : sa connexion, sinon la configuration d'environnement */
   async resolve(tenant: Tenant, name: string): Promise<PaymentProvider | undefined> {
-    return (await this.connections.instance(tenant, name)) ?? this.providers.get(name);
+    const own = await this.connections.instance(tenant, name);
+    if (own) return own;
+    // clés du fichier d'environnement : seulement pour la marque de la plateforme (et les fournisseurs internes)
+    if (['cash', 'mock'].includes(name) || this.envAllowed(tenant)) return this.providers.get(name);
+    return undefined;
+  }
+
+  mockEnabled() {
+    return !!this.cfg.get('payments.mockEnabled');
+  }
+
+  envAllowed(tenant: Tenant) {
+    return (this.cfg.get<string[]>('payments.envTenants') ?? []).includes(tenant.slug);
   }
 
   methodConfig(tenant: Tenant, method: string) {
@@ -288,6 +301,21 @@ export class PaymentsService {
       if (!expected || expected !== parsed.secret) throw new BadRequestException('Webhook invalide');
     }
     if (provider.trustsSignedWebhook && parsed.status) {
+      // sans API de statut, le montant ne peut venir que du webhook : un succès sans montant
+      // suffisant n'est pas crédité automatiquement, il part dans « À vérifier »
+      const amountOk = parsed.amount !== undefined && parsed.amount >= p.amount && (!parsed.currency || parsed.currency === p.currency);
+      if (parsed.status === 'succeeded' && !amountOk) {
+        const why = parsed.amount === undefined ? 'montant non transmis par le fournisseur' : `montant annoncé ${parsed.amount} ${parsed.currency ?? ''} pour ${p.amount} ${p.currency}`;
+        await this.payments
+          .createQueryBuilder()
+          .update(Payment)
+          .set({ status: PaymentStatus.PROCESSING, raw: () => `raw || CAST(:extra AS jsonb)` })
+          .setParameter('extra', JSON.stringify({ webhookStatus: 'review', needsReview: why, providerRef: parsed.providerRef ?? null }))
+          .where('id = :id AND status = :s', { id: p.id, s: PaymentStatus.PENDING })
+          .execute();
+        this.rt.toAdmins(p.tenantId, 'payment:to-verify', { reference: p.reference, amount: p.amount, method: p.method });
+        return this.payments.findOneByOrFail({ id: p.id });
+      }
       await this.payments.update({ id: p.id }, { raw: { ...p.raw, webhookStatus: parsed.status, providerRef: parsed.providerRef } as any });
     }
     return this.refresh(p.reference);
@@ -339,7 +367,9 @@ export class PaymentsService {
   /** Utilisé par le fournisseur de test uniquement */
   async mockConfirm(ref: string, success: boolean) {
     if (!this.cfg.get('payments.mockEnabled')) throw new NotFoundException();
-    const payment = await this.payments.findOneByOrFail({ reference: ref });
+    const payment = await this.payments.findOne({ where: { reference: ref } });
+    // le simulateur ne confirme que ses propres paiements, jamais ceux d'un vrai fournisseur
+    if (!payment || payment.provider !== 'mock') throw new NotFoundException('Paiement introuvable');
     if (payment.status !== PaymentStatus.PENDING) return payment;
     return success ? this.markSucceeded(payment) : this.markFailed(payment, 'Refus simulé');
   }
@@ -384,10 +414,17 @@ export class PaymentsService {
     return payment;
   }
 
+  /** Transition atomique pending/processing → failed : ne défait jamais un paiement déjà réussi */
   private async markFailed(payment: Payment, reason: string) {
+    const res = await this.payments
+      .createQueryBuilder()
+      .update(Payment)
+      .set({ status: PaymentStatus.FAILED, failureReason: reason.slice(0, 250) })
+      .where('id = :id AND status IN (:...s)', { id: payment.id, s: [PaymentStatus.PENDING, PaymentStatus.PROCESSING] })
+      .execute();
+    if (!res.affected) return this.payments.findOneByOrFail({ id: payment.id });
     payment.status = PaymentStatus.FAILED;
     payment.failureReason = reason;
-    await this.payments.save(payment);
     if (payment.purpose === 'ride' && payment.rideId) {
       await this.rides.update({ id: payment.rideId }, { paymentStatus: PaymentStatus.FAILED });
       this.rt.toUser(payment.userId, 'payment:update', { rideId: payment.rideId, status: 'failed', reason });
@@ -397,6 +434,11 @@ export class PaymentsService {
 
   /** Le passager n'a pas pu payer en ligne : le chauffeur encaisse en espèces */
   async switchRideToCash(ride: Ride) {
+    // un paiement en ligne déjà en cours de vérification (code marchand déclaré, opérateur qui
+    // confirme) pourrait aboutir après coup : le client paierait deux fois
+    if (await this.payments.exists({ where: { rideId: ride.id, purpose: 'ride', status: PaymentStatus.PROCESSING } })) {
+      throw new BadRequestException('Un paiement en ligne est en cours de vérification pour cette course : attendez sa confirmation');
+    }
     await this.payments.update(
       { rideId: ride.id, status: PaymentStatus.PENDING },
       { status: PaymentStatus.CANCELLED, failureReason: 'Basculé en espèces' },
@@ -474,28 +516,34 @@ export class PaymentsService {
   async driverPayout(tenantId: string, driverId: string, amount: number) {
     const tenant = await this.tenants.byId(tenantId);
     const driver = await this.drivers.findOneByOrFail({ id: driverId, tenantId });
+    // l'argent ne sort que vers un chauffeur validé par l'équipe (pièces, permis, selfie)
+    if (driver.status !== DriverStatus.APPROVED) throw new ForbiddenException('Retrait réservé aux chauffeurs validés');
     if (!driver.payoutPhone || !driver.payoutMethod) throw new BadRequestException('Renseignez votre numéro de retrait');
-    if (amount <= 0 || amount > driver.walletBalance) throw new BadRequestException('Solde insuffisant');
+    if (!Number.isInteger(amount) || amount <= 0 || amount > driver.walletBalance) throw new BadRequestException('Solde insuffisant');
     const provider = await this.payoutProviderFor(tenant, driver.payoutMethod);
     if (!provider?.payout) throw new BadRequestException('Retrait automatique indisponible pour ce moyen de paiement');
     const ref = reference('PO');
-    const payment = await this.payments.save(
-      this.payments.create({
-        tenantId,
-        userId: driver.userId,
-        purpose: 'driver_payout',
-        method: driver.payoutMethod,
-        provider: provider.name,
-        amount,
-        currency: tenant.currency,
-        reference: ref,
-        payerPhone: driver.payoutPhone,
-        status: PaymentStatus.PROCESSING,
-      }),
-    );
-    // on débite d'abord (évite les doubles retraits), on recrédite si échec
-    await this.wallet.apply(tenantId, driverId, WalletTxType.PAYOUT, -amount, { paymentId: payment.id, note: 'Retrait' });
-    const { result: r } = await this.sendPayout(tenant, { method: driver.payoutMethod, amount, phone: driver.payoutPhone, reference: ref });
+    // débit et trace du retrait dans la même transaction : deux retraits simultanés ne passent pas
+    // tous les deux, et un débit refusé ne laisse pas de retrait fantôme « en cours »
+    const payment = await this.ds.transaction(async (m) => {
+      const p = await m.save(
+        m.create(Payment, {
+          tenantId,
+          userId: driver.userId,
+          purpose: 'driver_payout',
+          method: driver.payoutMethod!,
+          provider: provider.name,
+          amount,
+          currency: tenant.currency,
+          reference: ref,
+          payerPhone: driver.payoutPhone!,
+          status: PaymentStatus.PROCESSING,
+        }),
+      );
+      await this.wallet.apply(tenantId, driverId, WalletTxType.PAYOUT, -amount, { paymentId: p.id, note: 'Retrait' }, m);
+      return p;
+    });
+    const { result: r } = await this.sendPayout(tenant, { method: driver.payoutMethod!, amount, phone: driver.payoutPhone!, reference: ref });
     if (r.status === 'failed') {
       await this.wallet.apply(tenantId, driverId, WalletTxType.ADJUSTMENT, amount, { paymentId: payment.id, note: 'Retrait échoué, recrédité' });
       payment.status = PaymentStatus.FAILED;
@@ -561,7 +609,7 @@ export class PaymentsService {
   async reviewManual(id: string, tenantScope: string | undefined, approve: boolean, actorId: string, note?: string) {
     const payment = await this.payments.findOne({ where: { id } });
     if (!payment || (tenantScope && payment.tenantId !== tenantScope)) throw new NotFoundException('Paiement introuvable');
-    if (payment.provider !== 'merchant_code') throw new BadRequestException('Seuls les paiements par code marchand se valident à la main');
+    if (payment.provider !== 'merchant_code' && !(payment.raw as any)?.needsReview) throw new BadRequestException('Ce paiement ne se valide pas à la main');
     if (payment.status !== PaymentStatus.PROCESSING && payment.status !== PaymentStatus.PENDING) throw new BadRequestException('Paiement déjà traité');
     payment.raw = { ...payment.raw, reviewedBy: actorId, reviewedAt: new Date().toISOString(), reviewNote: note?.slice(0, 200) };
     await this.payments.update({ id }, { raw: payment.raw as any });

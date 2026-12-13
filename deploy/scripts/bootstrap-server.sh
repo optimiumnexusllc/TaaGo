@@ -107,6 +107,9 @@ if [[ ! -f $APP_DIR/backend.env ]]; then
 NODE_ENV=production
 PORT=3000
 JWT_SECRET=$(openssl rand -hex 48)
+CORS_ORIGINS=https://${ADMIN_DOMAIN}
+PAYMENTS_MOCK=false
+CALLS_PROVIDER=none
 ADMIN_2FA_REQUIRED=true
 DATA_REGION=
 SEED_SUPERADMIN_EMAIL=

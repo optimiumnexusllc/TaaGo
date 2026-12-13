@@ -437,7 +437,7 @@ Un audit complet a relevé 14 faiblesses. Chacune est corrigée et couverte par 
 | Échelle | Temps réel partagé entre plusieurs instances (adaptateur Redis de Socket.IO) |
 | Performance | Carte en direct sans la commande `KEYS` ; tableau de bord calculé en SQL ; 5 index ajoutés |
 | Exploitation | Sonde de disponibilité `/health/ready` (base et Redis), identifiant par requête, journal des erreurs |
-| Qualité | Pipeline d'intégration continue (`.github/workflows/ci.yml`) : compilation, 66 vérifications de bout en bout, analyse Flutter |
+| Qualité | Pipeline d'intégration continue (`.github/workflows/ci.yml`) : compilation, tests unitaires, 378 vérifications de bout en bout, analyse Flutter |
 
 La suite `e2e-hardening.js` redémarre l'API pour prouver la reprise.
 
@@ -573,7 +573,7 @@ Le code est prêt, mais ces éléments ne peuvent pas être fournis par le logic
 
 ## Tests réalisés
 
-`npm run test:e2e` lance onze suites (345 vérifications ; `e2e-trust.js` en compte 38 pour la version 7, `e2e-logistics.js` 25 pour la version 8, `e2e-cod.js` 18 pour le paiement à la livraison, `e2e-v9.js` 97 pour les services de proximité, `e2e-auto.js` 23 pour les envois automatiques et la surveillance des camions, `e2e-payments.js` 40 pour le paramétrage des paiements : secrets masqués, webhook signé par marque, code marchand de bout en bout, secours, santé). La première, `e2e-ride-flow.js`, déroule 22 vérifications de bout en bout sur une vraie base de données :
+`npm run test:e2e` lance 18 tests unitaires (signatures de webhook, montants, envois ambigus, domaines autorisés, masquage du journal) puis douze suites (378 vérifications ; `e2e-trust.js` en compte 38 pour la version 7, `e2e-logistics.js` 25 pour la version 8, `e2e-cod.js` 18 pour le paiement à la livraison, `e2e-v9.js` 101 pour les services de proximité, `e2e-auto.js` 23 pour les envois automatiques et la surveillance des camions, `e2e-payments.js` 40 pour le paramétrage des paiements : secrets masqués, webhook signé par marque, code marchand de bout en bout, secours, santé, `e2e-audit.js` 29 pour la non-régression de l'audit de sécurité : cloisonnement entre marques, champs protégés, retraits simultanés, codes bloqués après 5 erreurs, historique sans secrets, iPayMoney). La première, `e2e-ride-flow.js`, déroule 22 vérifications de bout en bout sur une vraie base de données :
 - configuration de la marque, connexion OTP passager et chauffeur ;
 - validation du chauffeur, devis ;
 - offre en temps réel, acceptation, refus d'un mauvais code de démarrage ;

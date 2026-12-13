@@ -89,7 +89,7 @@ export default function Staff() {
 }
 
 /** Activation de la double authentification (application d'authentification, TOTP) */
-function TwoFactor() {
+export function TwoFactor({ onDone }: { onDone?: () => void } = {}) {
   const me = session()?.user;
   const [setup, setSetup] = useState<{ secret: string; qr: string } | null>(null);
   const [code, setCode] = useState('');
@@ -110,6 +110,7 @@ function TwoFactor() {
       setDone(true);
       setSetup(null);
       setMsg('Double authentification activée. Vos autres sessions ont été déconnectées.');
+      onDone?.();
     } catch (e: any) {
       setMsg(e.message);
     }

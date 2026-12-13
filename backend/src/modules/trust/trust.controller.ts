@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -107,7 +107,9 @@ export class TrustAdminController {
   }
   @Post('selfies/:id') review(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: { status: 'passed' | 'failed'; note?: string }) {
     this.write(u);
-    return this.selfies.review(u, id, body.status === 'failed' ? 'failed' : 'passed', body.note);
+    // décision explicite exigée : un corps vide ou mal formé ne valide jamais un selfie
+    if (body?.status !== 'passed' && body?.status !== 'failed') throw new BadRequestException('Décision attendue : passed ou failed');
+    return this.selfies.review(u, id, body.status, body.note);
   }
   @Get('disputes') disputes(@CurrentUser() u: AuthUser, @Query('status') status?: string, @Query('tenantId') t?: string) {
     return this.trust.listDisputes(scopeTenant(u, t), status);

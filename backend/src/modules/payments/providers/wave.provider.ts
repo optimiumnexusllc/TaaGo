@@ -60,7 +60,9 @@ export class WaveProvider implements PaymentProvider {
       body: JSON.stringify({ currency: p.currency, receive_amount: String(p.amount), mobile: p.phone, client_reference: p.reference }),
       signal: AbortSignal.timeout(15000),
     });
-    const j: any = await res.json();
+    const j: any = await res.json().catch(() => null);
+    // erreur serveur ou réponse illisible : l'envoi a pu partir, le rapprochement tranchera
+    if (!j || res.status >= 500) return { status: 'processing', reason: `Réponse incertaine de Wave (HTTP ${res.status})` };
     if (!res.ok) return { status: 'failed', reason: j.message, raw: j };
     return { status: j.status === 'succeeded' ? 'succeeded' : 'processing', providerRef: j.id, raw: j };
   }

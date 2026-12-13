@@ -72,6 +72,8 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   }
   const text = await res.text();
   const data = text ? JSON.parse(text) : null;
+  // double authentification imposée mais pas encore activée : retour à l'écran d'activation
+  if (res.status === 403 && data?.code === 'MFA_ENROLL_REQUIRED' && !location.hash.startsWith('#/login')) location.hash = '#/login';
   if (!res.ok) throw new ApiError(res.status, Array.isArray(data?.message) ? data.message.join(', ') : data?.message ?? res.statusText, data?.code);
   return data as T;
 }
@@ -87,6 +89,9 @@ export function closeRealtime() {
   socket?.close();
   socket = null;
 }
+
+/** Lien sûr pour un href/src fourni par un utilisateur : jamais de javascript:, data: ou autre schéma */
+export const safeUrl = (u?: string | null) => (u && /^(https?:\/\/|blob:|\/(?!\/))/i.test(u.trim()) ? u : undefined);
 
 export const money = (v: number | null | undefined, currency = 'XOF') =>
   v == null ? '—' : new Intl.NumberFormat('fr-FR', { style: 'currency', currency, maximumFractionDigits: 0 }).format(v);

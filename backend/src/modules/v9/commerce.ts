@@ -1,9 +1,9 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Header, Injectable, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiTags, PartialType } from '@nestjs/swagger';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { Type } from 'class-transformer';
-import { IsBoolean, IsIn, IsInt, IsLatitude, IsLongitude, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
-import { DataSource, In } from 'typeorm';
+import { IsBoolean, IsIn, IsInt, IsLatitude, IsLongitude, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
+import { DataSource, In, MoreThan } from 'typeorm';
 import { AuthUser, CurrentUser, Public, Roles } from '../../common/auth';
 import { normalizePhone, randomToken } from '../../common/util';
 import { CatalogItem, Landmark, PaymentMethod, Ride, SaleLink, SaleOrder, Tenant, User, UserRole } from '../../database/entities';
@@ -23,9 +23,12 @@ export class SaleLinkDto {
   @Type(() => Number) @IsLatitude() pickupLat!: number;
   @Type(() => Number) @IsLongitude() pickupLng!: number;
   @IsOptional() @IsString() @MaxLength(200) pickupAddress?: string;
-  @IsOptional() @IsString() @MaxLength(300) imageUrl?: string;
+  @IsOptional() @IsString() @MaxLength(300) @Matches(/^https:\/\/[^\s"'<>]+$/, { message: 'Image : adresse https://… attendue' }) imageUrl?: string;
   @IsOptional() @IsBoolean() active?: boolean;
 }
+
+/** Modification d'un lien : tous les champs facultatifs (activer ou désactiver seul, par exemple) */
+export class UpdateSaleLinkDto extends PartialType(SaleLinkDto) {}
 
 export class PublicOrderDto {
   @IsString() @MaxLength(80) buyerName!: string;
@@ -98,7 +101,7 @@ export class CommerceService {
   async myLinks(user: AuthUser) {
     const tenant = await this.tenants.byId(user.tenantId!);
     const links = await this.ds.getRepository(SaleLink).find({ where: { merchantId: user.sub }, order: { createdAt: 'DESC' } });
-    const base = process.env.PUBLIC_URL ?? '';
+    const base = process.env.PUBLIC_URL ?? 'http://localhost:3000';
     return links.map((l) => ({
       ...l,
       url: `${base}/s/${l.code}`,
@@ -120,7 +123,7 @@ export class CommerceService {
   async publicLink(code: string) {
     const link = await this.ds.getRepository(SaleLink).findOneBy({ code, active: true });
     if (!link) throw new NotFoundException('Ce lien n’est plus actif');
-    const tenant = await this.tenants.byId(link.tenantId);
+    const tenant = await this.feature(link.tenantId, 'saleLinks');
     const merchant = await this.ds.getRepository(User).findOneBy({ id: link.merchantId });
     const landmarks = await this.ds.getRepository(Landmark).find({ where: { tenantId: tenant.id, active: true }, order: { sortOrder: 'ASC', name: 'ASC' }, take: 80 });
     return {
@@ -153,8 +156,12 @@ export class CommerceService {
     // anti-abus : 3 commandes en attente maximum par acheteur et par lien
     const pending = await this.ds.getRepository(SaleOrder).count({ where: { linkId: link.id, buyerPhone: phone, status: 'pending' } });
     if (pending >= 3) throw new BadRequestException('Vous avez déjà des commandes en attente pour cet article');
+    // commande sans compte : rythme borné par lien (SMS envoyés, livreurs déplacés)
+    const lastHour = await this.ds.getRepository(SaleOrder).count({ where: { linkId: link.id, createdAt: MoreThan(new Date(Date.now() - 3600_000)) } });
+    if (lastHour >= 30) throw new BadRequestException('Trop de commandes en peu de temps sur ce lien : réessayez plus tard');
     const goods = link.price * dto.quantity;
     const deliveryFee = link.buyerPaysDelivery ? link.deliveryFee : 0;
+    if (goods + deliveryFee > 5_000_000) throw new BadRequestException('Montant trop élevé pour un paiement à la livraison');
     const order = await this.ds.transaction(async (m) => {
       if (link.stock != null) {
         const res = await m.createQueryBuilder().update(SaleLink).set({ stock: () => `"stock" - ${dto.quantity}` })
@@ -170,7 +177,7 @@ export class CommerceService {
     });
     this.rt.toUser(link.merchantId, 'sale:order', { orderId: order.id });
     const merchant = await this.ds.getRepository(User).findOneBy({ id: link.merchantId });
-    await this.notifications.push(merchant?.pushToken, 'Nouvelle commande', `${order.buyerName} : ${link.title} × ${order.quantity}`, { orderId: order.id });
+    await this.notifications.push(merchant?.pushToken, 'Nouvelle commande', 'Une commande vous attend : ouvrez l’app pour la voir', { orderId: order.id });
     if (link.autoDispatch) await this.dispatchOrder({ sub: link.merchantId, role: UserRole.PASSENGER, tenantId: tenant.id }, order.id).catch(() => undefined);
     await this.notifications.sendSms(phone, `${tenant.branding.appName} : commande reçue (${link.title} × ${order.quantity}). Vous paierez ${order.codAmount} ${tenant.currency} au livreur.`).catch(() => undefined);
     return { orderId: order.id, codAmount: order.codAmount, currency: tenant.currency };
@@ -263,7 +270,7 @@ export class CommerceController {
   @Post('me/sale-links') createLink(@CurrentUser() u: AuthUser, @Body() dto: SaleLinkDto) {
     return this.svc.createLink(u, dto);
   }
-  @Patch('me/sale-links/:id') updateLink(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SaleLinkDto) {
+  @Patch('me/sale-links/:id') updateLink(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateSaleLinkDto) {
     return this.svc.updateLink(u, id, dto);
   }
   @Get('me/sale-orders') orders(@CurrentUser() u: AuthUser, @Query('status') status?: string) {

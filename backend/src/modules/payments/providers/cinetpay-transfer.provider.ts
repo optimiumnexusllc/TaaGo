@@ -1,4 +1,4 @@
-import { NATIONAL_LENGTH } from '../../../common/util';
+import { nationalLength } from '../../../common/util';
 import { InitiateResult, PaymentProvider, StatusResult } from './provider';
 
 /**
@@ -48,7 +48,7 @@ export class CinetPayTransferProvider implements PaymentProvider {
   /** « +22370123456 » → préfixe « 223 » et numéro national « 70123456 » */
   static split(phone: string, countryCode: string) {
     const digits = phone.replace(/\D/g, '');
-    const len = NATIONAL_LENGTH[countryCode] ?? 8;
+    const len = nationalLength(countryCode);
     return { prefix: digits.slice(0, digits.length - len), phone: digits.slice(-len) };
   }
 
@@ -60,7 +60,10 @@ export class CinetPayTransferProvider implements PaymentProvider {
       body: new URLSearchParams({ data: JSON.stringify(data) }).toString(),
       signal: AbortSignal.timeout(20000),
     });
-    return res.json().catch(() => ({})) as Promise<any>;
+    // réponse illisible ou erreur serveur : l'issue du transfert est inconnue (jamais « refusé »)
+    const j: any = await res.json().catch(() => null);
+    if (!j || res.status >= 500) return { __uncertain: true, __http: res.status };
+    return j;
   }
 
   async payout(p: { reference: string; amount: number; currency: string; phone: string; countryCode: string }): Promise<StatusResult> {
@@ -68,6 +71,7 @@ export class CinetPayTransferProvider implements PaymentProvider {
     // le contact doit exister (réponse « déjà existant » acceptée)
     await this.post('/transfer/contact', [{ prefix, phone, name: 'Client', surname: p.reference, email: `${p.reference.toLowerCase()}@noreply.invalid` }]);
     const j = await this.post('/transfer/money/send/contact', [{ prefix, phone, amount: p.amount, notify_url: this.c.notifyUrl, client_transaction_id: p.reference }]);
+    if (j.__uncertain) return { status: 'processing', reason: `Réponse incertaine de CinetPay (HTTP ${j.__http}) : vérification au rapprochement` };
     if (j.code !== 0) return { status: 'failed', reason: j.description ?? j.message ?? 'Transfert refusé', raw: j };
     const item = Array.isArray(j.data) ? (Array.isArray(j.data[0]) ? j.data[0][0] : j.data[0]) : j.data;
     const st = item?.treatment_status;

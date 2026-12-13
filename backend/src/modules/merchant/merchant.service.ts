@@ -70,6 +70,30 @@ export class MerchantService {
     await this.notifications.push(u?.pushToken, 'Paiement encaissé', `${ride.codAmount - fee} ${tenant.currency} crédités sur votre solde commerçant`, { rideId: ride.id });
   }
 
+  /**
+   * Course couverte par une avance annulée (ou sans chauffeur) : l'argent attendu n'arrivera pas,
+   * la part avancée sur ce colis est reprise sur le solde du commerçant (qui peut devenir négatif :
+   * il bloque alors les reversements jusqu'aux prochains encaissements).
+   */
+  async onRideCancelled(ride: Ride) {
+    if (!ride.codAmount || ride.codCollectedAt) return;
+    const merchantId = ride.merchantId ?? ride.passengerId;
+    const tenant = await this.tenants.byId(ride.tenantId);
+    await this.ds.transaction(async (m) => {
+      const advances = await m.find(MerchantAdvance, { where: { merchantId, status: 'open' }, lock: { mode: 'pessimistic_write' } });
+      const a = advances.find((x) => x.rideIds.includes(ride.id));
+      if (!a) return;
+      const share = Math.min(a.outstanding, Math.round((ride.codAmount! * tenant.advanceMaxBps) / 10_000));
+      a.rideIds = a.rideIds.filter((id) => id !== ride.id);
+      if (share > 0) {
+        a.outstanding -= share;
+        await this.move(m, ride.tenantId, merchantId, 'advance_repay', -share, { rideId: ride.id, note: 'Colis annulé : reprise de l’avance' }, true);
+      }
+      if (!a.outstanding) Object.assign(a, { status: 'settled', settledAt: new Date() });
+      await m.save(a);
+    });
+  }
+
   /** Remboursement des avances, prélevé sur chaque encaissement (au plus le montant encaissé) */
   private async repayAdvances(m: EntityManager, tenantId: string, merchantId: string, available: number) {
     const open = await m.find(MerchantAdvance, { where: { merchantId, status: 'open' }, order: { createdAt: 'ASC' }, lock: { mode: 'pessimistic_write' } });
@@ -115,6 +139,10 @@ export class MerchantService {
     if (want < 1000) throw new BadRequestException({ message: 'Pas assez de colis en route pour une avance', code: 'ADVANCE_TOO_LOW' });
     const fee = Math.max(100, Math.round((want * tenant.advanceFeeBps) / 10_000));
     return this.ds.transaction(async (m) => {
+      // verrou du commerçant puis nouvelle vérification : deux demandes simultanées ne donnent qu'une avance
+      await m.findOne(User, { where: { id: user.sub }, lock: { mode: 'pessimistic_write' } });
+      const open = await m.count(MerchantAdvance, { where: { merchantId: user.sub, status: 'open' } });
+      if (open) throw new BadRequestException({ message: 'Une avance est déjà en cours de remboursement', code: 'ADVANCE_OPEN' });
       const a = await m.save(m.create(MerchantAdvance, { tenantId: tenant.id, merchantId: user.sub, amount: want, fee, outstanding: want, rideIds: q.rideIds }));
       await this.move(m, tenant.id, user.sub, 'advance', want, { note: `Avance sur ${q.rideIds.length} colis en route` });
       await this.move(m, tenant.id, user.sub, 'advance_fee', -fee, { note: 'Frais d’avance' }, true);
@@ -137,10 +165,17 @@ export class MerchantService {
     if (!TenantsService.features(tenant).cashOnDelivery) throw new BadRequestException('Service non disponible');
     if (!Number.isInteger(dto.amount) || dto.amount < 1000) throw new BadRequestException('Montant minimum : 1 000');
     if (!tenant.paymentProviders.some((p) => p.method === dto.method && p.enabled && dto.method !== 'cash')) throw new BadRequestException('Moyen de reversement non proposé');
-    const phone = normalizePhone(dto.phone, tenant.phonePrefix);
-    const open = await this.ds.getRepository(MerchantPayout).count({ where: { userId: user.sub, status: In(['pending', 'processing']) } });
-    if (open >= 3) throw new BadRequestException('3 demandes de reversement en attente maximum');
+    let phone: string;
+    try {
+      phone = normalizePhone(dto.phone, tenant.phonePrefix);
+    } catch (e) {
+      throw new BadRequestException((e as Error).message);
+    }
     const payout = await this.ds.transaction(async (m) => {
+      // verrou du commerçant : la limite de 3 demandes ouvertes tient même avec des requêtes simultanées
+      await m.findOne(User, { where: { id: user.sub }, lock: { mode: 'pessimistic_write' } });
+      const open = await m.count(MerchantPayout, { where: { userId: user.sub, status: In(['pending', 'processing']) } });
+      if (open >= 3) throw new BadRequestException('3 demandes de reversement en attente maximum');
       const p = await m.save(m.create(MerchantPayout, { tenantId: tenant.id, userId: user.sub, amount: dto.amount, method: dto.method, phone }));
       // montant retenu immédiatement : il ne peut plus être demandé deux fois
       await this.move(m, tenant.id, user.sub, 'payout', -dto.amount, { payoutId: p.id, note: `Reversement ${dto.method}` });
@@ -169,20 +204,26 @@ export class MerchantService {
     const tenant = await this.tenants.byId(p.tenantId);
     const max = this.cfg.get<number>('payments.autoPayoutMax') ?? 0;
     const dailyMax = this.cfg.get<number>('payments.autoPayoutDailyMax') ?? 0;
-    if (!force) {
-      if (p.amount > max) return this.toTeam(p, `Au-delà du plafond d'envoi automatique (${max}) : validation par l'équipe`);
-      const since = new Date();
-      since.setUTCHours(0, 0, 0, 0);
-      const { sum } = await repo.createQueryBuilder('p').select('COALESCE(SUM(p.amount), 0)', 'sum')
-        .where('p.userId = :u AND p.auto = true AND p.status IN (:...s) AND p.processedAt >= :d', { u: p.userId, s: ['paid', 'processing'], d: since }).getRawOne();
-      if (Number(sum) + p.amount > dailyMax) return this.toTeam(p, "Plafond journalier d'envois automatiques atteint pour ce commerçant : validation par l'équipe");
-    }
+    if (!force && p.amount > max) return this.toTeam(p, `Au-delà du plafond d'envoi automatique (${max}) : validation par l'équipe`);
     if (!(await this.payments.payoutProviderFor(tenant, p.method))) return this.toTeam(p, 'Envoi automatique non configuré pour ce moyen de paiement');
-    const claim = await repo.update({ id: p.id, status: 'pending' }, { status: 'processing', auto: true, attempts: p.attempts + 1, processedAt: new Date(), failureReason: null });
-    if (!claim.affected) return repo.findOneBy({ id });
-    const claimed = await repo.findOneByOrFail({ id });
+    // plafond du jour et réservation sous le verrou du commerçant : des envois simultanés ne le dépassent pas
+    const claimed = await this.ds.transaction(async (m) => {
+      await m.findOne(User, { where: { id: p.userId }, lock: { mode: 'pessimistic_write' } });
+      if (!force) {
+        const since = new Date();
+        since.setUTCHours(0, 0, 0, 0);
+        const { sum } = await m.createQueryBuilder(MerchantPayout, 'p').select('COALESCE(SUM(p.amount), 0)', 'sum')
+          .where('p.userId = :u AND p.auto = true AND p.status IN (:...s) AND p.processedAt >= :d', { u: p.userId, s: ['paid', 'processing'], d: since }).getRawOne();
+        if (Number(sum) + p.amount > dailyMax) return 'team' as const;
+      }
+      const claim = await m.update(MerchantPayout, { id: p.id, status: 'pending' }, { status: 'processing', auto: true, attempts: p.attempts + 1, processedAt: new Date(), failureReason: null });
+      return claim.affected ? m.findOneByOrFail(MerchantPayout, { id }) : null;
+    });
+    if (claimed === 'team') return this.toTeam(p, "Plafond journalier d'envois automatiques atteint pour ce commerçant : validation par l'équipe");
+    if (!claimed) return repo.findOneBy({ id });
     const { provider, result } = await this.payments.sendPayout(tenant, { method: p.method, amount: p.amount, phone: p.phone, reference: MerchantService.ref(claimed) });
-    await repo.update({ id: p.id }, { provider });
+    // la référence de l'opérateur sert au rapprochement d'un envoi resté « en cours »
+    await repo.update({ id: p.id }, { provider, providerRef: result.providerRef ?? null });
     return this.applyResult(claimed, result);
   }
 
@@ -197,7 +238,7 @@ export class MerchantService {
       const res = await repo.update({ id: p.id, status: 'processing' }, { status: 'paid', reference: (r.providerRef ?? MerchantService.ref(p)).slice(0, 120), processedAt: new Date(), failureReason: null });
       if (res.affected) {
         const u = await this.ds.getRepository(User).findOneBy({ id: p.userId });
-        await this.notifications.push(u?.pushToken, 'Reversement effectué', `${p.amount} envoyés sur ${p.phone}`, {});
+        await this.notifications.push(u?.pushToken, 'Reversement effectué', `${p.amount} envoyés sur votre mobile money`, { payoutId: p.id });
         if (u?.phone) await this.notifications.sendSms(u.phone, `Reversement de ${p.amount} envoyé sur ${p.phone}. Référence ${r.providerRef ?? MerchantService.ref(p)}.`).catch(() => undefined);
         this.rt.toUser(p.userId, 'merchant:payout', { payoutId: p.id, status: 'paid' });
       }
@@ -214,7 +255,7 @@ export class MerchantService {
     const list = await this.ds.getRepository(MerchantPayout).find({ where: { status: 'processing' }, take: 100 });
     for (const p of list) {
       const tenant = await this.tenants.byId(p.tenantId);
-      const r = await this.payments.payoutStatus(p.provider ?? '', { reference: MerchantService.ref(p), tenant });
+      const r = await this.payments.payoutStatus(p.provider ?? '', { reference: MerchantService.ref(p), providerRef: p.providerRef, tenant });
       if (r.status === 'processing' && p.processedAt && Date.now() - p.processedAt.getTime() > 24 * 3600_000 && !p.failureReason) {
         await this.ds.getRepository(MerchantPayout).update({ id: p.id }, { failureReason: 'Confirmation de l\'opérateur en attente depuis 24 h : vérifier son relevé' });
       }
@@ -252,7 +293,7 @@ export class MerchantService {
       if (body.status === 'rejected') await this.move(m, p.tenantId, p.userId, 'payout_reversal', p.amount, { payoutId: p.id, note: `Reversement refusé : ${body.reference.trim()}` });
     });
     const u = await this.ds.getRepository(User).findOneBy({ id: p.userId });
-    await this.notifications.push(u?.pushToken, body.status === 'paid' ? 'Reversement effectué' : 'Reversement refusé', body.status === 'paid' ? `${p.amount} envoyés sur ${p.phone}` : body.reference.trim(), {});
+    await this.notifications.push(u?.pushToken, body.status === 'paid' ? 'Reversement effectué' : 'Reversement refusé', body.status === 'paid' ? `${p.amount} envoyés sur votre mobile money` : 'Consultez le motif dans l’application', { payoutId: p.id });
     this.rt.toUser(p.userId, 'merchant:payout', { payoutId: p.id, status: body.status });
     return this.ds.getRepository(MerchantPayout).findOneByOrFail({ id });
   }
