@@ -1,4 +1,5 @@
 import { ReactNode, useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
   const [data, setData] = useState<T | null>(null);
@@ -36,8 +37,14 @@ export function Page({ title, sub, actions, children }: { title: string; sub?: s
   );
 }
 
+/** Rendue dans <body> : l'animation d'entrée des pages (transform) décalerait sinon la fenêtre */
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  return (
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    addEventListener('keydown', esc);
+    return () => removeEventListener('keydown', esc);
+  }, [onClose]);
+  return createPortal(
     <div className="modal-bg" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
@@ -46,7 +53,8 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -70,7 +78,7 @@ export function Status({ s }: { s: string }) {
 
 export const PAY_LABEL: Record<string, string> = {
   cash: 'Espèces', orange_money: 'Orange Money', moov_money: 'Moov Money', wave: 'Wave', mtn_momo: 'MTN MoMo',
-  airtel_money: 'Airtel Money', mpesa: 'M-Pesa', card: 'Carte', wallet: 'Portefeuille',
+  airtel_money: 'Airtel Money', zamani_cash: 'Zamani Cash', sama_money: 'Sama Money', mpesa: 'M-Pesa', card: 'Carte', wallet: 'Portefeuille',
 };
 
 export function Pager({ total, offset, limit, onChange }: { total: number; offset: number; limit: number; onChange: (o: number) => void }) {

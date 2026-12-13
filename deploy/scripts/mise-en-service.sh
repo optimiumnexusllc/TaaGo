@@ -26,6 +26,8 @@ has() { [[ -n $(val "$1") ]]; }
 compose() { docker compose --env-file .env "$@"; }
 DB=${DB_NAME:-taago}
 psql_q() { compose exec -T postgres psql -U "$DB" -d "$DB" -tAc "$1" 2>/dev/null | tr -d '[:space:]'; }
+# une ligne par enregistrement (les valeurs ne contiennent pas d'espace)
+psql_rows() { compose exec -T postgres psql -U "$DB" -d "$DB" -tAc "$1" 2>/dev/null | tr -d ' \r'; }
 
 section "1. Serveur et sécurité"
 compose ps --status running --services 2>/dev/null | grep -qx api && ok "API démarrée" || block "API arrêtée : sudo -u deploy $APP_DIR/scripts/deploy.sh <version>"
@@ -56,25 +58,41 @@ case $sms in
 esac
 
 section "3. Paiements"
-providers=$(psql_q "select string_agg(distinct p->>'provider', ',') from tenants t, jsonb_array_elements(t.\"paymentProviders\") p where (p->>'enabled')::boolean and t.active")
-for p in ${providers//,/ }; do
-  case $p in
-    cash) ok "espèces" ;;
-    cinetpay) has CINETPAY_API_KEY && has CINETPAY_SITE_ID && ok "CinetPay configuré" || block "CinetPay activé sans CINETPAY_API_KEY / CINETPAY_SITE_ID" ;;
-    wave) has WAVE_API_KEY && has WAVE_WEBHOOK_SECRET && ok "Wave configuré" || block "Wave activé sans WAVE_API_KEY / WAVE_WEBHOOK_SECRET" ;;
-    orange_money) has OM_CLIENT_ID && has OM_MERCHANT_KEY && ok "Orange Money direct configuré" || block "Orange Money activé sans OM_CLIENT_ID / OM_MERCHANT_KEY" ;;
-    airtel_money) has AIRTEL_CLIENT_ID && has AIRTEL_CLIENT_SECRET && ok "Airtel Money direct configuré" || block "Airtel Money activé sans AIRTEL_CLIENT_ID / AIRTEL_CLIENT_SECRET" ;;
-    mock) block "fournisseur « mock » activé sur une marque" ;;
-    *) advise "fournisseur $p : vérifiez ses clés" ;;
+# chaque moyen actif : connexion de la marque (back-office « Moyens de paiement »), sinon clés du fichier .env
+rows=$(psql_rows "select t.slug||'|'||(p->>'method')||'|'||(p->>'provider')||'|'||coalesce(c.enabled::text,'none')||'|'||coalesce(c.mode,'')||'|'||coalesce(c.\"lastTestOk\"::text,'')||'|'||coalesce(p->>'fallbackProvider','') from tenants t cross join jsonb_array_elements(t.\"paymentProviders\") p left join payment_connections c on c.\"tenantId\" = t.id and c.provider = p->>'provider' where t.active and (p->>'enabled')::boolean and p->>'method' <> 'cash'")
+env_ok() {
+  case $1 in
+    cinetpay) has CINETPAY_API_KEY && has CINETPAY_SITE_ID ;;
+    wave) has WAVE_API_KEY && has WAVE_WEBHOOK_SECRET ;;
+    orange_money) has OM_CLIENT_ID && has OM_MERCHANT_KEY ;;
+    airtel_money) has AIRTEL_CLIENT_ID && has AIRTEL_CLIENT_SECRET ;;
+    *) return 1 ;;
   esac
-done
-[[ -n $providers ]] || block "aucun moyen de paiement activé"
+}
+while IFS='|' read -r slug m prov enabled mode tested fallback; do
+  [[ -n $slug ]] || continue
+  label="$slug / $m via $prov"
+  if [[ $prov == mock ]]; then block "$label : fournisseur de simulation activé"
+  elif [[ $enabled == true ]]; then
+    if [[ $mode != live ]]; then block "$label : connexion en mode test (aucun paiement réel)"
+    elif [[ $tested == false ]]; then block "$label : le dernier test de connexion a échoué"
+    elif [[ -z $tested ]]; then advise "$label : connexion jamais testée (bouton « Tester la connexion »)"
+    else ok "$label : connexion en production, test réussi"
+    fi
+  elif env_ok "$prov"; then ok "$label : clés du fichier .env"
+  else block "$label : fournisseur non connecté (back-office > Moyens de paiement > Connexions)"
+  fi
+  [[ -n $fallback ]] && ok "$label : secours $fallback"
+done <<< "$rows"
+psql_q "select 1 from tenants t, jsonb_array_elements(t.\"paymentProviders\") p where t.active and (p->>'enabled')::boolean limit 1" | grep -q 1 || block "aucun moyen de paiement activé"
+pending=$(psql_q "select count(*) from payments where provider = 'merchant_code' and status = 'processing' and \"updatedAt\" < now() - interval '1 hour'")
+[[ ${pending:-0} -gt 0 ]] && advise "$pending paiement(s) par code marchand attendent une vérification depuis plus d'une heure" || true
 
 section "3 bis. Envois automatiques (reversements, retraits, récompenses)"
 methods=$(psql_q "select string_agg(distinct p->>'method', ',') from tenants t, jsonb_array_elements(t.\"paymentProviders\") p where (p->>'enabled')::boolean and t.active and p->>'method' <> 'cash'")
 for m in ${methods//,/ }; do
   case $m in
-    wave) has WAVE_API_KEY && ok "envois Wave automatiques" || advise "envois Wave : WAVE_API_KEY absent, reversements traités à la main" ;;
+    wave) { has WAVE_API_KEY || [[ $(psql_q "select count(*) from payment_connections where provider = 'wave' and enabled") -gt 0 ]]; } && ok "envois Wave automatiques" || advise "envois Wave : WAVE_API_KEY absent, reversements traités à la main" ;;
     airtel_money) { has AIRTEL_DISBURSEMENT_PIN && has AIRTEL_PIN_PUBLIC_KEY; } && ok "envois Airtel Money automatiques" || { has CINETPAY_TRANSFER_PASSWORD && ok "envois Airtel Money via CinetPay Transfert"; } || advise "envois Airtel Money : AIRTEL_DISBURSEMENT_PIN / AIRTEL_PIN_PUBLIC_KEY absents, reversements traités à la main" ;;
     *) has CINETPAY_TRANSFER_PASSWORD && ok "envois $m via CinetPay Transfert" || advise "envois $m : CINETPAY_TRANSFER_PASSWORD absent, reversements traités à la main" ;;
   esac

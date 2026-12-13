@@ -3,6 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { reference } from '../../common/util';
+import { METHOD_LABELS, providerDef } from './catalog';
+import { PaymentConnectionsService } from './payment-connections.service';
 import {
   Driver,
   Payment,
@@ -22,17 +24,17 @@ import { CinetPayProvider } from './providers/cinetpay.provider';
 import { CinetPayTransferProvider } from './providers/cinetpay-transfer.provider';
 import { MockProvider } from './providers/mock.provider';
 import { OrangeMoneyProvider } from './providers/orange-money.provider';
-import { PaymentProvider, StatusResult } from './providers/provider';
+import { HostedContext, PaymentProvider, StatusResult } from './providers/provider';
 import { WaveProvider } from './providers/wave.provider';
 
 /**
  * Orchestration des paiements. Chaque marque (tenant) choisit, pour chaque moyen
- * de paiement, le fournisseur qui le traite (Tenant.paymentProviders) :
- *   orange_money → 'cinetpay' (agrégateur) ou 'orange_money' (contrat direct)
- *   wave         → 'wave' ou 'cinetpay'
- *   moov_money   → 'cinetpay'
- *   mtn_momo / airtel_money / mpesa / card → 'cinetpay' ou un nouveau fournisseur
- * Ajouter un pays = ajouter (si besoin) une classe PaymentProvider + la déclarer ici.
+ * de paiement, le fournisseur qui le traite et un fournisseur de secours
+ * (Tenant.paymentProviders), réglés dans « Moyens de paiement » du back-office :
+ *   Mali  : Orange Money, Moov Money, Wave, Sama Money, carte
+ *   Niger : Airtel Money, Moov Money (Flooz), Zamani Cash, Wave, carte
+ * Les identifiants viennent de la connexion de la marque (chiffrée en base) ou, à
+ * défaut, du fichier d'environnement. Le catalogue des fournisseurs est dans catalog.ts.
  */
 @Injectable()
 export class PaymentsService {
@@ -49,6 +51,7 @@ export class PaymentsService {
     private readonly tenants: TenantsService,
     private readonly wallet: WalletService,
     private readonly rt: RealtimeGateway,
+    private readonly connections: PaymentConnectionsService,
   ) {
     const p = cfg.get('payments');
     this.register(new CashProvider());
@@ -64,16 +67,40 @@ export class PaymentsService {
     this.providers.set(p.name, p);
   }
 
-  providerFor(tenant: Tenant, method: PaymentMethod): PaymentProvider {
-    if (method === PaymentMethod.CASH) return this.providers.get('cash')!;
-    const conf = tenant.paymentProviders.find((x) => x.method === method && x.enabled);
-    if (!conf) throw new BadRequestException(`Moyen de paiement non disponible : ${method}`);
-    const name = this.cfg.get('payments.mockEnabled') ? 'mock' : conf.provider;
-    const provider = this.providers.get(name);
-    if (!provider) throw new BadRequestException(`Fournisseur non configuré : ${name}`);
-    return provider;
+  /** Instance d'un fournisseur pour une marque : sa connexion, sinon la configuration d'environnement */
+  async resolve(tenant: Tenant, name: string): Promise<PaymentProvider | undefined> {
+    return (await this.connections.instance(tenant, name)) ?? this.providers.get(name);
   }
 
+  methodConfig(tenant: Tenant, method: string) {
+    return tenant.paymentProviders.find((x) => x.method === method && x.enabled);
+  }
+
+  /**
+   * Fournisseurs candidats pour un moyen, dans l'ordre : principal puis secours.
+   * En mode simulation (PAYMENTS_MOCK), les fournisseurs en ligne sont remplacés par
+   * le simulateur ; le code marchand, sans appel réseau, reste réel.
+   */
+  async candidates(tenant: Tenant, method: PaymentMethod): Promise<PaymentProvider[]> {
+    if (method === PaymentMethod.CASH) return [this.providers.get('cash')!];
+    const conf = this.methodConfig(tenant, method);
+    if (!conf) throw new BadRequestException(`Moyen de paiement non disponible : ${METHOD_LABELS[method] ?? method}`);
+    const names = [conf.provider, conf.fallbackProvider].filter((x, i, a): x is string => !!x && a.indexOf(x) === i);
+    const out: PaymentProvider[] = [];
+    for (const n of names) {
+      const manual = providerDef(n)?.kind === 'manual';
+      const p = this.cfg.get('payments.mockEnabled') && !manual ? this.providers.get('mock') : await this.resolve(tenant, n);
+      if (p && !out.includes(p)) out.push(p);
+    }
+    if (!out.length) throw new BadRequestException(`${METHOD_LABELS[method] ?? method} : fournisseur non connecté`);
+    return out;
+  }
+
+  async providerFor(tenant: Tenant, method: PaymentMethod): Promise<PaymentProvider> {
+    return (await this.candidates(tenant, method))[0];
+  }
+
+  /** Contrôle rapide à la commande : moyen activé pour la marque (la connexion est vérifiée au paiement) */
   assertMethodAllowed(tenant: Tenant, method: PaymentMethod) {
     if (method === PaymentMethod.CASH) {
       if (!tenant.paymentProviders.some((p) => p.method === PaymentMethod.CASH && p.enabled)) {
@@ -81,13 +108,21 @@ export class PaymentsService {
       }
       return;
     }
-    this.providerFor(tenant, method);
+    if (!this.methodConfig(tenant, method)) throw new BadRequestException(`Moyen de paiement non disponible : ${METHOD_LABELS[method] ?? method}`);
+  }
+
+  /** Montant hors des limites réglées pour ce moyen */
+  private assertAmount(tenant: Tenant, method: PaymentMethod, amount: number) {
+    const conf = this.methodConfig(tenant, method);
+    const label = conf?.label ?? METHOD_LABELS[method] ?? method;
+    if (conf?.minAmount && amount < conf.minAmount) throw new BadRequestException(`${label} : montant minimum ${conf.minAmount} ${tenant.currency}`);
+    if (conf?.maxAmount && amount > conf.maxAmount) throw new BadRequestException(`${label} : montant maximum ${conf.maxAmount} ${tenant.currency}`);
   }
 
   private urls(ref: string) {
     const base = this.cfg.get<string>('publicUrl');
     return {
-      notifyUrl: `${base}/api/v1/payments/webhook/{provider}`,
+      notifyUrl: `${base}/api/v1/payments/webhook/{provider}/t/{tenant}`,
       returnUrl: `${base}/api/v1/payments/return/${ref}`,
     };
   }
@@ -168,7 +203,9 @@ export class PaymentsService {
       customer: { phone?: string; firstName?: string; lastName?: string; email?: string };
     },
   ) {
-    const provider = this.providerFor(tenant, p.method);
+    if (p.method !== PaymentMethod.CASH) this.assertAmount(tenant, p.method, p.amount);
+    const providers = await this.candidates(tenant, p.method);
+    const provider = providers[0];
     const ref = reference(tenant.slug.slice(0, 4).toUpperCase());
     let payment = await this.payments.save(
       this.payments.create({
@@ -186,48 +223,82 @@ export class PaymentsService {
       }),
     );
     const urls = this.urls(ref);
-    try {
-      const r = await provider.initiate({
-        payment,
-        description: p.description,
-        customer: p.customer,
-        countryCode: tenant.countryCode,
-        notifyUrl: urls.notifyUrl.replace('{provider}', provider.name),
-        returnUrl: urls.returnUrl,
-      });
-      payment.providerRef = r.providerRef;
-      payment.checkoutUrl = r.checkoutUrl;
-      payment.raw = { ...(r.raw ?? {}), instructions: r.instructions };
-      payment = await this.payments.save(payment);
-      if (r.status === 'failed') return this.markFailed(payment, 'Refusé par le fournisseur');
-      if (r.status === 'succeeded') return this.markSucceeded(payment);
-    } catch (e) {
-      this.log.error(`initiate ${ref}: ${(e as Error).message}`);
-      return this.markFailed(payment, 'Fournisseur de paiement injoignable');
+    // principal puis secours : on ne bascule que si le fournisseur est injoignable ou refuse la création
+    const tried: string[] = [];
+    for (const [i, prov] of providers.entries()) {
+      const last = i === providers.length - 1;
+      if (i > 0) {
+        payment.provider = prov.name;
+        payment.raw = { ...payment.raw, fallbackFrom: tried };
+        payment = await this.payments.save(payment);
+      }
+      try {
+        const r = await prov.initiate({
+          payment,
+          description: p.description,
+          customer: p.customer,
+          countryCode: tenant.countryCode,
+          notifyUrl: urls.notifyUrl.replace('{provider}', prov.name).replace('{tenant}', tenant.id),
+          returnUrl: urls.returnUrl,
+        });
+        if (r.status === 'failed' && !last) {
+          tried.push(prov.name);
+          this.log.warn(`initiate ${ref} : ${prov.name} refuse, bascule sur le secours`);
+          continue;
+        }
+        payment.providerRef = r.providerRef;
+        payment.checkoutUrl = r.checkoutUrl;
+        payment.raw = { ...payment.raw, ...(r.raw ?? {}), instructions: r.instructions };
+        payment = await this.payments.save(payment);
+        if (r.status === 'failed') return this.markFailed(payment, String((r.raw as any)?.message ?? 'Refusé par le fournisseur').slice(0, 250));
+        if (r.status === 'succeeded') return this.markSucceeded(payment);
+        return payment;
+      } catch (e) {
+        this.log.error(`initiate ${ref} (${prov.name}) : ${(e as Error).message}`);
+        tried.push(prov.name);
+        if (last) return this.markFailed(payment, 'Fournisseur de paiement injoignable');
+      }
     }
     return payment;
   }
 
   /** Webhook : on identifie le paiement puis on REVÉRIFIE son statut auprès du fournisseur */
-  async handleWebhook(providerName: string, headers: Record<string, any>, raw: Buffer, body: any) {
-    const provider = this.providers.get(providerName);
+  /**
+   * Webhook. Avec `tenantId` (URL /webhook/:provider/t/:tenantId), la signature est vérifiée
+   * avec les identifiants de la marque. Le statut est ensuite TOUJOURS revérifié auprès du
+   * fournisseur, sauf pour un fournisseur sans API de statut dont le webhook signé fait foi.
+   */
+  async handleWebhook(providerName: string, headers: Record<string, any>, raw: Buffer, body: any, tenantId?: string) {
+    const tenant = tenantId ? await this.tenants.byId(tenantId).catch(() => null) : null;
+    if (tenantId && !tenant) throw new NotFoundException();
+    const provider = tenant ? await this.resolve(tenant, providerName) : this.providers.get(providerName);
     if (!provider) throw new NotFoundException();
     const parsed = await provider.parseWebhook(headers, raw, body);
     if (!parsed) throw new BadRequestException('Webhook invalide');
+    const p = parsed.reference
+      ? await this.payments.findOne({ where: { reference: parsed.reference } })
+      : parsed.providerRef
+        ? await this.payments.findOne({ where: { provider: providerName, providerRef: parsed.providerRef } })
+        : null;
+    if (!p) throw new NotFoundException('Paiement introuvable');
+    if (tenant && p.tenantId !== tenant.id) throw new BadRequestException('Webhook invalide');
+    if (p.provider !== providerName && !(p.provider === 'mock' && !tenant)) throw new BadRequestException('Webhook invalide');
     if (parsed.secret !== undefined) {
-      const p = await this.payments.findOne({ where: { reference: parsed.reference } });
-      const expected = (p?.raw as any)?.notif_token;
-      if (!p || !expected || expected !== parsed.secret) throw new BadRequestException('Webhook invalide');
+      const expected = (p.raw as any)?.notif_token;
+      if (!expected || expected !== parsed.secret) throw new BadRequestException('Webhook invalide');
     }
-    return this.refresh(parsed.reference);
+    if (provider.trustsSignedWebhook && parsed.status) {
+      await this.payments.update({ id: p.id }, { raw: { ...p.raw, webhookStatus: parsed.status, providerRef: parsed.providerRef } as any });
+    }
+    return this.refresh(p.reference);
   }
 
   async refresh(ref: string) {
     const payment = await this.payments.findOne({ where: { reference: ref } });
     if (!payment) throw new NotFoundException('Paiement introuvable');
     if (payment.status !== PaymentStatus.PENDING && payment.status !== PaymentStatus.PROCESSING) return payment;
-    const provider = this.providers.get(payment.provider);
-    if (!provider) return payment;
+    const provider = await this.resolve(await this.tenants.byId(payment.tenantId), payment.provider);
+    if (!provider || provider.manual) return payment;
     const st = await provider.checkStatus(payment);
     if (st.status === 'succeeded') return this.markSucceeded(payment);
     if (st.status === 'failed' || st.status === 'cancelled') return this.markFailed(payment, st.reason ?? 'Paiement refusé');
@@ -244,7 +315,7 @@ export class PaymentsService {
       .createQueryBuilder('p')
       .where('p.status IN (:...s)', { s: [PaymentStatus.PENDING, PaymentStatus.PROCESSING] })
       .andWhere(`p."createdAt" < now() - interval '2 minutes'`)
-      .andWhere(`p.provider NOT IN ('cash', 'mock')`)
+      .andWhere(`p.provider NOT IN ('cash', 'mock', 'merchant_code')`)
       .orderBy('p."updatedAt"', 'ASC')
       .take(limit)
       .getMany();
@@ -340,12 +411,14 @@ export class PaymentsService {
    * Canal d'envoi pour un moyen de paiement : l'API d'envoi de son fournisseur si elle est configurée
    * (Wave, Airtel Money), sinon l'API Transfert de CinetPay (Orange Money, Moov Money…), sinon aucun.
    */
-  payoutProviderFor(tenant: Tenant, method: string): PaymentProvider | null {
+  async payoutProviderFor(tenant: Tenant, method: string): Promise<PaymentProvider | null> {
     if (this.cfg.get('payments.mockEnabled')) return this.providers.get('mock') ?? null;
-    const conf = tenant.paymentProviders.find((x) => x.method === method && x.enabled);
-    const primary = conf ? this.providers.get(conf.provider) : undefined;
-    if (primary?.payout && primary.canPayout?.() !== false) return primary;
-    const fallback = this.providers.get('cinetpay_transfer');
+    const conf = this.methodConfig(tenant, method);
+    for (const name of [conf?.provider, conf?.fallbackProvider]) {
+      const p = name ? await this.resolve(tenant, name) : undefined;
+      if (p?.payout && p.canPayout?.() !== false) return p;
+    }
+    const fallback = await this.resolve(tenant, 'cinetpay_transfer');
     return fallback?.canPayout?.() ? fallback : null;
   }
 
@@ -354,7 +427,7 @@ export class PaymentsService {
    * et sera vérifié par le rapprochement, pour ne jamais payer deux fois.
    */
   async sendPayout(tenant: Tenant, p: { method: string; amount: number; phone: string; reference: string }): Promise<{ provider: string | null; result: StatusResult }> {
-    const provider = this.payoutProviderFor(tenant, p.method);
+    const provider = await this.payoutProviderFor(tenant, p.method);
     if (!provider?.payout) return { provider: null, result: { status: 'failed', reason: 'Envoi automatique non configuré pour ce moyen de paiement' } };
     try {
       const result = await provider.payout({ reference: p.reference, amount: p.amount, currency: tenant.currency, phone: p.phone, countryCode: tenant.countryCode });
@@ -366,7 +439,7 @@ export class PaymentsService {
   }
 
   async payoutStatus(providerName: string, p: { reference: string; providerRef?: string | null; tenant: Tenant }): Promise<StatusResult> {
-    const provider = this.providers.get(this.cfg.get('payments.mockEnabled') ? 'mock' : providerName);
+    const provider = this.cfg.get('payments.mockEnabled') ? this.providers.get('mock') : await this.resolve(p.tenant, providerName);
     if (!provider?.payoutStatus) return { status: 'processing' };
     try {
       return await provider.payoutStatus({ reference: p.reference, providerRef: p.providerRef, currency: p.tenant.currency, countryCode: p.tenant.countryCode });
@@ -403,7 +476,7 @@ export class PaymentsService {
     const driver = await this.drivers.findOneByOrFail({ id: driverId, tenantId });
     if (!driver.payoutPhone || !driver.payoutMethod) throw new BadRequestException('Renseignez votre numéro de retrait');
     if (amount <= 0 || amount > driver.walletBalance) throw new BadRequestException('Solde insuffisant');
-    const provider = this.payoutProviderFor(tenant, driver.payoutMethod);
+    const provider = await this.payoutProviderFor(tenant, driver.payoutMethod);
     if (!provider?.payout) throw new BadRequestException('Retrait automatique indisponible pour ce moyen de paiement');
     const ref = reference('PO');
     const payment = await this.payments.save(
@@ -432,5 +505,67 @@ export class PaymentsService {
       payment.providerRef = r.providerRef;
     }
     return this.payments.save(payment);
+  }
+
+  // ------------------------------------------------------------------ pages hébergées et code marchand
+  /** Page de paiement servie par l'API (code marchand, iPayMoney) */
+  async hostedPage(ref: string): Promise<string | null> {
+    const payment = await this.payments.findOne({ where: { reference: ref } });
+    if (!payment) return null;
+    const tenant = await this.tenants.byId(payment.tenantId);
+    const provider = await this.resolve(tenant, payment.provider);
+    if (!provider?.hostedPage) return null;
+    const base = this.cfg.get<string>('publicUrl');
+    const conf = this.methodConfig(tenant, payment.method);
+    const ctx: HostedContext = {
+      appName: tenant.branding?.appName ?? tenant.name,
+      primaryColor: tenant.branding?.primaryColor ?? '#00d69b',
+      methodLabel: conf?.label ?? METHOD_LABELS[payment.method] ?? payment.method,
+      returnUrl: `${base}/api/v1/payments/return/${ref}`,
+      notifyUrl: `${base}/api/v1/payments/webhook/${payment.provider}/t/${tenant.id}`,
+      declareUrl: `${base}/api/v1/payments/pay/${ref}/declare`,
+      mode: await this.connections.modeOf(tenant.id, payment.provider),
+    };
+    return provider.hostedPage(payment, ctx);
+  }
+
+  /**
+   * Le client déclare avoir payé le numéro marchand : la référence de l'opérateur est
+   * enregistrée (une seule utilisation par marque) et le paiement passe « à vérifier ».
+   */
+  async declareManual(ref: string, txIdRaw: string, phoneRaw?: string) {
+    const txId = String(txIdRaw ?? '').trim().toUpperCase();
+    if (!/^[A-Z0-9.\-]{4,40}$/.test(txId)) throw new BadRequestException('Référence de transaction invalide');
+    const payment = await this.payments.findOne({ where: { reference: ref } });
+    if (!payment || payment.provider !== 'merchant_code') throw new NotFoundException('Paiement introuvable');
+    if (payment.status !== PaymentStatus.PENDING) return payment;
+    const phone = String(phoneRaw ?? '').replace(/[^\d+]/g, '').slice(0, 20) || undefined;
+    try {
+      const res = await this.payments
+        .createQueryBuilder()
+        .update(Payment)
+        .set({ status: PaymentStatus.PROCESSING, raw: () => `raw || CAST(:extra AS jsonb)` })
+        .setParameter('extra', JSON.stringify({ declaredTxId: txId, declaredPhone: phone, declaredAt: new Date().toISOString() }))
+        .where('id = :id AND status = :s', { id: payment.id, s: PaymentStatus.PENDING })
+        .execute();
+      if (!res.affected) return this.payments.findOneByOrFail({ id: payment.id });
+    } catch (e: any) {
+      if ((e?.code ?? e?.driverError?.code) === '23505') throw new BadRequestException('Cette référence de transaction a déjà été utilisée');
+      throw e;
+    }
+    this.rt.toAdmins(payment.tenantId, 'payment:to-verify', { reference: ref, amount: payment.amount, method: payment.method, txId });
+    return this.payments.findOneByOrFail({ id: payment.id });
+  }
+
+  /** Décision de l'équipe sur un paiement par code marchand */
+  async reviewManual(id: string, tenantScope: string | undefined, approve: boolean, actorId: string, note?: string) {
+    const payment = await this.payments.findOne({ where: { id } });
+    if (!payment || (tenantScope && payment.tenantId !== tenantScope)) throw new NotFoundException('Paiement introuvable');
+    if (payment.provider !== 'merchant_code') throw new BadRequestException('Seuls les paiements par code marchand se valident à la main');
+    if (payment.status !== PaymentStatus.PROCESSING && payment.status !== PaymentStatus.PENDING) throw new BadRequestException('Paiement déjà traité');
+    payment.raw = { ...payment.raw, reviewedBy: actorId, reviewedAt: new Date().toISOString(), reviewNote: note?.slice(0, 200) };
+    await this.payments.update({ id }, { raw: payment.raw as any });
+    if (approve) return this.markSucceeded(payment);
+    return this.markFailed(payment, `Refusé après vérification${note ? ` : ${note.slice(0, 200)}` : ''}`);
   }
 }

@@ -10,7 +10,7 @@ import { InitiateResult, PaymentContext, PaymentProvider, StatusResult } from '.
 export class OrangeMoneyProvider implements PaymentProvider {
   readonly name = 'orange_money';
   private token?: { v: string; exp: number };
-  constructor(private readonly c: { clientId?: string; clientSecret?: string; merchantKey?: string; baseUrl: string; tokenUrl: string }) {}
+  constructor(private readonly c: { clientId?: string; clientSecret?: string; merchantKey?: string; baseUrl: string; tokenUrl: string; currency?: string }) {}
 
   private async auth() {
     if (this.token && this.token.exp > Date.now()) return this.token.v;
@@ -36,7 +36,7 @@ export class OrangeMoneyProvider implements PaymentProvider {
       body: JSON.stringify({
         merchant_key: this.c.merchantKey,
         // l'environnement de test Orange utilise une devise fictive : OM_CURRENCY permet de la forcer
-        currency: process.env.OM_CURRENCY ?? p.currency,
+        currency: this.c.currency ?? process.env.OM_CURRENCY ?? p.currency,
         order_id: p.reference,
         amount: p.amount,
         return_url: ctx.returnUrl,
@@ -69,5 +69,14 @@ export class OrangeMoneyProvider implements PaymentProvider {
     // Orange renvoie notif_token, vérifié contre celui reçu à la création (stocké dans raw)
     if (!body?.order_id || !body?.notif_token) return null;
     return { reference: String(body.order_id), secret: String(body.notif_token) };
+  }
+
+  async testConnection() {
+    try {
+      await this.auth();
+      return { ok: true, message: this.c.merchantKey ? 'Jeton Orange obtenu, clé marchand enregistrée' : 'Jeton Orange obtenu, mais la clé marchand manque' };
+    } catch (e) {
+      return { ok: false, message: (e as Error).message };
+    }
   }
 }

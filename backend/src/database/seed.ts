@@ -45,11 +45,14 @@ async function main() {
       logoUrl: `${process.env.PUBLIC_URL ?? 'http://localhost:3000'}/icon-512.png`,
       legalName: 'Taago SARL',
     },
+    // Mali : réglable ensuite dans « Moyens de paiement » du back-office (fournisseur, secours, montants)
     paymentProviders: [
-      { method: PaymentMethod.CASH, provider: 'cash', enabled: true, label: 'Espèces' },
-      { method: PaymentMethod.ORANGE_MONEY, provider: 'cinetpay', enabled: true, label: 'Orange Money' },
-      { method: PaymentMethod.MOOV_MONEY, provider: 'cinetpay', enabled: true, label: 'Moov Money' },
-      { method: PaymentMethod.WAVE, provider: 'wave', enabled: true, label: 'Wave' },
+      { method: PaymentMethod.ORANGE_MONEY, provider: 'cinetpay', fallbackProvider: 'moneroo', enabled: true, label: 'Orange Money', sortOrder: 0 },
+      { method: PaymentMethod.MOOV_MONEY, provider: 'cinetpay', fallbackProvider: 'moneroo', enabled: true, label: 'Moov Money', sortOrder: 1 },
+      { method: PaymentMethod.WAVE, provider: 'wave', enabled: true, label: 'Wave', sortOrder: 2 },
+      { method: PaymentMethod.SAMA_MONEY, provider: 'merchant_code', enabled: false, label: 'Sama Money', sortOrder: 3 },
+      { method: PaymentMethod.CARD, provider: 'cinetpay', enabled: false, label: 'Carte bancaire', sortOrder: 4 },
+      { method: PaymentMethod.CASH, provider: 'cash', enabled: true, label: 'Espèces', sortOrder: 5 },
     ],
   });
 

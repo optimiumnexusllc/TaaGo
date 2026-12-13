@@ -3,8 +3,6 @@ import { api } from '../api';
 import { Field, Modal, PAY_LABEL, Page } from '../components/ui';
 import { useApp } from '../store';
 
-const PROVIDERS = ['cash', 'cinetpay', 'wave', 'orange_money'];
-const METHODS = Object.keys(PAY_LABEL).filter((m) => m !== 'wallet');
 
 function Preview({ b }: { b: any }) {
   return (
@@ -41,7 +39,8 @@ export default function Brands() {
   const save = async () => {
     setMsg('');
     try {
-      const { id, slug, createdAt, updatedAt, ...body } = t;
+      // les moyens de paiement se règlent dans leur écran : ne pas écraser une modification faite là-bas
+      const { id, slug, createdAt, updatedAt, paymentProviders, ...body } = t;
       await api(`/admin/tenants/${id}`, { method: 'PATCH', body });
       await reloadTenants();
       setMsg('Enregistré ✓ Les apps de cette marque se mettront à jour à leur prochain démarrage.');
@@ -49,7 +48,6 @@ export default function Brands() {
       setMsg(e.message);
     }
   };
-  const setProvider = (i: number, patch: any) => setT({ ...t, paymentProviders: t.paymentProviders.map((p: any, j: number) => (j === i ? { ...p, ...patch } : p)) });
 
   return (
     <Page
@@ -144,19 +142,11 @@ export default function Brands() {
           </div>
           <div className="card">
             <h2>Moyens de paiement</h2>
-            <table>
-              <thead><tr><th>Moyen</th><th>Traité par</th><th>Libellé dans l’app</th><th>Actif</th><th /></tr></thead>
-              <tbody>{t.paymentProviders.map((p: any, i: number) => (
-                <tr key={i}>
-                  <td><select value={p.method} onChange={(e) => setProvider(i, { method: e.target.value })}>{METHODS.map((m) => <option key={m} value={m}>{PAY_LABEL[m]}</option>)}</select></td>
-                  <td><select value={p.provider} onChange={(e) => setProvider(i, { provider: e.target.value })}>{PROVIDERS.map((m) => <option key={m}>{m}</option>)}</select></td>
-                  <td><input value={p.label ?? ''} onChange={(e) => setProvider(i, { label: e.target.value })} /></td>
-                  <td><input type="checkbox" style={{ width: 'auto' }} checked={p.enabled} onChange={(e) => setProvider(i, { enabled: e.target.checked })} /></td>
-                  <td><button className="danger" onClick={() => setT({ ...t, paymentProviders: t.paymentProviders.filter((_: any, j: number) => j !== i) })}>✕</button></td>
-                </tr>
-              ))}</tbody>
-            </table>
-            <button style={{ marginTop: 8 }} onClick={() => setT({ ...t, paymentProviders: [...t.paymentProviders, { method: 'mtn_momo', provider: 'cinetpay', enabled: true, label: 'MTN MoMo' }] })}>+ Moyen de paiement</button>
+            <p className="muted">
+              {t.paymentProviders.filter((p: any) => p.enabled).map((p: any) => p.label ?? PAY_LABEL[p.method] ?? p.method).join(' · ') || 'Aucun moyen actif'}
+            </p>
+            <p className="muted">Fournisseurs, secours, montants, connexions aux opérateurs et agrégateurs : écran dédié.</p>
+            <a href="#/payment-settings"><button type="button">Ouvrir « Moyens de paiement »</button></a>
           </div>
         </div>
         <div style={{ position: 'sticky', top: 20, alignSelf: 'start' }}>

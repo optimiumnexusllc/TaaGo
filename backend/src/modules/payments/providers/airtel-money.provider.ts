@@ -124,4 +124,13 @@ export class AirtelMoneyProvider implements PaymentProvider {
     if (st === 'TF') return { status: 'failed', reason: j.data.transaction.message ?? 'Versement refusé', raw: j };
     return { status: 'processing', raw: j };
   }
+
+  async testConnection() {
+    try {
+      await this.auth();
+      return { ok: true, message: this.canPayout() ? 'Jeton Airtel obtenu ; envois automatiques possibles' : 'Jeton Airtel obtenu ; envois non configurés (code secret ou clé publique manquants)' };
+    } catch (e) {
+      return { ok: false, message: (e as Error).message };
+    }
+  }
 }

@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'crypto';
 import { Payment } from '../../../database/entities';
-import { InitiateResult, PaymentContext, PaymentProvider, StatusResult } from './provider';
+import { InitiateResult, PaymentContext, PaymentProvider, probe, StatusResult } from './provider';
 
 /**
  * Wave Checkout API (Sénégal, Côte d'Ivoire, Mali, Burkina Faso…).
@@ -76,5 +76,10 @@ export class WaveProvider implements PaymentProvider {
 
   canPayout() {
     return !!this.c.apiKey;
+  }
+
+  testConnection() {
+    // session inexistante : 404 si la clé est acceptée, 401 sinon
+    return probe(`${this.c.baseUrl}/checkout/sessions/verification-connexion`, { headers: { Authorization: `Bearer ${this.c.apiKey}` } }, 'Clé API acceptée par Wave');
   }
 }
