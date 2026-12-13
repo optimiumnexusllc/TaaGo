@@ -56,6 +56,12 @@ const STATUS: Record<string, [string, string]> = {
   cancelled_by_driver: ['Annulée (chauffeur)', 'bad'], cancelled_by_admin: ['Annulée (support)', 'bad'], no_driver: ['Aucun chauffeur', 'bad'],
   pending: ['En attente', 'warn'], approved: ['Validé', 'ok'], rejected: ['Refusé', 'bad'], suspended: ['Suspendu', 'bad'],
   succeeded: ['Payé', 'ok'], paid: ['Payé', 'ok'], failed: ['Échec', 'bad'], processing: ['En cours', 'warn'], cancelled: ['Annulé', 'bad'], refunded: ['Remboursé', 'info'],
+  // services de proximité
+  open: ['Ouverte', 'info'], assigned: ['Attribuée', 'info'], in_transit: ['En route', 'warn'], delivered: ['Livrée', 'ok'],
+  active: ['Actif', 'ok'], dispatched: ['Livreur en route', 'info'], booked: ['Réservée', 'info'], boarding: ['Embarquement', 'info'],
+  departed: ['Parti', 'info'], registered: ['Enregistré', 'info'], deposited: ['Déposé en gare', 'info'], loaded: ['Chargé', 'info'],
+  collected: ['Retiré', 'ok'], forming: ['En constitution', 'info'], defaulted: ['En retard', 'bad'], sent: ['Envoyé', 'ok'],
+  at_relay: ['Au relais', 'info'], awaiting: ['Vers le relais', 'info'], returned: ['Retourné', 'bad'],
 };
 export function Status({ s }: { s: string }) {
   const [label, cls] = STATUS[s] ?? [s, ''];

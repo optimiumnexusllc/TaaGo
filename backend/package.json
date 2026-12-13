@@ -11,7 +11,8 @@
     "migration:run": "node node_modules/typeorm/cli.js migration:run -d dist/database/data-source.js",
     "seed": "node dist/database/seed.js",
     "seed:demo": "node dist/database/seed-demo.js",
-    "test:e2e": "bash scripts/test-all.sh"
+    "test:e2e": "bash scripts/test-all.sh",
+    "demo:services": "node scripts/demo-services.js"
   },
   "keywords": [],
   "author": "",
