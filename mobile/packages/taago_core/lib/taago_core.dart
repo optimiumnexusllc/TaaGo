@@ -2,6 +2,7 @@ library taago_core;
 
 export 'src/env.dart';
 export 'src/api.dart';
+export 'src/token_store.dart';
 export 'src/models.dart';
 export 'src/realtime.dart';
 export 'src/theme.dart';

@@ -14,6 +14,24 @@ Les skills du dossier `.claude/skills/` encadrent le travail fait avec Claude. C
 | 8 | **Analyste fraude et risques** | Faux trajets, collusion chauffeur–passager, abus de primes | Règles de détection, seuils, revue des signalements du back-office | Règles documentées et indicateurs de suivi |
 | 9 | **Expert-comptable / fiscaliste** | Commissions, TVA, retenues sur les chauffeurs, rapprochement avec les opérateurs | Plan de comptes, exports comptables, rapprochement mensuel | Procédure de clôture mensuelle |
 
+## Appels à candidatures et cahiers des charges
+
+Chaque expert a son appel à candidatures et son cahier des charges, communs à TaaGo et Hanyago. Ces documents sont privés : partagez-les depuis Claude avant de les diffuser.
+
+| Expert | Document |
+|---|---|
+| Testeur d'intrusion | [appel et cahier des charges](https://claude.ai/artifact/HTVMX9LowWApfVBU5Uu8eD) |
+| Juriste données personnelles | [appel et cahier des charges](https://claude.ai/artifact/MZoCpdM4eCQpu4H1v9WEPu) |
+| Spécialiste mobile money | [appel et cahier des charges](https://claude.ai/artifact/MPa5FUyxYiiLqXAgTKLKZt) |
+| Conseil réglementaire | [appel et cahier des charges](https://claude.ai/artifact/URYzyf7pNmfQNXcneUC2vC) |
+| Ingénieur SRE | [appel et cahier des charges](https://claude.ai/artifact/Dp35xzgWabBMNY5GvEXE86) |
+| Développeur Flutter senior | [appel et cahier des charges](https://claude.ai/artifact/Ahvr2dTDGSYcVmZ7ky4KW8) |
+| Designer UX terrain | [appel et cahier des charges](https://claude.ai/artifact/WZmB8LJ283tiX5Vpx4tB6x) |
+| Analyste fraude | [appel et cahier des charges](https://claude.ai/artifact/1A7dLYs4kqDsFDL8FquFsB) |
+| Expert-comptable | [appel et cahier des charges](https://claude.ai/artifact/BmS8jDAFQHgVQysnrGv5Lg) |
+
+Décisions communes à prendre avant de les publier : la société qui signe dans chaque pays, le pays d'hébergement, les dates et les budgets.
+
 ## Comment s'en servir
 
 - Donner à chaque expert l'accès à la **préproduction** seulement, jamais aux données réelles sans contrat de sous-traitance.

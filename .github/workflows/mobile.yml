@@ -41,6 +41,11 @@ jobs:
         run: |
           name=${GITHUB_REF_NAME#mobile-v}; [[ $name =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || name=0.0.0
           echo "name=$name" >> "$GITHUB_OUTPUT"; echo "code=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+      - name: Adresse de l'API en HTTPS
+        env:
+          API_URL: ${{ vars.API_URL_MOBILE }}
+        run: |
+          [[ $API_URL == https://* ]] || { echo "::error::Variable API_URL_MOBILE absente ou pas en https:// : publication refusée"; exit 1; }
       - name: Clé de signature
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
