@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, Param, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, Headers, NotFoundException, Param, ParseUUIDPipe, Post, Req, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Request, Response } from 'express';
 import { Public } from '../../common/auth';
@@ -14,6 +14,48 @@ export class PaymentsController {
   async webhook(@Param('provider') provider: string, @Headers() headers: Record<string, any>, @Req() req: Request & { rawBody?: Buffer }, @Body() body: any) {
     await this.payments.handleWebhook(provider, headers, req.rawBody ?? Buffer.from(JSON.stringify(body ?? {})), body);
     return { received: true };
+  }
+
+  /** Webhook propre à une marque : signature vérifiée avec les identifiants de cette marque */
+  @Public()
+  @Post('webhook/:provider/t/:tenantId')
+  async tenantWebhook(
+    @Param('provider') provider: string,
+    @Param('tenantId', ParseUUIDPipe) tenantId: string,
+    @Headers() headers: Record<string, any>,
+    @Req() req: Request & { rawBody?: Buffer },
+    @Body() body: any,
+  ) {
+    await this.payments.handleWebhook(provider, headers, req.rawBody ?? Buffer.from(JSON.stringify(body ?? {})), body, tenantId);
+    return { received: true };
+  }
+
+  /** Page de paiement servie par l'API : code marchand (USSD) ou script d'agrégateur */
+  @Public()
+  @Get('pay/:reference')
+  async payPage(@Param('reference') ref: string, @Res() res: Response) {
+    const html = await this.payments.hostedPage(ref.replace(/[^\w-]/g, ''));
+    if (!html) throw new NotFoundException('Paiement introuvable');
+    res.set('Cache-Control', 'no-store').type('html').send(html);
+  }
+
+  /** Le client envoie la référence du SMS de l'opérateur (formulaire de la page ou appli) */
+  @Public()
+  @Post('pay/:reference/declare')
+  async declare(@Param('reference') ref: string, @Body() body: { txId?: string; phone?: string }, @Req() req: Request, @Res() res: Response) {
+    const clean = ref.replace(/[^\w-]/g, '');
+    const wantsHtml = String(req.headers['content-type'] ?? '').includes('application/x-www-form-urlencoded');
+    try {
+      const p = await this.payments.declareManual(clean, body?.txId ?? '', body?.phone);
+      if (!wantsHtml) return res.json({ reference: p.reference, status: p.status });
+    } catch (e) {
+      if (!wantsHtml) throw e;
+      const html = await this.payments.hostedPage(clean);
+      if (!html) throw e;
+      const msg = (e as Error).message.replace(/[&<>"']/g, '');
+      return res.status(400).type('html').send(html.replace('<form', `<p class="err">${msg}</p><form`));
+    }
+    res.redirect(303, `../${clean}`);
   }
 
   /** Page de retour après paiement : l'app la détecte et ferme le navigateur intégré */

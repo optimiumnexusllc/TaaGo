@@ -68,4 +68,21 @@ export class CinetPayProvider implements PaymentProvider {
     const ref = body?.cpm_trans_id ?? body?.transaction_id;
     return ref ? { reference: String(ref) } : null;
   }
+
+  async testConnection() {
+    try {
+      const res = await fetch(`${this.c.baseUrl}/payment/check`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apikey: this.c.apiKey, site_id: this.c.siteId, transaction_id: 'verification-connexion' }),
+        signal: AbortSignal.timeout(12000),
+      });
+      const j: any = await res.json().catch(() => ({}));
+      // 608 : champs manquants, 609 : clé API inconnue, 613 : site inconnu
+      if (['608', '609', '613'].includes(String(j.code))) return { ok: false, message: `Identifiants refusés par CinetPay (${j.message ?? j.code})` };
+      return { ok: true, message: 'Clé API et site acceptés par CinetPay' };
+    } catch (e) {
+      return { ok: false, message: `CinetPay injoignable : ${(e as Error).message}` };
+    }
+  }
 }

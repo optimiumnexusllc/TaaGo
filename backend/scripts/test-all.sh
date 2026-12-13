@@ -35,3 +35,4 @@ reset && bash scripts/restart-api.sh && node test/e2e-logistics.js
 reset && bash scripts/restart-api.sh && node test/e2e-cod.js
 reset && bash scripts/restart-api.sh && node test/e2e-v9.js
 reset && bash scripts/restart-api.sh && node test/e2e-auto.js
+reset && bash scripts/restart-api.sh && node test/e2e-payments.js

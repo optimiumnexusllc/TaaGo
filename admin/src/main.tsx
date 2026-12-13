@@ -16,6 +16,7 @@ import Login from './pages/Login';
 import LiveMap from './pages/LiveMap';
 import Payments from './pages/Payments';
 import MerchantPayouts from './pages/MerchantPayouts';
+import PaymentSettings from './pages/PaymentSettings';
 import Services from './pages/Services';
 import Pricing from './pages/Pricing';
 import Promos from './pages/Promos';
@@ -38,6 +39,7 @@ const NAV: [string, IconName, string, string?][] = [
   ['/safety', 'shield', 'Sécurité / SOS'],
   ['/trust', 'lock', 'Confiance & conformité'],
   ['/payments', 'card', 'Paiements', 'Business'],
+  ['/payment-settings', 'plug', 'Moyens de paiement'],
   ['/merchant-payouts', 'coin', 'Reversements commerçants'],
   ['/services', 'bolt', 'Services de proximité'],
   ['/pricing', 'tag', 'Villes & tarifs'],
@@ -141,6 +143,7 @@ function Shell() {
                 <Route path="/drivers/:id" element={<DriverDetail />} />
                 <Route path="/users" element={<Users />} />
                 <Route path="/payments" element={<Payments />} />
+                <Route path="/payment-settings" element={<PaymentSettings />} />
                 <Route path="/merchant-payouts" element={<MerchantPayouts />} />
                 <Route path="/services" element={<Services />} />
                 <Route path="/pricing" element={<Pricing />} />

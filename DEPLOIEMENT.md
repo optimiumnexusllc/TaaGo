@@ -162,7 +162,7 @@ Le bilan ne modifie rien. Il sépare les points **bloquants** des points **conse
 |---|---|
 | Serveur | API et base saines, DNS des deux domaines, certificat HTTPS, mode production, pas de paiement simulé, clé de chiffrement, pare-feu |
 | SMS | Fournisseur choisi et clés présentes (sans eux, les codes de connexion ne partent pas) |
-| Paiements | Pour **chaque** moyen activé sur une marque (Orange Money, Airtel Money, Wave, CinetPay) : clés présentes |
+| Paiements | Pour **chaque** moyen activé sur une marque : connexion du back-office active, en **production** et dont le dernier test a réussi (sinon clés du fichier `.env`) ; fournisseur de secours ; paiements par code marchand en attente depuis plus d'une heure |
 | Envois automatiques | Canal d'envoi de chaque moyen (Wave, versements Airtel, CinetPay Transfert), plafonds, fournisseur de recharges (Reloadly). En son absence, les envois passent par l'équipe |
 | Services de proximité | Quartiers chargés, secret de la passerelle USSD/SMS, **adresses à déclarer chez l'opérateur**, code USSD affiché, données d'exemple (offres de saison, dépôts de gaz, compagnies de cars) à personnaliser |
 | Continuité | Notifications push, sauvegarde de moins de 24 h, copie hors site, espace disque, appels masqués |

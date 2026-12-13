@@ -59,6 +59,8 @@ export enum PaymentMethod {
   WAVE = 'wave',
   MTN_MOMO = 'mtn_momo',
   AIRTEL_MONEY = 'airtel_money',
+  ZAMANI_CASH = 'zamani_cash',
+  SAMA_MONEY = 'sama_money',
   MPESA = 'mpesa',
   CARD = 'card',
   WALLET = 'wallet',
@@ -237,9 +239,16 @@ export const DEFAULT_FEATURES: TenantFeatures = {
 
 export interface PaymentProviderConfig {
   method: PaymentMethod;
-  provider: string; // 'cash' | 'cinetpay' | 'wave' | 'orange_money' | 'mock' ...
+  provider: string; // 'cash' | 'cinetpay' | 'wave' | 'orange_money' | 'moneroo' | 'merchant_code' | 'mock' ...
   enabled: boolean;
   label?: string;
+  /** Fournisseur de secours si le principal est injoignable ou non configuré */
+  fallbackProvider?: string | null;
+  /** Montants acceptés pour ce moyen (au-delà : refus avant tout appel à l'opérateur) */
+  minAmount?: number | null;
+  maxAmount?: number | null;
+  /** Ordre d'affichage dans les apps */
+  sortOrder?: number;
 }
 
 @Entity('tenants')
@@ -844,10 +853,36 @@ export class MerchantPayout {
   @CreateDateColumn() createdAt!: Date;
 }
 
+/**
+ * Connexion d'une marque à un fournisseur de paiement : identifiants propres à la marque,
+ * mode test ou production. Les valeurs secrètes sont chiffrées (AES-256-GCM, même clé que
+ * les pièces d'identité) et ne sont jamais renvoyées au back-office.
+ */
+@Entity('payment_connections')
+@Index('IDX_payment_connections_tenant_provider', ['tenantId', 'provider'], { unique: true })
+export class PaymentConnection {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Index('IDX_payment_connections_tenant') @Column('uuid') tenantId!: string;
+  @Column({ length: 40 }) provider!: string;
+  @Column({ length: 8, default: 'test' }) mode!: 'test' | 'live';
+  @Column({ default: true }) enabled!: boolean;
+  /** Réglages non secrets (Site ID, client ID, numéros marchands…) */
+  @Column('jsonb', { default: {} }) settings!: Record<string, string>;
+  /** Valeurs secrètes, JSON chiffré */
+  @Column('text', { default: '' }) secrets!: string;
+  @Column({ type: 'timestamptz', nullable: true }) lastTestAt?: Date | null;
+  @Column({ type: 'boolean', nullable: true }) lastTestOk?: boolean | null;
+  @Column({ type: 'varchar', length: 300, nullable: true }) lastTestMessage?: string | null;
+  @Column('uuid', { nullable: true }) updatedBy?: string | null;
+  @CreateDateColumn() createdAt!: Date;
+  @UpdateDateColumn() updatedAt!: Date;
+}
+
 export * from './v9';
 import { V9_ENTITIES } from './v9';
 
 export const ALL_ENTITIES = [
+  PaymentConnection,
   ...V9_ENTITIES,
   MerchantTransaction,
   MerchantPayout,

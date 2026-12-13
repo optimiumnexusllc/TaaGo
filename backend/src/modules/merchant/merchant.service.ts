@@ -177,7 +177,7 @@ export class MerchantService {
         .where('p.userId = :u AND p.auto = true AND p.status IN (:...s) AND p.processedAt >= :d', { u: p.userId, s: ['paid', 'processing'], d: since }).getRawOne();
       if (Number(sum) + p.amount > dailyMax) return this.toTeam(p, "Plafond journalier d'envois automatiques atteint pour ce commerçant : validation par l'équipe");
     }
-    if (!this.payments.payoutProviderFor(tenant, p.method)) return this.toTeam(p, 'Envoi automatique non configuré pour ce moyen de paiement');
+    if (!(await this.payments.payoutProviderFor(tenant, p.method))) return this.toTeam(p, 'Envoi automatique non configuré pour ce moyen de paiement');
     const claim = await repo.update({ id: p.id, status: 'pending' }, { status: 'processing', auto: true, attempts: p.attempts + 1, processedAt: new Date(), failureReason: null });
     if (!claim.affected) return repo.findOneBy({ id });
     const claimed = await repo.findOneByOrFail({ id });

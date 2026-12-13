@@ -67,7 +67,8 @@ export class TenantsService {
       map: { tilesUrl: process.env.MAP_TILES_URL ?? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png' },
       paymentMethods: t.paymentProviders
         .filter((p) => p.enabled)
-        .map((p) => ({ method: p.method, label: p.label ?? p.method })),
+        .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+        .map((p) => ({ method: p.method, label: p.label ?? p.method, minAmount: p.minAmount ?? null, maxAmount: p.maxAmount ?? null })),
       cities: cities.map((c) => ({
         id: c.id,
         name: c.name,
