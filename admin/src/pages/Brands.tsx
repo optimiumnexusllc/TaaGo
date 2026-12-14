@@ -122,6 +122,7 @@ export default function Brands() {
               ))}
               <Field label="Validité d’un selfie chauffeur (heures)"><input type="number" min={1} max={168} value={t.selfieValidityHours ?? 12} onChange={(e) => setT({ ...t, selfieValidityHours: Number(e.target.value) })} /></Field>
               <Field label="Prix proposé minimum (% du prix recommandé)"><input type="number" value={t.negotiationMinPct} onChange={(e) => setT({ ...t, negotiationMinPct: Number(e.target.value) })} /></Field>
+              <Field label="Supplément carburant (%, 0 à 30, affiché à part dans le devis)"><input type="number" min={0} max={30} value={t.fuelSurchargePct ?? 0} onChange={(e) => setT({ ...t, fuelSurchargePct: Number(e.target.value) })} /></Field>
             </div>
           </div>
           <div className="card">

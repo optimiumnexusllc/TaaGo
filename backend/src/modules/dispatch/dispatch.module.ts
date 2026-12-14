@@ -1,10 +1,10 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { Driver, Ride, Tenant, User } from '../../database/entities';
+import { City, Driver, Ride, Tenant, User } from '../../database/entities';
 import { DispatchService } from './dispatch.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Ride, Driver, User, Tenant])],
+  imports: [TypeOrmModule.forFeature([Ride, Driver, User, Tenant, City])],
   providers: [DispatchService],
   exports: [DispatchService],
 })

@@ -146,9 +146,14 @@ const login = async (phone, app) => { await call('POST', '/auth/otp/request', { 
   // ---------- suppression et remise en état
   e = await fails(() => call('DELETE', `/admin/payment-settings/connections/merchant_code${q}`, null, admin));
   ok(e && e.status === 400 && /changez d'abord/.test(e.body), 'connexion utilisée par un moyen actif : suppression refusée');
-  await call('PUT', `/admin/payment-settings/methods${q}`, { methods: original }, admin);
+  // Sama Money, Coris Money et Wizall passent par le code marchand, d'autres par Moneroo en secours :
+  // on les détache le temps de supprimer les connexions de test, puis on rétablit les moyens d'origine
+  const tmp = ['moneroo', 'merchant_code'];
+  const detached = original.map((m) => (tmp.includes(m.provider) ? { ...m, enabled: false, fallbackProvider: null } : tmp.includes(m.fallbackProvider) ? { ...m, fallbackProvider: null } : m));
+  await call('PUT', `/admin/payment-settings/methods${q}`, { methods: detached }, admin);
   await call('DELETE', `/admin/payment-settings/connections/merchant_code${q}`, null, admin);
   await call('DELETE', `/admin/payment-settings/connections/moneroo${q}`, null, admin);
+  await call('PUT', `/admin/payment-settings/methods${q}`, { methods: original }, admin);
   ov = await call('GET', `/admin/payment-settings${q}`, null, admin);
   ok(!ov.connections.some((x) => ['moneroo', 'merchant_code'].includes(x.provider)), 'connexions supprimées, moyens d’origine rétablis');
   console.log(`\n${n} vérifications « paramétrage des paiements » réussies`);

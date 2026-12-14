@@ -128,6 +128,17 @@ class _RideScreenState extends State<RideScreen> {
     }
   }
 
+  Future<void> _retryPayment() async {
+    try {
+      final p = await Api.I.post('/rides/${_ride.id}/pay', {});
+      if (!mounted) return;
+      setState(() => _payment = Map<String, dynamic>.from(p as Map));
+      await _openPayment();
+    } catch (e) {
+      if (mounted) toast(context, e.toString());
+    }
+  }
+
   Future<void> _openPayment() async {
     final url = _payment?['checkoutUrl'] as String?;
     if (url != null) await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
@@ -365,7 +376,13 @@ class _RideScreenState extends State<RideScreen> {
       if (_ride.paymentMethod != 'cash' && !paid) ...[
         const SizedBox(height: 8),
         FilledButton(onPressed: _payment != null ? _openPayment : _refresh, child: Text(_payment != null ? tr('pay') : 'Vérifier le paiement')),
-        const Text('Si le paiement échoue, vous pouvez payer le chauffeur en espèces.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Colors.black54)),
+        // paiement refusé ou expiré : nouvelle demande (indispensable quand les espèces ne sont pas acceptées)
+        TextButton(onPressed: _retryPayment, child: const Text('Relancer le paiement')),
+        // repli en espèces seulement si la marque les accepte (désactivées par défaut au Niger)
+        if (widget.config.paymentMethods.any((m) => m.method == 'cash'))
+          const Text('Si le paiement échoue, vous pouvez payer le chauffeur en espèces.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Colors.black54))
+        else
+          const Text('Si le paiement échoue, réessayez ou choisissez un autre portefeuille mobile.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Colors.black54)),
       ],
       if (paid && _ride.paymentMethod != 'cash') const Text('Paiement reçu ✔', textAlign: TextAlign.center, style: TextStyle(color: Colors.green)),
       if (widget.config.features.tips && !_tipped && (_ride.raw['tip'] ?? 0) == 0) ...[

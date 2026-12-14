@@ -79,6 +79,7 @@ export function Status({ s }: { s: string }) {
 export const PAY_LABEL: Record<string, string> = {
   cash: 'Espèces', orange_money: 'Orange Money', moov_money: 'Moov Money', wave: 'Wave', mtn_momo: 'MTN MoMo',
   airtel_money: 'Airtel Money', zamani_cash: 'Zamani Cash', sama_money: 'Sama Money', mpesa: 'M-Pesa', card: 'Carte', wallet: 'Portefeuille',
+  coris_money: 'Coris Money', wizall: 'Wizall Money',
 };
 
 export function Pager({ total, offset, limit, onChange }: { total: number; offset: number; limit: number; onChange: (o: number) => void }) {

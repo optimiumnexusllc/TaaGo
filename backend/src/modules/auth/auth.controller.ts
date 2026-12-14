@@ -23,7 +23,7 @@ export class AuthController {
   @ApiHeader({ name: 'X-Tenant', required: true })
   @Post('otp/request')
   request(@TenantSlug() slug: string, @Body() dto: RequestOtpDto) {
-    return this.auth.requestOtp(slug, dto.phone);
+    return this.auth.requestOtp(slug, dto.phone, dto.channel);
   }
 
   @Public()

@@ -6,6 +6,7 @@ import { AuthUser, CurrentUser, Roles, scopeTenant } from '../../common/auth';
 import { UserRole } from '../../database/entities';
 import { PaymentsModule } from '../payments/payments.module';
 import { MerchantService } from './merchant.service';
+import { CodApiController, CodPageController } from './cod-page.controller';
 
 class PayoutDto {
   @Type(() => Number) @IsInt() @Min(1000) @Max(50_000_000) amount!: number;
@@ -30,6 +31,10 @@ class MerchantController {
   @Post('me/merchant/payouts') payout(@CurrentUser() u: AuthUser, @Body() dto: PayoutDto) {
     return this.merchant.requestPayout(u, dto);
   }
+  /** Le livreur renvoie au destinataire le lien de paiement mobile money du colis */
+  @Roles(UserRole.DRIVER) @Post('rides/:id/cod-link') codLink(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.merchant.resendCodLink(u, id);
+  }
   @Roles(UserRole.ADMIN, UserRole.SUPPORT) @Get('admin/merchant-payouts') list(@CurrentUser() u: AuthUser, @Query('status') status?: string, @Query('tenantId') t?: string) {
     return this.merchant.list(scopeTenant(u, t), status);
   }
@@ -44,5 +49,5 @@ class MerchantController {
 
 /** Paiement à la livraison (contre-remboursement) et soldes commerçants */
 @Global()
-@Module({ imports: [PaymentsModule], controllers: [MerchantController], providers: [MerchantService], exports: [MerchantService] })
+@Module({ imports: [PaymentsModule], controllers: [MerchantController, CodApiController, CodPageController], providers: [MerchantService], exports: [MerchantService] })
 export class MerchantModule {}

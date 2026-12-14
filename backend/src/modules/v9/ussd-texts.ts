@@ -25,6 +25,7 @@ interface Texts {
   noPlaces: string;
   badPhone: string;
   langSaved: string;
+  payWith: string;
   status: Record<string, string>;
 }
 
@@ -49,6 +50,7 @@ export const USSD_TEXT: Record<UssdLang, Texts> = {
     noPlaces: 'Aucun quartier configuré.',
     badPhone: 'Numéro invalide.',
     langSaved: 'Langue enregistrée.',
+    payWith: 'Payer avec :',
     status: { scheduled: 'Course réservée', searching: 'Recherche d’un chauffeur', accepted: 'Chauffeur en route', arrived: 'Chauffeur arrivé', in_progress: 'Course en cours' },
   },
   bm: {
@@ -71,6 +73,7 @@ export const USSD_TEXT: Record<UssdLang, Texts> = {
     noPlaces: 'Yɔrɔw ma labɛn fɔlɔ.',
     badPhone: 'Nimɔrɔ tɛ bɛn.',
     langSaved: 'Kan sugandira.',
+    payWith: 'I bɛ sara ni :',
     status: { scheduled: 'Taama labɛnna', searching: 'Mobilibolila bɛ ɲinina', accepted: 'Mobilibolila bɛ na', arrived: 'Mobilibolila sera', in_progress: 'Taama bɛ taa' },
   },
   ha: {
@@ -93,6 +96,7 @@ export const USSD_TEXT: Record<UssdLang, Texts> = {
     noPlaces: 'Babu unguwanni tukuna.',
     badPhone: 'Lamba ba daidai ba.',
     langSaved: 'An ajiye harshe.',
+    payWith: 'Biya da :',
     status: { scheduled: 'An tsara tafiya', searching: 'Ana neman direba', accepted: 'Direba yana zuwa', arrived: 'Direba ya iso', in_progress: 'Ana tafiya' },
   },
   dje: {
@@ -115,6 +119,7 @@ export const USSD_TEXT: Record<UssdLang, Texts> = {
     noPlaces: 'Kwaara kul mana hanse jina.',
     badPhone: 'Nimero si boori.',
     langSaved: 'Šenno jisandi.',
+    payWith: 'Bana nda :',
     status: { scheduled: 'Dira hanse', searching: 'I goono ga šofer ceeci', accepted: 'Šofer goono ga kaa', arrived: 'Šofer to', in_progress: 'Dira goono ga te' },
   },
 };

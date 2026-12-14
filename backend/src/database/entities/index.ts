@@ -61,6 +61,8 @@ export enum PaymentMethod {
   AIRTEL_MONEY = 'airtel_money',
   ZAMANI_CASH = 'zamani_cash',
   SAMA_MONEY = 'sama_money',
+  CORIS_MONEY = 'coris_money',
+  WIZALL = 'wizall',
   MPESA = 'mpesa',
   CARD = 'card',
   WALLET = 'wallet',
@@ -200,6 +202,8 @@ export interface CargoExtras {
   insurance: number;
   /** Offre de saison (unités × prix unitaire) */
   season?: number;
+  /** Supplément carburant (pourcentage du trajet fixé par la marque) */
+  fuel?: number;
   total: number;
 }
 
@@ -285,6 +289,8 @@ export class Tenant {
   @Column('jsonb', { default: DEFAULT_FEATURES }) features!: TenantFeatures;
   /** Prix minimum qu'un passager peut proposer, en % du prix recommandé */
   @Column({ type: 'int', default: 70 }) negotiationMinPct!: number;
+  /** Supplément carburant (%), affiché à part dans le devis : périodes de pénurie, 0 = aucun */
+  @Column({ type: 'int', default: 0 }) fuelSurchargePct!: number;
   /** Crédit offert au parrain quand son filleul termine sa 1re course */
   @Column({ type: 'int', default: 500 }) referralRewardPassenger!: number;
   /** Prime au chauffeur parrain quand le filleul chauffeur atteint N courses */
@@ -462,6 +468,8 @@ export class Driver {
   @Column({ nullable: true }) vehicleColor?: string;
   @Column({ nullable: true }) vehiclePlate?: string;
   @Column({ type: 'int', nullable: true }) vehicleYear?: number;
+  /** Cylindrée de la moto (cm³) : au Mali, 125 cm³ et plus interdits hors des grandes agglomérations */
+  @Column({ type: 'int', nullable: true }) vehicleEngineCc?: number | null;
   @Column('jsonb', { default: [] }) documents!: DriverDocument[];
   @Column({ type: 'int', default: 0 }) walletBalance!: number;
   /** Forfait sans commission actif jusqu'à cette date */

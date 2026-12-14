@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsDateString, IsEnum, IsIn, IsInt, IsLatitude, IsLongitude, IsNumber, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsDateString, IsEnum, IsIn, IsInt, IsLatitude, IsLongitude, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { PaymentMethod } from '../../database/entities';
 
 export class DriverOnboardingDto {
@@ -16,6 +16,8 @@ export class DriverOnboardingDto {
   @IsOptional() @IsString() vehicleColor?: string;
   @IsOptional() @IsString() vehiclePlate?: string;
   @IsOptional() @IsInt() vehicleYear?: number;
+  /** Cylindrée de la moto en cm³ (obligatoire au Mali pour rouler hors agglomération) */
+  @IsOptional() @IsInt() @Min(49) @Max(1500) vehicleEngineCc?: number;
   @IsOptional() @IsString() payoutPhone?: string;
   @IsOptional() @IsEnum(PaymentMethod) payoutMethod?: PaymentMethod;
 }
