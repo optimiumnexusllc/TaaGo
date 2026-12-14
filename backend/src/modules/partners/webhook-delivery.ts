@@ -26,7 +26,8 @@ const IPV6_BRACKETS = /^\[|\]$/g;
 
 /** Plages jamais jointes : privées, boucle locale, liaison locale (dont 169.254.169.254), partagées, multidiffusion */
 const BLOCKED_V4 = ['0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12', '192.0.0.0/24', '192.168.0.0/16', '198.18.0.0/15', '224.0.0.0/4', '240.0.0.0/4'];
-const BLOCKED_V6 = ['::/128', '::1/128', 'fc00::/7', 'fe80::/10', 'ff00::/8', '64:ff9b::/96'];
+// ::/96 (IPv4 « compatible »), 2002::/16 (6to4), 2001::/32 (Teredo), 100::/64 (rejet) : routes de transition vers des IPv4 internes
+const BLOCKED_V6 = ['::/96', '2002::/16', '2001::/32', '100::/64', '::1/128', 'fc00::/7', 'fe80::/10', 'ff00::/8', '64:ff9b::/96'];
 const IPV4 = 4;
 const V4_MAPPED_PREFIX = '::ffff:';
 // Deux listes séparées : une liste IPv6 qui contiendrait ::ffff:0:0/96 bloquerait aussi toute adresse IPv4.

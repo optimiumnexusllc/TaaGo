@@ -38,12 +38,28 @@ test('aucune connexion vers une adresse refusée', async () => {
   assert.equal(r.status, null);
 });
 
+// Redis en mémoire : get / incr / decr / expire, chaque appel rend la main (comme un vrai aller-retour réseau)
+const fakeRedis = (store) => ({
+  get: async (k) => store.get(k) ?? null,
+  incr: async (k) => { await null; store.set(k, (Number(store.get(k)) || 0) + 1); return store.get(k); },
+  decr: async (k) => { store.set(k, (Number(store.get(k)) || 0) - 1); return store.get(k); },
+  expire: async () => 1,
+});
+
 test('code : 5 erreurs en une heure puis blocage, même avec le bon code', async () => {
   const store = new Map();
-  const redis = { get: async (k) => store.get(k) ?? null, incr: async (k) => { store.set(k, (Number(store.get(k)) || 0) + 1); return store.get(k); }, expire: async () => 1 };
+  const redis = fakeRedis(store);
   await checkCodeWithLimit(redis, 'x', '1234', '1234', 'faux');
   for (let i = 0; i < 5; i++) await assert.rejects(checkCodeWithLimit(redis, 'x', '0000', '1234', 'faux'), /faux/);
   await assert.rejects(checkCodeWithLimit(redis, 'x', '1234', '1234', 'faux'), (e) => e.getResponse().code === 'CODE_LOCKED');
+});
+
+test('code : 50 essais simultanés, au plus 5 comparés (le compteur passe avant la comparaison)', async () => {
+  const store = new Map();
+  const redis = fakeRedis(store);
+  const results = await Promise.allSettled(Array.from({ length: 50 }, (_, i) => checkCodeWithLimit(redis, 'y', String(1000 + i), '9999', 'faux')));
+  const wrong = results.filter((r) => r.status === 'rejected' && r.reason.getResponse().code === 'CODE_WRONG').length;
+  assert.equal(wrong, 5);
 });
 
 test('dossier chauffeur : ce qui manque, qui doit agir', () => {

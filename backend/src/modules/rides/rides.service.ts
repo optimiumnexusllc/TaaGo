@@ -1006,7 +1006,7 @@ export class RidesService {
     if (to.startsWith('cancelled') || to === RideStatus.COMPLETED) await this.dispatch.release(ride);
     await this.broadcast(ride);
     // système du commerçant ou de l'expéditeur (webhook signé), en arrière-plan
-    if (ride.serviceType !== 'ride' || ride.merchantId) this.partners.rideChanged(ride);
+    this.partners.rideChanged(ride);
   }
 
   private async broadcast(ride: Ride) {

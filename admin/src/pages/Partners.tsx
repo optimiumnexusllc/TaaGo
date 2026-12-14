@@ -16,7 +16,7 @@ const KIND: Record<string, string> = {
 /** Ce que crée une validation : le reste se configure ensuite dans « Services de proximité » ou « Équipe » */
 const ON_APPROVE: Record<string, string> = {
   relay_point: 'crée le point relais (visible dans l’app du candidat)',
-  fleet: 'crée le parc ; créez ensuite son accès au back-office dans Équipe',
+  fleet: 'crée le parc ; créez ensuite son compte « Gestionnaire de parc » dans Équipe, puis renseignez son e-mail dans le parc',
   vendor: 'ajoutez ensuite ses articles dans Services > Catalogue',
   line_operator: 'créez ensuite ses lignes et départs dans Services',
   school_transport: 'créez ensuite ses circuits dans Services > Scolaire',
@@ -53,15 +53,23 @@ export default function Partners() {
       ? `Valider « ${a.businessName} » (${KIND[a.kind]}) : ${ON_APPROVE[a.kind] ?? ''}.\nMessage au candidat (facultatif) ?`
       : 'Motif du refus (envoyé au candidat) ?');
     if (note === null) return;
-    if (decision === 'rejected' && !note.trim()) return;
+    if (decision === 'rejected' && !note.trim()) { alert('Le motif du refus est obligatoire : il est envoyé au candidat.'); return; }
     const body: Record<string, unknown> = { decision, note: note.trim() || undefined };
     if (decision === 'approved' && a.kind === 'relay_point') {
       const fee = prompt('Rémunération par colis remis (laisser vide : valeur par défaut) ?');
-      if (fee && Number.isInteger(Number(fee))) body.feePerParcel = Number(fee);
+      if (fee && fee.trim()) {
+        const n = Number(fee.replace(/\s/g, ''));
+        if (!Number.isInteger(n) || n < 0) { alert('Rémunération : un nombre entier, sans virgule.'); return; }
+        body.feePerParcel = n;
+      }
     }
     if (decision === 'approved' && a.kind === 'fleet') {
       const pct = prompt('Part du revenu des chauffeurs reversée au parc, en % (0 à 50) ?', '0');
-      if (pct && !isNaN(Number(pct))) body.shareBps = Math.round(Number(pct) * BPS_PER_PERCENT);
+      if (pct && pct.trim()) {
+        const n = Number(pct.replace(',', '.'));
+        if (isNaN(n) || n < 0 || n > 50) { alert('Part du parc : un pourcentage entre 0 et 50.'); return; }
+        body.shareBps = Math.round(n * BPS_PER_PERCENT);
+      }
     }
     await api(`/admin/partner-applications/${a.id}/decision`, { method: 'POST', body }).catch((e) => alert(e.message));
     reload();

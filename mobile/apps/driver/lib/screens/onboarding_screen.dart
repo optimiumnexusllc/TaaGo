@@ -41,11 +41,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   Future<void> _pickDate(String? current, void Function(String) set) async {
     final now = DateTime.now();
-    final d = await showDatePicker(context: context, firstDate: now.subtract(const Duration(days: 30)), lastDate: DateTime(now.year + 15), initialDate: current != null ? DateTime.parse(current) : now.add(const Duration(days: 365)));
+    final first = now.subtract(const Duration(days: 30));
+    final last = DateTime(now.year + 15);
+    // date déjà passée (permis expiré) ou illisible : on propose dans un an, sinon le calendrier refuse de s'ouvrir
+    final known = current == null ? null : DateTime.tryParse(current);
+    final initial = known != null && !known.isBefore(first) && !known.isAfter(last) ? known : now.add(const Duration(days: 365));
+    final d = await showDatePicker(context: context, firstDate: first, lastDate: last, initialDate: initial);
     if (d != null) setState(() => set(d.toIso8601String().substring(0, 10)));
   }
   late final Set<String> _classes = Set<String>.from(widget.driver['vehicleClassCodes'] ?? []);
-  late String? _cityId = widget.driver['cityId'] ?? widget.config.cities.first.id;
+  late String? _cityId = widget.driver['cityId'] ?? (widget.config.cities.isEmpty ? null : widget.config.cities.first.id);
   bool _busy = false;
 
   List<dynamic> get _documents => widget.driver['documents'] ?? [];
@@ -116,7 +121,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   @override
   Widget build(BuildContext context) {
     final status = widget.driver['status'];
-    final city = widget.config.cities.firstWhere((c) => c.id == _cityId, orElse: () => widget.config.cities.first);
+    final cities = widget.config.cities;
+    final city = cities.isEmpty ? null : cities.firstWhere((c) => c.id == _cityId, orElse: () => cities.first);
     return Scaffold(
       appBar: AppBar(title: const Text('Mon dossier chauffeur'), actions: [IconButton(onPressed: () => Api.I.logout(), icon: const Icon(Icons.logout))]),
       body: ListView(padding: const EdgeInsets.all(16), children: [
@@ -157,7 +163,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
         const SizedBox(height: 16),
         const Text('Véhicule', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-        Wrap(spacing: 8, children: city.classes.map((v) => FilterChip(label: Text(v.name), selected: _classes.contains(v.code), onSelected: (s) => setState(() => s ? _classes.add(v.code) : _classes.remove(v.code)))).toList()),
+        Wrap(spacing: 8, children: (city?.classes ?? const []).map((v) => FilterChip(label: Text(v.name), selected: _classes.contains(v.code), onSelected: (s) => setState(() => s ? _classes.add(v.code) : _classes.remove(v.code)))).toList()),
         const SizedBox(height: 8),
         for (final k in ['vehicleMake', 'vehicleModel', 'vehicleColor', 'vehiclePlate', 'licenseNumber'])
           Padding(

@@ -94,7 +94,8 @@ export class FleetPayoutController {
     if (!res.affected) throw new BadRequestException({ message: 'Montant supérieur à la part disponible du parc', code: 'FLEET_BALANCE' });
     await this.ds.getRepository(AuditLog).save({ tenantId: fleet.tenantId, actorId: u.sub, action: 'fleet.payout', entity: 'fleet', entityId: id, data: { amount: dto.amount, reference: dto.reference.trim() } });
     const manager = fleet.managerUserId ? await this.ds.getRepository(User).findOneBy({ id: fleet.managerUserId }) : null;
-    if (manager?.phone) await this.notifications.sendSms(manager.phone, `Reversement de ${dto.amount} à votre parc « ${fleet.name} » (réf. ${dto.reference.trim()}).`).catch(() => undefined);
+    const to = manager?.phone ?? fleet.phone;
+    if (to) await this.notifications.sendSms(to, `Reversement de ${dto.amount} à votre parc « ${fleet.name} » (réf. ${dto.reference.trim()}).`).catch(() => undefined);
     return this.ds.getRepository(Fleet).findOneByOrFail({ id });
   }
 }

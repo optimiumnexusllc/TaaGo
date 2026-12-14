@@ -81,6 +81,15 @@ export class TrustService {
     if (!body.resolution?.trim()) throw new BadRequestException('Expliquez la décision (elle est envoyée à la personne)');
     const refund = body.status === 'accepted' ? Math.max(0, Math.round(body.refundAmount ?? 0)) : 0;
     if (refund > 500_000) throw new BadRequestException('Montant trop élevé : traitez-le manuellement');
+    if (refund) {
+      // même plafond qu'un crédit manuel pour l'admin d'une marque ; jamais plus que la course contestée
+      const cap = Number(process.env.ADMIN_WALLET_CREDIT_MAX ?? 50000);
+      if (admin.role !== 'superadmin' && refund > cap) throw new BadRequestException({ message: `Remboursement au-delà de ${cap} : à faire valider par le superadmin`, code: 'REFUND_CAP' });
+      const open = await this.disputes.findOneBy({ id });
+      const ride = open?.rideId ? await this.ds.getRepository(Ride).findOneBy({ id: open.rideId }) : null;
+      const paid = ride ? (ride.finalFare ?? ride.estimatedFare ?? 0) + (ride.codAmount ?? 0) : null;
+      if (paid !== null && refund > paid) throw new BadRequestException({ message: `Remboursement supérieur au montant de la course (${paid})`, code: 'REFUND_ABOVE_FARE' });
+    }
     // mise à jour conditionnelle : une contestation n'est jamais remboursée deux fois
     const res = await this.disputes.update(
       { id, status: 'open', ...(admin.role !== 'superadmin' && { tenantId: admin.tenantId! }) },
@@ -189,7 +198,8 @@ export class TrustService {
     if (!body.reference?.trim()) throw new BadRequestException('Référence de la vérification requise (réponse de l’autorité)');
     const date = (v?: string) => {
       if (v === undefined) return undefined;
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || isNaN(Date.parse(v))) throw new BadRequestException('Date invalide (AAAA-MM-JJ)');
+      // aller-retour : « 2026-02-31 » (accepté puis décalé au 3 mars par Date.parse) est refusé
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || isNaN(Date.parse(v)) || new Date(v).toISOString().slice(0, 10) !== v) throw new BadRequestException('Date invalide (AAAA-MM-JJ)');
       return v;
     };
     const patch: Partial<Driver> = {
@@ -203,6 +213,9 @@ export class TrustService {
       ...(body.insuranceExpiry !== undefined && { insuranceExpiry: date(body.insuranceExpiry) }),
     };
     if (body.result === 'verified' && !(patch.licenseExpiry ?? d.licenseExpiry)) throw new BadRequestException('Date d’expiration du permis requise');
+    if (body.result === 'verified' && (patch.licenseExpiry ?? d.licenseExpiry)! < new Date().toISOString().slice(0, 10)) {
+      throw new BadRequestException({ message: 'Permis expiré : il ne peut pas être déclaré vérifié', code: 'LICENSE_EXPIRED' });
+    }
     await this.drivers.update({ id: d.id }, patch);
     await this.ds.getRepository(AuditLog).save({ tenantId: d.tenantId, actorId: admin.sub, action: `license.${body.result}`, entity: 'driver', entityId: d.id, data: { reference: patch.licenseVerifiedRef } });
     if (body.result === 'rejected') {

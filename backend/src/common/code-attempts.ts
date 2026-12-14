@@ -12,12 +12,16 @@ const WINDOW_S = 3600;
  */
 export const checkCodeWithLimit = async (redis: Redis, scope: string, given: string | undefined, expected: string | null | undefined, wrongMessage: string): Promise<void> => {
   const key = `codefail:${scope}`;
-  const failures = Number(await redis.get(key)) || 0;
-  if (failures >= MAX_WRONG) {
-    throw new BadRequestException({ message: 'Trop d’essais : code bloqué pendant une heure. Contactez le support.', code: 'CODE_LOCKED' });
-  }
-  if (expected && String(given ?? '') === expected) return;
+  // l'essai est compté AVANT la comparaison (INCR atomique) : des requêtes simultanées ne lisent pas toutes « 0 erreur »
   const n = await redis.incr(key);
   if (n === 1) await redis.expire(key, WINDOW_S);
+  if (n > MAX_WRONG) {
+    throw new BadRequestException({ message: 'Trop d’essais : code bloqué pendant une heure. Contactez le support.', code: 'CODE_LOCKED' });
+  }
+  if (expected && String(given ?? '') === expected) {
+    // essai réussi : il ne compte pas comme une erreur
+    await redis.decr(key);
+    return;
+  }
   throw new BadRequestException({ message: wrongMessage, code: 'CODE_WRONG', attemptsLeft: Math.max(0, MAX_WRONG - n) });
 };

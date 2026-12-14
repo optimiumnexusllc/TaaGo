@@ -127,6 +127,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   ok(e && e.status === 403, 'le gestionnaire ne voit pas le reste du back-office');
   e = await fails(() => call('POST', `/admin/fleets/${fleetDone.resourceId}/payout`, { amount: 5000, reference: 'OM-123' }, admin));
   ok(e && code(e) === 'FLEET_BALANCE', 'reversement au parc plafonné à sa part disponible');
+  e = await fails(() => call('PATCH', `/admin/fleets/${fleetDone.resourceId}`, { shareBps: 12000 }, admin));
+  ok(e && code(e) === 'FLEET_SHARE', 'part de parc au-delà de 50 % refusée (le chauffeur ne peut pas être débité)');
+  await call('PATCH', `/admin/fleets/${fleetDone.resourceId}`, { walletBalance: 999999 }, admin);
+  const after = (await call('GET', `/admin/fleets?tenantId=${t.id}`, null, admin)).find((f) => f.id === fleetDone.resourceId);
+  ok(after.walletBalance === 0, 'le solde d’un parc ne se modifie pas depuis la fiche');
+  const foreignFleet = (await call('GET', '/admin/fleets', null, admin)).find((f) => f.tenantId !== t.id);
+  if (foreignFleet) {
+    e = await fails(() => call('PATCH', `/admin/drivers/${d.driver.id}`, { fleetId: foreignFleet.id }, admin));
+    ok(e && code(e) === 'FOREIGN_REF', 'chauffeur rattaché au parc d’une autre marque : refusé');
+  }
 
   // ================================================================ services : cloisonnement et invitation
   const otherCity = (await call('GET', '/admin/cities', null, admin)).find((x) => x.tenantId === other.id);

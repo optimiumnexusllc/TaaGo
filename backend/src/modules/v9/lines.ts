@@ -213,8 +213,13 @@ export class LinesService {
     if (status === 'departed') await this.ds.getRepository(SeatBooking).update({ departureId: id, status: 'booked' }, { status: 'no_show' });
     if (status === 'cancelled') {
       const bookings = await this.ds.getRepository(SeatBooking).find({ where: { departureId: id, status: 'booked' } });
+      // billets déjà payés en ligne : à rembourser, et l'équipe est alertée (comme pour un paiement arrivé trop tard)
+      await this.ds.getRepository(SeatBooking).update({ departureId: id, status: 'booked', paymentStatus: 'paid' }, { status: 'cancelled', paymentStatus: 'refund_due' });
       await this.ds.getRepository(SeatBooking).update({ departureId: id, status: 'booked' }, { status: 'cancelled' });
-      for (const b of bookings) this.rt.toUser(b.userId, 'seat:cancelled', { bookingId: b.id });
+      for (const b of bookings) {
+        this.rt.toUser(b.userId, 'seat:cancelled', { bookingId: b.id, refundDue: b.paymentStatus === 'paid' });
+        if (b.paymentStatus === 'paid') this.rt.toAdmins(dep.tenantId, 'seat:refund_due', { bookingId: b.id });
+      }
     }
     if (status === 'arrived') {
       // les colis chargés sur ce car arrivent : SMS au destinataire avec son code

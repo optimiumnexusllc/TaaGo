@@ -7,6 +7,7 @@ import { AuthUser } from '../../common/auth';
 import { openText, sealText } from '../../common/crypto-box';
 import {
   AuditLog,
+  City,
   Fleet,
   PARTNER_KINDS,
   PartnerApplication,
@@ -108,6 +109,10 @@ export class PartnersService {
     if (input.kind === 'relay_point' && (input.lat == null || input.lng == null)) {
       throw new BadRequestException({ message: 'Point relais : indiquez son emplacement sur la carte', code: 'LOCATION_REQUIRED' });
     }
+    // la ville doit appartenir à la marque du candidat (elle est recopiée telle quelle à la validation)
+    if (input.cityId && !(await this.ds.getRepository(City).exists({ where: { id: input.cityId, tenantId: user.tenantId } }))) {
+      throw new BadRequestException({ message: 'Ville inconnue', code: 'FOREIGN_REF' });
+    }
     const details = Object.fromEntries(
       Object.entries(input.details ?? {})
         .slice(0, DETAIL_KEYS_MAX)
@@ -169,7 +174,7 @@ export class PartnersService {
         resource = { type: 'relay-point', id: rp.id };
       }
       if (input.decision === 'approved' && app.kind === 'fleet') {
-        const fleet = await m.save(m.create(Fleet, { tenantId: app.tenantId, name: app.businessName, managerUserId: app.userId, phone: user.phone, shareBps: input.shareBps ?? 0, active: true }));
+        const fleet = await m.save(m.create(Fleet, { tenantId: app.tenantId, name: app.businessName, phone: user.phone, shareBps: input.shareBps ?? 0, active: true }));
         resource = { type: 'fleet', id: fleet.id };
       }
       await m.update(PartnerApplication, { id }, {
@@ -179,7 +184,8 @@ export class PartnersService {
       await m.save(m.create(AuditLog, { tenantId: app.tenantId, actorId: admin.sub, action: `partner.${input.decision}`, entity: 'partner_application', entityId: id, data: { kind: app.kind, resource } }));
       return { app: await m.findOneByOrFail(PartnerApplication, { id }), user };
     });
-    await this.notifyDecision(result.app, result.user);
+    // la décision est enregistrée : un échec d'envoi de l'avis ne doit pas renvoyer une erreur à l'équipe
+    await this.notifyDecision(result.app, result.user).catch((e: Error) => this.log.warn(`Avis de décision ${result.app.id} : ${e.message}`));
     return result.app;
   }
 
@@ -233,6 +239,8 @@ export class PartnersService {
 
   /** Événement d'une course : vers le commerçant ou l'expéditeur, s'il a un webhook */
   rideChanged(ride: Pick<Ride, 'id' | 'tenantId' | 'status' | 'serviceType' | 'merchantId' | 'passengerId' | 'codAmount' | 'finalFare' | 'estimatedFare' | 'currency'>): void {
+    // seules les courses de partenaires (colis, fret, commerçant) intéressent un système externe
+    if (ride.serviceType === 'ride' && !ride.merchantId) return;
     const event = RIDE_EVENTS[ride.status];
     if (!event) return;
     this.emit(ride.merchantId ?? ride.passengerId, event, {
@@ -264,7 +272,17 @@ export class PartnersService {
     const failures = await this.record(w, r.ok, r.detail);
     if (r.ok || failures === null) return;
     const delay: number | undefined = RETRY_DELAYS_MS[n as 0 | 1];
-    if (delay !== undefined) setTimeout(() => void this.attempt(w, event, data, n + 1), delay).unref();
+    if (delay !== undefined) setTimeout(() => void this.retry(w.id, event, data, n + 1), delay).unref();
+  }
+
+  /** Nouvelle tentative : relit l'abonnement (pause, nouvelle adresse) ; une erreur est journalisée, jamais remontée au processus */
+  private async retry(webhookId: string, event: WebhookEvent, data: Record<string, unknown>, n: number): Promise<void> {
+    try {
+      const w = await this.ds.getRepository(PartnerWebhook).findOne({ where: { id: webhookId, active: true } });
+      if (w && w.events.includes(event)) await this.attempt(w, event, data, n);
+    } catch (e) {
+      this.log.warn(`Webhook ${event} (tentative ${n + 1}) : ${(e as Error).message}`);
+    }
   }
 
   /** Enregistre le résultat ; pause après trop d'échecs (le partenaire est prévenu). Renvoie le nombre d'échecs, ou null si en pause */
@@ -278,7 +296,9 @@ export class PartnersService {
     await repo.update({ id: w.id }, { lastDeliveryAt: new Date(), lastResult: detail });
     const fresh = await repo.findOneBy({ id: w.id });
     if (!fresh || fresh.consecutiveFailures < MAX_FAILURES) return fresh?.consecutiveFailures ?? null;
-    await repo.update({ id: w.id }, { active: false });
+    // une seule mise en pause (et un seul avis), même si plusieurs tentatives échouent en même temps
+    const paused = await repo.update({ id: w.id, active: true }, { active: false });
+    if (!paused.affected) return null;
     const user = await this.ds.getRepository(User).findOneBy({ id: w.userId });
     await this.notifications.push(user?.pushToken, 'Webhook en pause', `Votre adresse ${new URL(w.url).hostname} ne répond plus : réactivez-la dans l’app après correction.`, { type: 'webhook_paused' });
     return null;

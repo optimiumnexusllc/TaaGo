@@ -72,6 +72,22 @@ const TENANT_SUPERADMIN_FIELDS = [
   'advanceFeeBps', 'advanceMaxBps', 'freightCommissionBps', 'seatCommissionBps', 'active',
 ];
 
+/** Part maximale d'un parc sur le net d'une course (50 %), comme pour un parc créé depuis une candidature */
+const FLEET_SHARE_MAX_BPS = 5000;
+
+/** Champs d'un parc modifiables depuis la console (liste blanche) ; la part reste dans 0..50 % */
+const fleetFields = (body: Partial<Fleet>): Partial<Fleet> => {
+  if (body.shareBps !== undefined && !(Number.isInteger(body.shareBps) && body.shareBps >= 0 && body.shareBps <= FLEET_SHARE_MAX_BPS)) {
+    throw new BadRequestException({ message: 'Part du parc : entre 0 et 50 %', code: 'FLEET_SHARE' });
+  }
+  const out: Partial<Fleet> = {};
+  if (body.name !== undefined) out.name = body.name;
+  if (body.phone !== undefined) out.phone = body.phone;
+  if (body.active !== undefined) out.active = body.active;
+  if (body.shareBps !== undefined) out.shareBps = body.shareBps;
+  return out;
+};
+
 /**
  * API du back-office. Un ADMIN ne voit que sa marque (tenant) ; le SUPERADMIN
  * gère toutes les marques (module white label) et peut filtrer par ?tenantId=.
@@ -384,6 +400,15 @@ export class AdminController {
       const problem = licenseCategoryProblem(d.licenseCategory, await this.classes.find({ where: { tenantId: d.tenantId, code: In(patch.vehicleClassCodes as string[]) } }));
       if (problem) throw new BadRequestException({ message: problem, code: 'LICENSE_CATEGORY' });
     }
+    // parc et ville : uniquement ceux de la marque du chauffeur (sinon la part de parc partirait vers une autre marque)
+    if (patch.fleetId && !(await this.fleets.exists({ where: { id: patch.fleetId, tenantId: d.tenantId } }))) {
+      throw new BadRequestException({ message: 'Parc inconnu pour cette marque', code: 'FOREIGN_REF' });
+    }
+    if (patch.cityId && !(await this.cities.exists({ where: { id: patch.cityId, tenantId: d.tenantId } }))) {
+      throw new BadRequestException({ message: 'Ville inconnue pour cette marque', code: 'FOREIGN_REF' });
+    }
+    // permis changé par l'équipe : il doit être vérifié de nouveau, comme quand le chauffeur le change
+    if (patch.licenseNumber !== undefined && patch.licenseNumber !== d.licenseNumber) patch.licenseVerification = 'unverified';
     if (patch.vehicleEngineCc != null && !(Number.isInteger(patch.vehicleEngineCc) && patch.vehicleEngineCc >= 49 && patch.vehicleEngineCc <= 1500)) {
       throw new BadRequestException('Cylindrée : un nombre entier de cm³ entre 49 et 1500');
     }
@@ -445,12 +470,13 @@ export class AdminController {
       if (d.insuranceExpiry && d.insuranceExpiry < today) throw new BadRequestException({ message: 'Assurance expirée', code: 'INSURANCE_EXPIRED' });
       d.documents = d.documents.map((doc) => ({ ...doc, status: doc.status === 'rejected' ? 'rejected' : 'approved' }));
     }
+    // motif contrôlé AVANT la mise hors ligne : un refus sans motif ne doit rien changer
+    if ([DriverStatus.REJECTED, DriverStatus.SUSPENDED].includes(body.status) && !body.reason?.trim()) {
+      throw new BadRequestException({ message: 'Indiquez le motif : il est envoyé au chauffeur', code: 'REASON_REQUIRED' });
+    }
     if (body.status !== DriverStatus.APPROVED && d.online) {
       await this.locations.goOffline(d.tenantId, d.id);
       d.online = false;
-    }
-    if ([DriverStatus.REJECTED, DriverStatus.SUSPENDED].includes(body.status) && !body.reason?.trim()) {
-      throw new BadRequestException({ message: 'Indiquez le motif : il est envoyé au chauffeur', code: 'REASON_REQUIRED' });
     }
     const previous = d.status;
     d.status = body.status;
@@ -492,9 +518,8 @@ export class AdminController {
     this.writeAccess(u);
     const tenantId = scopeTenant(u, body.tenantId) ?? body.tenantId;
     if (!tenantId || !body.name) throw new BadRequestException('tenantId et name requis');
-    const { walletBalance: _w, managerUserId: _m, ...rest } = fresh(body) as Partial<Fleet>;
     const managerUserId = await this.fleetManagerId(tenantId, (body as { managerEmail?: string }).managerEmail);
-    return this.fleets.save(this.fleets.create({ ...rest, tenantId, ...(managerUserId && { managerUserId }) }));
+    return this.fleets.save(this.fleets.create({ ...fleetFields(body), name: body.name, tenantId, ...(managerUserId && { managerUserId }) }));
   }
 
   /** Gestionnaire du parc désigné par l'e-mail de son compte du back-office (rôle « gestionnaire de parc », même marque) */
@@ -510,9 +535,9 @@ export class AdminController {
     this.writeAccess(u);
     const f = await this.fleets.findOneByOrFail({ id });
     assertTenantAccess(u, f.tenantId);
-    const { id: _i, tenantId: _t, walletBalance: _w, managerUserId: _m, managerEmail, ...patch } = body as any;
-    const managerUserId = await this.fleetManagerId(f.tenantId, managerEmail);
-    await this.fleets.update({ id }, { ...patch, ...(managerUserId && { managerUserId }) });
+    const managerUserId = await this.fleetManagerId(f.tenantId, (body as { managerEmail?: string }).managerEmail);
+    const changes = { ...fleetFields(body), ...(managerUserId && { managerUserId }) };
+    if (Object.keys(changes).length) await this.fleets.update({ id }, changes);
     return this.fleets.findOneByOrFail({ id });
   }
 

@@ -75,7 +75,8 @@ export default function Staff() {
             {fleet.id && <p className="muted">Part disponible : {fleet.walletBalance ?? 0}. <button className="ghost" onClick={async () => {
               const amount = Number(prompt('Montant reversé au parc ?'));
               const reference = prompt('Référence de l’envoi (mobile money, virement) ?');
-              if (!amount || !reference) return;
+              if (!Number.isInteger(amount) || amount <= 0) { alert('Montant : un nombre entier positif.'); return; }
+              if (!reference?.trim()) { alert('La référence de l’envoi est obligatoire.'); return; }
               try { await api(`/admin/fleets/${fleet.id}/payout`, { method: 'POST', body: { amount, reference } }); setFleet(null); fleets.reload(); } catch (e: any) { alert(e.message); }
             }}>Reverser au parc</button></p>}
           </div>

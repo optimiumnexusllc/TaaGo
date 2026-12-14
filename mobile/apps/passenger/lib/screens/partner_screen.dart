@@ -43,7 +43,14 @@ class _PartnerScreenState extends State<PartnerScreen> {
 
   Future<void> _locate() async {
     try {
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
+      if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) {
+        if (mounted) toast(context, 'Autorisez la localisation pour situer votre point relais');
+        return;
+      }
       final p = await Geolocator.getCurrentPosition();
+      if (!mounted) return;
       setState(() { _lat = p.latitude; _lng = p.longitude; });
     } catch (_) {
       if (mounted) toast(context, 'Position indisponible : activez la localisation');
