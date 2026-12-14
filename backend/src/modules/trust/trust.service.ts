@@ -4,6 +4,7 @@ import Redis from 'ioredis';
 import { DataSource, In, Repository } from 'typeorm';
 import { AuthUser } from '../../common/auth';
 import {
+  AuditLog,
   CallLog,
   Dispute,
   Driver,
@@ -17,6 +18,7 @@ import {
   WalletTxType,
 } from '../../database/entities';
 import { InjectRedis } from '../geo/redis.provider';
+import { DriverLocationsService } from '../geo/driver-locations.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { WalletService } from '../wallet/wallet.service';
@@ -41,6 +43,7 @@ export class TrustService {
     private readonly wallet: WalletService,
     private readonly rt: RealtimeGateway,
     private readonly notifications: NotificationsService,
+    private readonly locations: DriverLocationsService,
   ) {}
 
   // ------------------------------------------------------------ contestations
@@ -93,6 +96,7 @@ export class TrustService {
         await this.users.increment({ id: d.userId }, 'creditBalance', refund);
       }
     }
+    await this.ds.getRepository(AuditLog).save({ tenantId: d.tenantId, actorId: admin.sub, action: `dispute.${body.status}`, entity: 'dispute', entityId: d.id, data: { refundAmount: body.refundAmount ?? 0 } });
     const u = await this.users.findOneBy({ id: d.userId });
     const title = d.status === 'accepted' ? 'Contestation acceptée' : 'Contestation examinée';
     await this.notifications.push(u?.pushToken, title, 'Consultez la réponse dans l’application', {});
@@ -200,6 +204,18 @@ export class TrustService {
     };
     if (body.result === 'verified' && !(patch.licenseExpiry ?? d.licenseExpiry)) throw new BadRequestException('Date d’expiration du permis requise');
     await this.drivers.update({ id: d.id }, patch);
+    await this.ds.getRepository(AuditLog).save({ tenantId: d.tenantId, actorId: admin.sub, action: `license.${body.result}`, entity: 'driver', entityId: d.id, data: { reference: patch.licenseVerifiedRef } });
+    if (body.result === 'rejected') {
+      // permis non reconnu : le chauffeur cesse de recevoir des courses et sait pourquoi
+      if (d.online) {
+        await this.locations.goOffline(d.tenantId, d.id);
+        await this.drivers.update({ id: d.id }, { online: false });
+      }
+      this.rt.toDriver(d.id, 'driver:status', { status: d.status, licenseVerification: 'rejected' });
+      const u = await this.users.findOneBy({ id: d.userId });
+      await this.notifications.push(u?.pushToken, 'Permis non reconnu', 'L’autorité ne reconnaît pas votre permis : contactez le support avec l’original.', { type: 'license_rejected' });
+      if (u?.phone) await this.notifications.sendSms(u.phone, 'Votre permis n’a pas été reconnu par l’autorité : vous ne recevez plus de courses. Contactez le support avec l’original.').catch(() => undefined);
+    }
     return this.drivers.findOneByOrFail({ id: d.id });
   }
 

@@ -1,3 +1,6 @@
+import Redis from 'ioredis';
+import { InjectRedis } from '../geo/redis.provider';
+import { checkCodeWithLimit } from '../../common/code-attempts';
 import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { InjectDataSource } from '@nestjs/typeorm';
@@ -65,6 +68,7 @@ export class LinesService {
     private readonly payments: PaymentsService,
     private readonly notifications: NotificationsService,
     private readonly rt: RealtimeGateway,
+    @InjectRedis() private readonly redis: Redis,
   ) {
     PaymentsService.onSucceeded('seat', (p) => this.onSeatPaid(p));
   }
@@ -168,7 +172,7 @@ export class LinesService {
   }
 
   async driverDepartures(user: AuthUser) {
-    const list = await this.ds.getRepository(Departure).find({ where: { driverId: user.driverId!, status: In(['scheduled', 'boarding', 'departed']) }, order: { departsAt: 'ASC' } });
+    const list = await this.ds.getRepository(Departure).find({ where: { driverId: user.driverId!, tenantId: user.tenantId!, status: In(['scheduled', 'boarding', 'departed']) }, order: { departsAt: 'ASC' } });
     const bookings = list.length ? await this.ds.getRepository(SeatBooking).find({ where: { departureId: In(list.map((d) => d.id)), status: In(['booked', 'boarded']) } }) : [];
     return list.map((d) => ({ ...d, passengers: bookings.filter((b) => b.departureId === d.id).map((b) => ({ id: b.id, seats: b.seats, seatNumbers: b.seatNumbers, status: b.status, paid: b.paymentStatus === 'paid' })) }));
   }
@@ -274,7 +278,8 @@ export class LinesService {
   async parcelAction(user: AuthUser, trackingCode: string, body: { action: 'deposit' | 'load' | 'arrive' | 'collect'; departureId?: string; code?: string }) {
     const p = await this.ds.getRepository(BusParcel).findOneBy({ trackingCode: trackingCode.toUpperCase(), ...(user.role !== UserRole.SUPERADMIN && { tenantId: user.tenantId! }) });
     if (!p) throw new NotFoundException('Colis introuvable');
-    const isStaff = [UserRole.ADMIN, UserRole.SUPERADMIN, UserRole.SUPPORT].includes(user.role);
+    // le support est en lecture seule : il suit les colis sans les faire avancer
+    const isStaff = [UserRole.ADMIN, UserRole.SUPERADMIN].includes(user.role);
     const map = { deposit: 'deposited', load: 'loaded', arrive: 'arrived', collect: 'collected' } as const;
     const to = map[body.action];
     if (!to) throw new BadRequestException('Action inconnue');
@@ -288,7 +293,7 @@ export class LinesService {
     } else if (!isStaff) {
       throw new ForbiddenException('Réservé aux agents de gare');
     }
-    if (body.action === 'collect' && String(body.code ?? '') !== p.pickupCode) throw new BadRequestException('Code de retrait incorrect');
+    if (body.action === 'collect') await checkCodeWithLimit(this.redis, `busparcel:${p.id}`, body.code, p.pickupCode, 'Code de retrait incorrect');
     await this.moveParcel({ ...p, departureId: body.departureId ?? p.departureId } as BusParcel, to, user.sub);
     return this.trackParcel(p.trackingCode);
   }

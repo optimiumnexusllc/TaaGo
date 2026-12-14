@@ -12,6 +12,10 @@ import { DriversService } from './drivers.service';
 export class DriversController {
   constructor(private readonly drivers: DriversService) {}
 
+  /** Mon dossier : étapes faites et manquantes (app chauffeur) */
+  @Get('me/checklist') checklist(@CurrentUser() u: AuthUser) {
+    return this.drivers.checklist(u);
+  }
   @Get('me') me(@CurrentUser() u: AuthUser) {
     return this.drivers.me(u);
   }

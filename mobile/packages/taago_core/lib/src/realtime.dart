@@ -27,6 +27,10 @@ class Realtime with WidgetsBindingObserver {
     'payment:required', 'payment:update', 'cod:paid', 'wallet:update', 'wallet:low',
     'ride:request', 'ride:request_closed', 'ride:bid', 'chat:message', 'safety:check',
     'tip:received', 'incentive:reached', 'referral:reward', 'driver:offline',
+    // dossier, fret, commerce, école, lignes, contestations, candidatures partenaires
+    'driver:status', 'freight:assigned', 'freight:cancelled', 'freight:update', 'freight:bid', 'sale:order',
+    'school:event', 'parcel:update', 'seat:cancelled', 'merchant:credited', 'merchant:cod-paid',
+    'dispute:resolved', 'partner:decision',
   ];
 
   void connect() {

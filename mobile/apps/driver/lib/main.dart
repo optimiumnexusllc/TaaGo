@@ -24,6 +24,10 @@ class _DriverAppState extends State<DriverApp> {
   void initState() {
     super.initState();
     Api.I.onLoggedOut = () => setState(() => _driver = null);
+    // dossier validé, refusé ou suspendu par l'équipe : l'écran change tout de suite
+    Realtime.I.events.listen((e) {
+      if (e.$1 == 'driver:status' && Api.I.isLoggedIn) _loadDriver().then((_) {}, onError: (_) {});
+    });
     _boot();
   }
 

@@ -71,13 +71,20 @@ export default function Staff() {
             <Field label="Nom"><input value={fleet.name} onChange={(e) => setFleet({ ...fleet, name: e.target.value })} /></Field>
             <Field label="Téléphone"><input value={fleet.phone ?? ''} onChange={(e) => setFleet({ ...fleet, phone: e.target.value })} /></Field>
             <Field label="Part du parc (% du gain chauffeur)"><input type="number" value={fleet.shareBps / 100} onChange={(e) => setFleet({ ...fleet, shareBps: Math.round(Number(e.target.value) * 100) })} /></Field>
+            <Field label="E-mail du gestionnaire (compte « Gestionnaire de parc » créé ci-dessus)"><input value={fleet.managerEmail ?? ''} onChange={(e) => setFleet({ ...fleet, managerEmail: e.target.value })} /></Field>
+            {fleet.id && <p className="muted">Part disponible : {fleet.walletBalance ?? 0}. <button className="ghost" onClick={async () => {
+              const amount = Number(prompt('Montant reversé au parc ?'));
+              const reference = prompt('Référence de l’envoi (mobile money, virement) ?');
+              if (!amount || !reference) return;
+              try { await api(`/admin/fleets/${fleet.id}/payout`, { method: 'POST', body: { amount, reference } }); setFleet(null); fleets.reload(); } catch (e: any) { alert(e.message); }
+            }}>Reverser au parc</button></p>}
           </div>
           <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
             <button className="primary" onClick={async () => {
-              const { id, name, phone, shareBps } = fleet;
+              const { id, name, phone, shareBps, managerEmail } = fleet;
               try {
-                if (id) await api(`/admin/fleets/${id}`, { method: 'PATCH', body: { name, phone, shareBps } });
-                else await api('/admin/fleets', { method: 'POST', body: { name, phone, shareBps, tenantId } });
+                if (id) await api(`/admin/fleets/${id}`, { method: 'PATCH', body: { name, phone, shareBps, managerEmail: managerEmail || undefined } });
+                else await api('/admin/fleets', { method: 'POST', body: { name, phone, shareBps, tenantId, managerEmail: managerEmail || undefined } });
                 setFleet(null); fleets.reload();
               } catch (e: any) { alert(e.message); }
             }}>Enregistrer</button>

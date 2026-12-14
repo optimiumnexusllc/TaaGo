@@ -167,6 +167,8 @@ export interface TenantFeatures {
   freightExchange: boolean;
   /** Catalogue du quotidien : gaz, eau */
   catalog: boolean;
+  /** Validation d'un chauffeur seulement quand son dossier est complet (pièces, assurance, numéro de retrait) */
+  strictOnboarding: boolean;
 }
 
 /** Services proposés par la plateforme */
@@ -239,6 +241,7 @@ export const DEFAULT_FEATURES: TenantFeatures = {
   lines: true,
   freightExchange: true,
   catalog: true,
+  strictOnboarding: true,
 };
 
 export interface PaymentProviderConfig {
@@ -890,9 +893,13 @@ export class PaymentConnection {
 
 export * from './v9';
 import { V9_ENTITIES } from './v9';
+export * from './partners';
+import { PartnerApplication, PartnerWebhook } from './partners';
 
 export const ALL_ENTITIES = [
   PaymentConnection,
+  PartnerApplication,
+  PartnerWebhook,
   ...V9_ENTITIES,
   MerchantTransaction,
   MerchantPayout,
