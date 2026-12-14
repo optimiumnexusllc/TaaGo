@@ -26,6 +26,8 @@ import Safety from './pages/Safety';
 import Trust from './pages/Trust';
 import Staff from './pages/Staff';
 import Users from './pages/Users';
+import Partners from './pages/Partners';
+import FleetPortal from './pages/FleetPortal';
 import { AppProvider, useApp } from './store';
 import './styles.css';
 
@@ -41,6 +43,7 @@ const NAV: [string, IconName, string, string?][] = [
   ['/payments', 'card', 'Paiements', 'Business'],
   ['/payment-settings', 'plug', 'Moyens de paiement'],
   ['/merchant-payouts', 'coin', 'Reversements commerçants'],
+  ['/partners', 'check', 'Candidatures partenaires'],
   ['/services', 'bolt', 'Services de proximité'],
   ['/pricing', 'tag', 'Villes & tarifs'],
   ['/promos', 'gift', 'Codes promo'],
@@ -48,6 +51,9 @@ const NAV: [string, IconName, string, string?][] = [
   ['/brands', 'palette', 'Marques (white label)', 'Plateforme'],
   ['/staff', 'lock', 'Équipe & audit'],
 ];
+
+/** Gestionnaire de parc : son espace seulement (le reste du back-office lui est fermé par l'API) */
+const FLEET_NAV: [string, IconName, string, string?][] = [['/', 'drivers', 'Mon parc', 'Parc']];
 
 function useTheme() {
   const read = () => {
@@ -105,7 +111,7 @@ function Shell() {
               <>{brand?.logoUrl ? <img className="mark" src={brand.logoUrl} alt="" /> : <span className="avatar">{brand?.appName?.[0]}</span>}<span>{brand?.appName}</span></>
             )}
           </div>
-          {NAV.map(([to, icon, label, section]) => {
+          {(user?.role === 'fleet_manager' ? FLEET_NAV : NAV).map(([to, icon, label, section]) => {
             const Icon = I[icon];
             return (
               <div key={to}>
@@ -132,7 +138,9 @@ function Shell() {
               {theme === 'dark' ? <I.sun className="icon-xs" /> : <I.moon className="icon-xs" />}
             </button>
           </div>
-          {tenantId ? (
+          {user?.role === 'fleet_manager' ? (
+            <Routes><Route path="*" element={<FleetPortal />} /></Routes>
+          ) : tenantId ? (
             <div key={loc.pathname}>
               <Routes>
                 <Route path="/" element={<Dashboard />} />
@@ -145,6 +153,7 @@ function Shell() {
                 <Route path="/payments" element={<Payments />} />
                 <Route path="/payment-settings" element={<PaymentSettings />} />
                 <Route path="/merchant-payouts" element={<MerchantPayouts />} />
+                <Route path="/partners" element={<Partners />} />
                 <Route path="/services" element={<Services />} />
                 <Route path="/pricing" element={<Pricing />} />
                 <Route path="/promos" element={<Promos />} />

@@ -41,11 +41,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   Future<void> _pickDate(String? current, void Function(String) set) async {
     final now = DateTime.now();
-    final d = await showDatePicker(context: context, firstDate: now.subtract(const Duration(days: 30)), lastDate: DateTime(now.year + 15), initialDate: current != null ? DateTime.parse(current) : now.add(const Duration(days: 365)));
+    final first = now.subtract(const Duration(days: 30));
+    final last = DateTime(now.year + 15);
+    // date déjà passée (permis expiré) ou illisible : on propose dans un an, sinon le calendrier refuse de s'ouvrir
+    final known = current == null ? null : DateTime.tryParse(current);
+    final initial = known != null && !known.isBefore(first) && !known.isAfter(last) ? known : now.add(const Duration(days: 365));
+    final d = await showDatePicker(context: context, firstDate: first, lastDate: last, initialDate: initial);
     if (d != null) setState(() => set(d.toIso8601String().substring(0, 10)));
   }
   late final Set<String> _classes = Set<String>.from(widget.driver['vehicleClassCodes'] ?? []);
-  late String? _cityId = widget.driver['cityId'] ?? widget.config.cities.first.id;
+  late String? _cityId = widget.driver['cityId'] ?? (widget.config.cities.isEmpty ? null : widget.config.cities.first.id);
   bool _busy = false;
 
   List<dynamic> get _documents => widget.driver['documents'] ?? [];
@@ -72,6 +77,28 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     }
   }
 
+  Map<String, dynamic>? _checklist;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadChecklist();
+  }
+
+  @override
+  void didUpdateWidget(covariant OnboardingScreen old) {
+    super.didUpdateWidget(old);
+    _loadChecklist();
+  }
+
+  /// « Ce qu'il manque » : calculé par le serveur, identique à ce que voit l'équipe
+  Future<void> _loadChecklist() async {
+    try {
+      final c = await Api.I.get('/driver/me/checklist');
+      if (mounted) setState(() => _checklist = Map<String, dynamic>.from(c as Map));
+    } catch (_) {}
+  }
+
   Future<void> _upload(String type) async {
     final img = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 70, maxWidth: 1600);
     if (img == null) return;
@@ -94,7 +121,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   @override
   Widget build(BuildContext context) {
     final status = widget.driver['status'];
-    final city = widget.config.cities.firstWhere((c) => c.id == _cityId, orElse: () => widget.config.cities.first);
+    final cities = widget.config.cities;
+    final city = cities.isEmpty ? null : cities.firstWhere((c) => c.id == _cityId, orElse: () => cities.first);
     return Scaffold(
       appBar: AppBar(title: const Text('Mon dossier chauffeur'), actions: [IconButton(onPressed: () => Api.I.logout(), icon: const Icon(Icons.logout))]),
       body: ListView(padding: const EdgeInsets.all(16), children: [
@@ -105,10 +133,26 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             child: Text(status == 'rejected'
                 ? 'Dossier refusé : ${widget.driver['rejectionReason'] ?? ''}. Corrigez puis enregistrez.'
                 : status == 'suspended'
-                    ? 'Compte suspendu : contactez le support.'
-                    : 'Complétez votre dossier. Notre équipe le vérifie sous 48 h.'),
+                    ? 'Compte suspendu${widget.driver['rejectionReason'] != null ? ' : ${widget.driver['rejectionReason']}' : ''}. Contactez le support.'
+                    : status == 'approved'
+                        ? 'Dossier validé. Mettez à jour votre permis, votre assurance ou une pièce ici quand ils changent.'
+                        : 'Complétez votre dossier. Notre équipe le vérifie sous 48 h.'),
           ),
         ),
+        if (_checklist != null) ...[
+          const SizedBox(height: 8),
+          LinearProgressIndicator(value: ((_checklist!['percent'] as num?) ?? 0) / 100),
+          const SizedBox(height: 6),
+          Text(_checklist!['readyForReview'] == true ? 'Dossier complet : notre équipe l’examine.' : 'Il vous reste :', style: const TextStyle(fontWeight: FontWeight.w700)),
+          for (final s in (_checklist!['steps'] as List).where((s) => s['done'] != true && s['owner'] == 'driver'))
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.radio_button_unchecked, color: Colors.orange),
+              title: Text(s['label'] as String),
+              subtitle: s['hint'] != null ? Text(s['hint'] as String) : null,
+            ),
+        ],
         const SizedBox(height: 12),
         for (final k in ['firstName', 'lastName']) Padding(padding: const EdgeInsets.only(bottom: 10), child: TextField(controller: _f[k], decoration: InputDecoration(labelText: k == 'firstName' ? 'Prénom' : 'Nom'))),
         DropdownButtonFormField<String>(
@@ -119,7 +163,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
         const SizedBox(height: 16),
         const Text('Véhicule', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-        Wrap(spacing: 8, children: city.classes.map((v) => FilterChip(label: Text(v.name), selected: _classes.contains(v.code), onSelected: (s) => setState(() => s ? _classes.add(v.code) : _classes.remove(v.code)))).toList()),
+        Wrap(spacing: 8, children: (city?.classes ?? const []).map((v) => FilterChip(label: Text(v.name), selected: _classes.contains(v.code), onSelected: (s) => setState(() => s ? _classes.add(v.code) : _classes.remove(v.code)))).toList()),
         const SizedBox(height: 8),
         for (final k in ['vehicleMake', 'vehicleModel', 'vehicleColor', 'vehiclePlate', 'licenseNumber'])
           Padding(

@@ -33,6 +33,7 @@ import { TenantsModule } from './modules/tenants/tenants.module';
 import { WalletModule } from './modules/wallet/wallet.module';
 import { TrustModule } from './modules/trust/trust.module';
 import { MerchantModule } from './modules/merchant/merchant.module';
+import { PartnersModule } from './modules/partners/partners.module';
 import { RideExtensionsModule } from './modules/v9/ride-extensions.service';
 import { V9Module } from './modules/v9/v9.module';
 
@@ -107,6 +108,7 @@ class HealthController {
     FilesModule,
     TrustModule,
     MerchantModule,
+    PartnersModule,
     RideExtensionsModule,
     V9Module,
   ],

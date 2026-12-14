@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'crypto';
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -151,7 +152,9 @@ export class CallsService {
   /** URL de rappel Africa's Talking : instructions XML quand l'appelant décroche, puis statut final */
   async atCallback(token: string, body: Record<string, string>): Promise<string> {
     const expected = this.cfg.get<string>('calls.callbackToken');
-    if (!expected || token !== expected) throw new ForbiddenException();
+    // comparaison à temps constant (le jeton ne se devine pas caractère par caractère)
+    const a = Buffer.from(String(token ?? '')), b = Buffer.from(expected ?? '');
+    if (!expected || a.length !== b.length || !timingSafeEqual(a, b)) throw new ForbiddenException();
     const sessionId = body.sessionId;
     const raw = sessionId ? await this.redis.get(`callsess:${sessionId}`) : null;
     if (body.isActive === '0') {

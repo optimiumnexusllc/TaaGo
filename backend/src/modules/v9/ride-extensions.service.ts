@@ -1,3 +1,6 @@
+import Redis from 'ioredis';
+import { InjectRedis } from '../geo/redis.provider';
+import { checkCodeWithLimit } from '../../common/code-attempts';
 import { createHmac } from 'crypto';
 import { BadRequestException, ForbiddenException, Global, Injectable, Logger, Module, NotFoundException } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
@@ -51,6 +54,7 @@ export class RideExtensionsService {
     @InjectDataSource() private readonly ds: DataSource,
     private readonly notifications: NotificationsService,
     private readonly rt: RealtimeGateway,
+    @InjectRedis() private readonly redis: Redis,
   ) {}
 
   /**
@@ -198,21 +202,21 @@ export class RideExtensionsService {
     const relay = await this.ds.getRepository(RelayPoint).findOneByOrFail({ id: parcel.relayPointId });
     if (relay.ownerUserId !== user.sub) throw new ForbiddenException('Ce colis n’est pas dans votre point relais');
     if (parcel.status !== 'at_relay') throw new BadRequestException('Colis non disponible au retrait');
-    if (code !== parcel.pickupCode) throw new BadRequestException('Code de retrait incorrect');
-    const res = await this.ds.getRepository(RelayParcel).update({ id: parcel.id, status: 'at_relay', collectedAt: IsNull() }, { status: 'collected', collectedAt: new Date() });
-    if (!res.affected) throw new BadRequestException('Déjà remis');
-    // rémunération du relais : créditée sur son solde commerçant (reversable en mobile money)
-    if (relay.feePerParcel > 0) {
-      await this.ds.transaction(async (m) => {
-        const u = await m.findOneOrFail(User, { where: { id: relay.ownerUserId }, lock: { mode: 'pessimistic_write' } });
-        u.merchantBalance += relay.feePerParcel;
-        await m.update(User, { id: u.id }, { merchantBalance: u.merchantBalance });
-        await m.query(
-          `INSERT INTO merchant_transactions ("tenantId","userId","rideId","type","amount","balanceAfter","note") VALUES ($1,$2,$3,'relay_fee',$4,$5,$6)`,
-          [parcel.tenantId, u.id, rideId, relay.feePerParcel, u.merchantBalance, 'Colis remis au destinataire'],
-        );
-      });
-    }
+    await checkCodeWithLimit(this.redis, `relay:${parcel.id}`, code, parcel.pickupCode, 'Code de retrait incorrect');
+    // remise du colis et rémunération du relais dans la même transaction : l'une ne va pas sans l'autre
+    await this.ds.transaction(async (m) => {
+      const res = await m.update(RelayParcel, { id: parcel.id, status: 'at_relay', collectedAt: IsNull() }, { status: 'collected', collectedAt: new Date() });
+      if (!res.affected) throw new BadRequestException('Déjà remis');
+      // rémunération du relais : créditée sur son solde commerçant (reversable en mobile money)
+      if (relay.feePerParcel <= 0) return;
+      const u = await m.findOneOrFail(User, { where: { id: relay.ownerUserId }, lock: { mode: 'pessimistic_write' } });
+      u.merchantBalance += relay.feePerParcel;
+      await m.update(User, { id: u.id }, { merchantBalance: u.merchantBalance });
+      await m.query(
+        `INSERT INTO merchant_transactions ("tenantId","userId","rideId","type","amount","balanceAfter","note") VALUES ($1,$2,$3,'relay_fee',$4,$5,$6)`,
+        [parcel.tenantId, u.id, rideId, relay.feePerParcel, u.merchantBalance, 'Colis remis au destinataire'],
+      );
+    });
     return { collected: true, fee: relay.feePerParcel };
   }
 

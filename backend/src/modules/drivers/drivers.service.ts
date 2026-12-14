@@ -1,8 +1,8 @@
 import { BadRequestException, ForbiddenException, Injectable, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Between, Repository } from 'typeorm';
+import { Between, In, Repository } from 'typeorm';
 import { AuthUser } from '../../common/auth';
-import { Driver, DriverStatus, PaymentMethod, Ride, RideStatus, User, LeaseContract,
+import { Driver, DriverStatus, PaymentMethod, Ride, RideStatus, User, VehicleClass, LeaseContract,
 } from '../../database/entities';
 import { DriverLocationsService } from '../geo/driver-locations.service';
 import { PaymentsService } from '../payments/payments.service';
@@ -14,6 +14,7 @@ import { GrowthService } from '../growth/growth.service';
 import { InjectRedis } from '../geo/redis.provider';
 import Redis from 'ioredis';
 import { DocumentDto, DriverOnboardingDto } from './drivers.dto';
+import { licenseCategoryProblem, onboardingChecklist } from './onboarding';
 import { SelfieService } from '../trust/selfie.service';
 
 @Injectable()
@@ -22,6 +23,7 @@ export class DriversService implements OnModuleInit {
     @InjectRepository(Driver) private readonly drivers: Repository<Driver>,
     @InjectRepository(User) private readonly users: Repository<User>,
     @InjectRepository(Ride) private readonly rides: Repository<Ride>,
+    @InjectRepository(VehicleClass) private readonly classes: Repository<VehicleClass>,
     private readonly locations: DriverLocationsService,
     private readonly rt: RealtimeGateway,
     private readonly ridesService: RidesService,
@@ -36,6 +38,14 @@ export class DriversService implements OnModuleInit {
   onModuleInit() {
     // positions GPS reçues par Socket.IO
     this.rt.onDriverLocation = (u, p) => this.location(u, p.lat, p.lng, p.heading).then(() => undefined);
+  }
+
+  /** « Mon dossier » : ce qui est fait, ce qui manque, qui doit agir */
+  async checklist(user: AuthUser) {
+    const d = await this.drivers.findOneOrFail({ where: { id: this.id(user) }, relations: { user: true } });
+    const classes = await this.classes.find({ where: { tenantId: d.tenantId, active: true }, select: ['code', 'name', 'licenseCategories'] });
+    const features = TenantsService.features(await this.tenants.byId(d.tenantId));
+    return onboardingChecklist(d, classes, { licenseCheck: features.licenseCheck, firstName: d.user?.firstName });
   }
 
   me(user: AuthUser) {
@@ -54,6 +64,13 @@ export class DriversService implements OnModuleInit {
     // (une fausse déclaration ouvrirait les courses hors agglomération, interdites aux 125 cm³ et plus)
     if (rest.vehicleEngineCc !== undefined && rest.vehicleEngineCc !== driver.vehicleEngineCc && driver.status === DriverStatus.APPROVED) {
       throw new BadRequestException({ message: 'Cylindrée vérifiée sur la carte grise : demandez la modification au support', code: 'ENGINE_LOCKED' });
+    }
+    // chauffeur déjà validé : une nouvelle catégorie (porteur, semi-remorque…) doit être couverte par son permis
+    if (driver.status === DriverStatus.APPROVED && rest.vehicleClassCodes) {
+      const added = rest.vehicleClassCodes.filter((c) => !driver.vehicleClassCodes.includes(c));
+      const classes = added.length ? await this.classes.find({ where: { tenantId: driver.tenantId, code: In(added) } }) : [];
+      const problem = licenseCategoryProblem(rest.licenseCategory ?? driver.licenseCategory, classes);
+      if (problem) throw new BadRequestException({ message: problem, code: 'LICENSE_CATEGORY' });
     }
     Object.assign(driver, rest);
     if (licenseChanged && driver.licenseVerification === 'verified') driver.licenseVerification = 'unverified';
@@ -88,6 +105,12 @@ export class DriversService implements OnModuleInit {
     if (driver.insuranceExpiry && driver.insuranceExpiry < today) {
       throw new ForbiddenException({ message: 'Votre assurance est expirée : envoyez la nouvelle attestation', code: 'INSURANCE_EXPIRED' });
     }
+    // permis non reconnu par l'autorité, ou modifié depuis sa vérification : pas de course avant revérification
+    if (TenantsService.features(tenant).licenseCheck && driver.licenseVerification !== 'verified') {
+      throw new ForbiddenException({ message: 'Votre permis doit être (re)vérifié par notre équipe avant de reprendre', code: 'LICENSE_NOT_VERIFIED' });
+    }
+    const classProblem = licenseCategoryProblem(driver.licenseCategory, await this.classes.find({ where: { tenantId: driver.tenantId, code: In(driver.vehicleClassCodes) } }));
+    if (classProblem) throw new ForbiddenException({ message: classProblem, code: 'LICENSE_CATEGORY' });
     // location-vente : au-delà du délai de grâce, le véhicule loué est immobilisé (plus de courses)
     const lease = await this.drivers.manager.findOne(LeaseContract, { where: { driverId: driver.id, status: 'defaulted' } });
     if (lease) {

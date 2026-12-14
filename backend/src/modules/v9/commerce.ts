@@ -7,6 +7,7 @@ import { DataSource, In, MoreThan } from 'typeorm';
 import { AuthUser, CurrentUser, Public, Roles } from '../../common/auth';
 import { normalizePhone, randomToken } from '../../common/util';
 import { PaymentsService } from '../payments/payments.service';
+import { PartnersService } from '../partners/partners.service';
 import { CatalogItem, Landmark, PaymentMethod, Ride, SaleLink, SaleOrder, Tenant, User, UserRole } from '../../database/entities';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
@@ -76,6 +77,7 @@ export class CommerceService {
     private readonly rides: RidesService,
     private readonly notifications: NotificationsService,
     private readonly rt: RealtimeGateway,
+    private readonly partners: PartnersService,
   ) {}
 
   private async feature(tenantId: string, key: 'saleLinks' | 'catalog') {
@@ -178,6 +180,7 @@ export class CommerceService {
       }));
     });
     this.rt.toUser(link.merchantId, 'sale:order', { orderId: order.id });
+    this.partners.emit(link.merchantId, 'sale_order.created', { orderId: order.id, linkCode: link.code, quantity: order.quantity, codAmount: order.codAmount, currency: tenant.currency });
     const merchant = await this.ds.getRepository(User).findOneBy({ id: link.merchantId });
     await this.notifications.push(merchant?.pushToken, 'Nouvelle commande', 'Une commande vous attend : ouvrez l’app pour la voir', { orderId: order.id });
     if (link.autoDispatch) await this.dispatchOrder({ sub: link.merchantId, role: UserRole.PASSENGER, tenantId: tenant.id }, order.id).catch(() => undefined);

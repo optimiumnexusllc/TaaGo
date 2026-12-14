@@ -29,6 +29,7 @@ import { FilesService } from '../files/files.service';
 import { MerchantService } from '../merchant/merchant.service';
 import { approx, KNOWN_ADDRESS_LABEL, recipientKey, RideExtensionsService } from '../v9/ride-extensions.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { PartnersService } from '../partners/partners.service';
 import { PaymentsService } from '../payments/payments.service';
 import { PricingService } from '../pricing/pricing.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
@@ -72,6 +73,7 @@ export class RidesService {
     private readonly merchant: MerchantService,
     private readonly ext: RideExtensionsService,
     private readonly cfg: ConfigService,
+    private readonly partners: PartnersService,
   ) {
     this.dispatch.onTerminal = (ride) => this.afterTerminal(ride);
   }
@@ -1003,6 +1005,8 @@ export class RidesService {
     if (to.startsWith('cancelled') || to === RideStatus.NO_DRIVER) await this.afterTerminal(ride);
     if (to.startsWith('cancelled') || to === RideStatus.COMPLETED) await this.dispatch.release(ride);
     await this.broadcast(ride);
+    // système du commerçant ou de l'expéditeur (webhook signé), en arrière-plan
+    this.partners.rideChanged(ride);
   }
 
   private async broadcast(ride: Ride) {

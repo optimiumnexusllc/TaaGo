@@ -4,6 +4,7 @@ import Redis from 'ioredis';
 import { DataSource, In, Repository } from 'typeorm';
 import { AuthUser } from '../../common/auth';
 import {
+  AuditLog,
   CallLog,
   Dispute,
   Driver,
@@ -17,6 +18,7 @@ import {
   WalletTxType,
 } from '../../database/entities';
 import { InjectRedis } from '../geo/redis.provider';
+import { DriverLocationsService } from '../geo/driver-locations.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { WalletService } from '../wallet/wallet.service';
@@ -41,6 +43,7 @@ export class TrustService {
     private readonly wallet: WalletService,
     private readonly rt: RealtimeGateway,
     private readonly notifications: NotificationsService,
+    private readonly locations: DriverLocationsService,
   ) {}
 
   // ------------------------------------------------------------ contestations
@@ -78,6 +81,15 @@ export class TrustService {
     if (!body.resolution?.trim()) throw new BadRequestException('Expliquez la décision (elle est envoyée à la personne)');
     const refund = body.status === 'accepted' ? Math.max(0, Math.round(body.refundAmount ?? 0)) : 0;
     if (refund > 500_000) throw new BadRequestException('Montant trop élevé : traitez-le manuellement');
+    if (refund) {
+      // même plafond qu'un crédit manuel pour l'admin d'une marque ; jamais plus que la course contestée
+      const cap = Number(process.env.ADMIN_WALLET_CREDIT_MAX ?? 50000);
+      if (admin.role !== 'superadmin' && refund > cap) throw new BadRequestException({ message: `Remboursement au-delà de ${cap} : à faire valider par le superadmin`, code: 'REFUND_CAP' });
+      const open = await this.disputes.findOneBy({ id });
+      const ride = open?.rideId ? await this.ds.getRepository(Ride).findOneBy({ id: open.rideId }) : null;
+      const paid = ride ? (ride.finalFare ?? ride.estimatedFare ?? 0) + (ride.codAmount ?? 0) : null;
+      if (paid !== null && refund > paid) throw new BadRequestException({ message: `Remboursement supérieur au montant de la course (${paid})`, code: 'REFUND_ABOVE_FARE' });
+    }
     // mise à jour conditionnelle : une contestation n'est jamais remboursée deux fois
     const res = await this.disputes.update(
       { id, status: 'open', ...(admin.role !== 'superadmin' && { tenantId: admin.tenantId! }) },
@@ -93,6 +105,7 @@ export class TrustService {
         await this.users.increment({ id: d.userId }, 'creditBalance', refund);
       }
     }
+    await this.ds.getRepository(AuditLog).save({ tenantId: d.tenantId, actorId: admin.sub, action: `dispute.${body.status}`, entity: 'dispute', entityId: d.id, data: { refundAmount: body.refundAmount ?? 0 } });
     const u = await this.users.findOneBy({ id: d.userId });
     const title = d.status === 'accepted' ? 'Contestation acceptée' : 'Contestation examinée';
     await this.notifications.push(u?.pushToken, title, 'Consultez la réponse dans l’application', {});
@@ -185,7 +198,8 @@ export class TrustService {
     if (!body.reference?.trim()) throw new BadRequestException('Référence de la vérification requise (réponse de l’autorité)');
     const date = (v?: string) => {
       if (v === undefined) return undefined;
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || isNaN(Date.parse(v))) throw new BadRequestException('Date invalide (AAAA-MM-JJ)');
+      // aller-retour : « 2026-02-31 » (accepté puis décalé au 3 mars par Date.parse) est refusé
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || isNaN(Date.parse(v)) || new Date(v).toISOString().slice(0, 10) !== v) throw new BadRequestException('Date invalide (AAAA-MM-JJ)');
       return v;
     };
     const patch: Partial<Driver> = {
@@ -199,7 +213,22 @@ export class TrustService {
       ...(body.insuranceExpiry !== undefined && { insuranceExpiry: date(body.insuranceExpiry) }),
     };
     if (body.result === 'verified' && !(patch.licenseExpiry ?? d.licenseExpiry)) throw new BadRequestException('Date d’expiration du permis requise');
+    if (body.result === 'verified' && (patch.licenseExpiry ?? d.licenseExpiry)! < new Date().toISOString().slice(0, 10)) {
+      throw new BadRequestException({ message: 'Permis expiré : il ne peut pas être déclaré vérifié', code: 'LICENSE_EXPIRED' });
+    }
     await this.drivers.update({ id: d.id }, patch);
+    await this.ds.getRepository(AuditLog).save({ tenantId: d.tenantId, actorId: admin.sub, action: `license.${body.result}`, entity: 'driver', entityId: d.id, data: { reference: patch.licenseVerifiedRef } });
+    if (body.result === 'rejected') {
+      // permis non reconnu : le chauffeur cesse de recevoir des courses et sait pourquoi
+      if (d.online) {
+        await this.locations.goOffline(d.tenantId, d.id);
+        await this.drivers.update({ id: d.id }, { online: false });
+      }
+      this.rt.toDriver(d.id, 'driver:status', { status: d.status, licenseVerification: 'rejected' });
+      const u = await this.users.findOneBy({ id: d.userId });
+      await this.notifications.push(u?.pushToken, 'Permis non reconnu', 'L’autorité ne reconnaît pas votre permis : contactez le support avec l’original.', { type: 'license_rejected' });
+      if (u?.phone) await this.notifications.sendSms(u.phone, 'Votre permis n’a pas été reconnu par l’autorité : vous ne recevez plus de courses. Contactez le support avec l’original.').catch(() => undefined);
+    }
     return this.drivers.findOneByOrFail({ id: d.id });
   }
 

@@ -36,8 +36,12 @@ export default function DriverDetail() {
       const reason = status === 'approved' ? undefined : prompt('Motif (visible par le chauffeur) ?') ?? undefined;
       await api(`/admin/drivers/${id}/status`, { method: 'POST', body: { status, reason } });
     });
-  const setDocStatus = (type: string, status: string) =>
-    act(() => api(`/admin/drivers/${id}`, { method: 'PATCH', body: { documents: d.documents.map((x: any) => (x.type === type ? { ...x, status } : x)) } }));
+  const setDocStatus = (type: string, status: string) => {
+    // refus : le motif part au chauffeur (notification et SMS)
+    const note = status === 'rejected' ? prompt('Motif du refus (visible par le chauffeur) ?') ?? undefined : undefined;
+    if (status === 'rejected' && !note) return;
+    return act(() => api(`/admin/drivers/${id}`, { method: 'PATCH', body: { documents: d.documents.map((x: any) => (x.type === type ? { ...x, status, note } : x)) } }));
+  };
   const codes = [...new Set((classes.data ?? []).map((c: any) => c.code))] as string[];
 
   return (
@@ -57,6 +61,17 @@ export default function DriverDetail() {
     >
       {msg && <p className="err">{msg}</p>}
       {d.rejectionReason && <p className="muted">Motif : {d.rejectionReason}</p>}
+      {d.checklist && (
+        <div className="card" style={{ marginBottom: 16 }}>
+          <h3>Dossier : {d.checklist.percent} % {d.checklist.readyToApprove ? '· prêt à valider' : d.checklist.readyForReview ? '· complet, vérifications de l’équipe à faire' : '· incomplet'}</h3>
+          <ul style={{ margin: 0, paddingLeft: 18 }}>
+            {d.checklist.steps.filter((s: any) => !s.done).map((s: any) => (
+              <li key={s.key}>{s.owner === 'team' ? 'Équipe : ' : 'Chauffeur : '}{s.label}{s.hint ? <span className="muted"> ({s.hint})</span> : null}</li>
+            ))}
+            {d.checklist.steps.every((s: any) => s.done) && <li>Tout est en ordre.</li>}
+          </ul>
+        </div>
+      )}
       <div className="grid two">
         <div className="card">
           <h2>Profil & véhicule</h2>

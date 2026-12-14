@@ -18,7 +18,7 @@ import * as bcrypt from 'bcryptjs';
 import { FindOptionsWhere, ILike, In, MoreThanOrEqual, Raw, Repository } from 'typeorm';
 import { assertTenantAccess, AuthUser, CurrentUser, Roles, scopeTenant } from '../../common/auth';
 import {
-  ACTIVE_RIDE_STATUSES,
+  DriverDocument, ACTIVE_RIDE_STATUSES,
   AuditLog,
   City,
   Driver,
@@ -41,6 +41,9 @@ import {
   WalletTxType,
 } from '../../database/entities';
 import { FilesService } from '../files/files.service';
+import { licenseCategoryProblem, onboardingChecklist } from '../drivers/onboarding';
+import { NotificationsService } from '../notifications/notifications.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { DriverLocationsService } from '../geo/driver-locations.service';
 import { RidesService } from '../rides/rides.service';
 import { TenantsService } from '../tenants/tenants.service';
@@ -68,6 +71,22 @@ const TENANT_SUPERADMIN_FIELDS = [
   ...TENANT_ADMIN_FIELDS, 'countryCode', 'currency', 'currencyDecimals', 'phonePrefix', 'commissionBps', 'codFeeBps', 'codFeeMin',
   'advanceFeeBps', 'advanceMaxBps', 'freightCommissionBps', 'seatCommissionBps', 'active',
 ];
+
+/** Part maximale d'un parc sur le net d'une course (50 %), comme pour un parc créé depuis une candidature */
+const FLEET_SHARE_MAX_BPS = 5000;
+
+/** Champs d'un parc modifiables depuis la console (liste blanche) ; la part reste dans 0..50 % */
+const fleetFields = (body: Partial<Fleet>): Partial<Fleet> => {
+  if (body.shareBps !== undefined && !(Number.isInteger(body.shareBps) && body.shareBps >= 0 && body.shareBps <= FLEET_SHARE_MAX_BPS)) {
+    throw new BadRequestException({ message: 'Part du parc : entre 0 et 50 %', code: 'FLEET_SHARE' });
+  }
+  const out: Partial<Fleet> = {};
+  if (body.name !== undefined) out.name = body.name;
+  if (body.phone !== undefined) out.phone = body.phone;
+  if (body.active !== undefined) out.active = body.active;
+  if (body.shareBps !== undefined) out.shareBps = body.shareBps;
+  return out;
+};
 
 /**
  * API du back-office. Un ADMIN ne voit que sa marque (tenant) ; le SUPERADMIN
@@ -100,6 +119,8 @@ export class AdminController {
     private readonly wallet: WalletService,
     private readonly sessions: SessionsService,
     private readonly files: FilesService,
+    private readonly notifications: NotificationsService,
+    private readonly rt: RealtimeGateway,
   ) {}
 
   private log(u: AuthUser, action: string, entity: string, entityId: string, data: Record<string, unknown> = {}, tenantId?: string | null) {
@@ -321,8 +342,37 @@ export class AdminController {
     if (status) qb.andWhere('d.status = :status', { status });
     if (q) qb.andWhere('(u.phone ILIKE :q OR u."firstName" ILIKE :q OR u."lastName" ILIKE :q OR d."vehiclePlate" ILIKE :q)', { q: `%${q}%` });
     const { take, skip } = page(limit, offset);
-    const [items, total] = await qb.orderBy('d."createdAt"', 'DESC').take(take).skip(skip).getManyAndCount();
-    return { items, total };
+    const [items, total] = await qb.orderBy('d.createdAt', 'DESC').take(take).skip(skip).getManyAndCount();
+    // file de validation : chaque dossier en attente dit s'il est complet et ce qui manque
+    const withProgress = await Promise.all(items.map(async (d) => {
+      if (d.status !== DriverStatus.PENDING) return d;
+      const c = await this.checklistOf(d);
+      return { ...d, onboarding: { percent: c.percent, readyForReview: c.readyForReview, readyToApprove: c.readyToApprove, missing: c.steps.filter((s) => !s.done && s.owner === 'driver').map((s) => s.label) } };
+    }));
+    return { items: withProgress, total };
+  }
+
+  /** Le chauffeur apprend la décision tout de suite : notification, SMS et mise à jour de l'app */
+  private async notifyDriverStatus(d: Driver, status: DriverStatus, reason?: string) {
+    const tenant = await this.tenants.byId(d.tenantId);
+    const user = await this.users.findOneBy({ id: d.userId });
+    const app = tenant.branding.appName;
+    const text: Partial<Record<DriverStatus, string>> = {
+      [DriverStatus.APPROVED]: `${app} : votre dossier est validé. Passez « En ligne » dans l’app pour recevoir vos premières courses.`,
+      [DriverStatus.REJECTED]: `${app} : votre dossier doit être complété. Motif : ${reason}. Corrigez-le dans l’app (Mon dossier), il sera réexaminé.`,
+      [DriverStatus.SUSPENDED]: `${app} : votre compte est suspendu. Motif : ${reason}. Contactez le support.`,
+    };
+    const msg = text[status];
+    if (!msg || !user) return;
+    this.rt.toDriver(d.id, 'driver:status', { status, reason: reason ?? null });
+    await this.notifications.push(user.pushToken, status === DriverStatus.APPROVED ? 'Dossier validé' : 'Votre dossier', msg, { type: 'driver_status', status });
+    if (user.phone) await this.notifications.sendSms(user.phone, msg).catch(() => undefined);
+  }
+
+  private async checklistOf(d: Driver) {
+    const classes = await this.classes.find({ where: { tenantId: d.tenantId, active: true }, select: ['code', 'name', 'licenseCategories'] });
+    const features = TenantsService.features(await this.tenants.byId(d.tenantId));
+    return onboardingChecklist(d, classes, { licenseCheck: features.licenseCheck, firstName: d.user?.firstName });
   }
 
   @Get('drivers/:id')
@@ -333,7 +383,7 @@ export class AdminController {
     const recentRides = await this.rides.find({ where: { driverId: id }, order: { createdAt: 'DESC' }, take: 20 });
     // documents privés : liens signés temporaires pour l'affichage dans le back-office
     d.documents = d.documents.map((doc) => (doc.url.startsWith('file:') ? { ...doc, url: this.files.signedUrl(doc.url.slice(5)) } : doc));
-    return { ...d, recentRides, wallet: await this.wallet.history(id, 30), position: await this.locations.position(id) };
+    return { ...d, recentRides, wallet: await this.wallet.history(id, 30), position: await this.locations.position(id), checklist: await this.checklistOf(d) };
   }
 
   @Patch('drivers/:id')
@@ -346,6 +396,19 @@ export class AdminController {
       'vehicleColor', 'vehiclePlate', 'vehicleYear', 'vehicleEngineCc', 'documents', 'payoutPhone', 'payoutMethod',
     ];
     const patch: any = Object.fromEntries(Object.entries(body).filter(([k]) => allowed.includes(k as keyof Driver)));
+    if (Array.isArray(patch.vehicleClassCodes)) {
+      const problem = licenseCategoryProblem(d.licenseCategory, await this.classes.find({ where: { tenantId: d.tenantId, code: In(patch.vehicleClassCodes as string[]) } }));
+      if (problem) throw new BadRequestException({ message: problem, code: 'LICENSE_CATEGORY' });
+    }
+    // parc et ville : uniquement ceux de la marque du chauffeur (sinon la part de parc partirait vers une autre marque)
+    if (patch.fleetId && !(await this.fleets.exists({ where: { id: patch.fleetId, tenantId: d.tenantId } }))) {
+      throw new BadRequestException({ message: 'Parc inconnu pour cette marque', code: 'FOREIGN_REF' });
+    }
+    if (patch.cityId && !(await this.cities.exists({ where: { id: patch.cityId, tenantId: d.tenantId } }))) {
+      throw new BadRequestException({ message: 'Ville inconnue pour cette marque', code: 'FOREIGN_REF' });
+    }
+    // permis changé par l'équipe : il doit être vérifié de nouveau, comme quand le chauffeur le change
+    if (patch.licenseNumber !== undefined && patch.licenseNumber !== d.licenseNumber) patch.licenseVerification = 'unverified';
     if (patch.vehicleEngineCc != null && !(Number.isInteger(patch.vehicleEngineCc) && patch.vehicleEngineCc >= 49 && patch.vehicleEngineCc <= 1500)) {
       throw new BadRequestException('Cylindrée : un nombre entier de cm³ entre 49 et 1500');
     }
@@ -358,6 +421,16 @@ export class AdminController {
     }
     await this.drivers.update({ id }, patch);
     await this.log(u, 'driver.update', 'driver', id, patch, d.tenantId);
+    // pièce refusée : le chauffeur sait laquelle et pourquoi, et peut la renvoyer depuis « Mon dossier »
+    const newlyRejected = ((patch.documents ?? []) as DriverDocument[]).filter((x) => x.status === 'rejected' && d.documents.find((o) => o.type === x.type)?.status !== 'rejected');
+    if (newlyRejected.length) {
+      const owner = await this.users.findOneBy({ id: d.userId });
+      const labels: Record<string, string> = { id_card: 'pièce d’identité', driving_license: 'permis', vehicle_registration: 'carte grise', insurance: 'assurance', vtc_permit: 'carte VTC', photo: 'photo', other: 'document' };
+      const msg = `Pièce à renvoyer : ${newlyRejected.map((x) => `${labels[x.type] ?? x.type}${x.note ? ` (${x.note})` : ''}`).join(', ')}. Ouvrez « Mon dossier » dans l’app.`;
+      this.rt.toDriver(d.id, 'driver:status', { status: d.status, documents: 'rejected' });
+      await this.notifications.push(owner?.pushToken, 'Pièce à renvoyer', msg, { type: 'document_rejected' });
+      if (owner?.phone) await this.notifications.sendSms(owner.phone, msg).catch(() => undefined);
+    }
     return this.drivers.findOneByOrFail({ id });
   }
 
@@ -388,17 +461,29 @@ export class AdminController {
       }
       const today = new Date().toISOString().slice(0, 10);
       if (d.licenseExpiry && d.licenseExpiry < today) throw new BadRequestException({ message: 'Permis expiré', code: 'LICENSE_EXPIRED' });
+      // dossier complet exigé (pièces, assurance, numéro de retrait…) : la liste dit ce qui manque
+      if (features.strictOnboarding) {
+        const c = await this.checklistOf(await this.drivers.findOneOrFail({ where: { id }, relations: { user: true } }));
+        const missing = c.steps.filter((s) => !s.done && s.owner === 'driver').map((s) => s.label);
+        if (missing.length) throw new BadRequestException({ message: `Dossier incomplet : ${missing.join(', ')}`, code: 'ONBOARDING_INCOMPLETE', missing });
+      }
       if (d.insuranceExpiry && d.insuranceExpiry < today) throw new BadRequestException({ message: 'Assurance expirée', code: 'INSURANCE_EXPIRED' });
       d.documents = d.documents.map((doc) => ({ ...doc, status: doc.status === 'rejected' ? 'rejected' : 'approved' }));
+    }
+    // motif contrôlé AVANT la mise hors ligne : un refus sans motif ne doit rien changer
+    if ([DriverStatus.REJECTED, DriverStatus.SUSPENDED].includes(body.status) && !body.reason?.trim()) {
+      throw new BadRequestException({ message: 'Indiquez le motif : il est envoyé au chauffeur', code: 'REASON_REQUIRED' });
     }
     if (body.status !== DriverStatus.APPROVED && d.online) {
       await this.locations.goOffline(d.tenantId, d.id);
       d.online = false;
     }
+    const previous = d.status;
     d.status = body.status;
     d.rejectionReason = body.reason;
     await this.drivers.save(d);
     await this.log(u, 'driver.status', 'driver', id, body as any, d.tenantId);
+    if (previous !== body.status) await this.notifyDriverStatus(d, body.status, body.reason);
     return d;
   }
 
@@ -429,11 +514,20 @@ export class AdminController {
   }
 
   @Post('fleets')
-  createFleet(@CurrentUser() u: AuthUser, @Body() body: Partial<Fleet>) {
+  async createFleet(@CurrentUser() u: AuthUser, @Body() body: Partial<Fleet>) {
     this.writeAccess(u);
     const tenantId = scopeTenant(u, body.tenantId) ?? body.tenantId;
     if (!tenantId || !body.name) throw new BadRequestException('tenantId et name requis');
-    return this.fleets.save(this.fleets.create({ ...fresh(body), tenantId }));
+    const managerUserId = await this.fleetManagerId(tenantId, (body as { managerEmail?: string }).managerEmail);
+    return this.fleets.save(this.fleets.create({ ...fleetFields(body), name: body.name, tenantId, ...(managerUserId && { managerUserId }) }));
+  }
+
+  /** Gestionnaire du parc désigné par l'e-mail de son compte du back-office (rôle « gestionnaire de parc », même marque) */
+  private async fleetManagerId(tenantId: string, email?: string): Promise<string | undefined> {
+    if (!email) return undefined;
+    const m = await this.users.findOne({ where: { email: email.trim().toLowerCase(), tenantId, role: UserRole.FLEET_MANAGER } });
+    if (!m) throw new BadRequestException('Aucun gestionnaire de parc avec cet e-mail dans cette marque (créez-le dans Équipe)');
+    return m.id;
   }
 
   @Patch('fleets/:id')
@@ -441,8 +535,9 @@ export class AdminController {
     this.writeAccess(u);
     const f = await this.fleets.findOneByOrFail({ id });
     assertTenantAccess(u, f.tenantId);
-    const { id: _i, tenantId: _t, walletBalance: _w, ...patch } = body as any;
-    await this.fleets.update({ id }, patch);
+    const managerUserId = await this.fleetManagerId(f.tenantId, (body as { managerEmail?: string }).managerEmail);
+    const changes = { ...fleetFields(body), ...(managerUserId && { managerUserId }) };
+    if (Object.keys(changes).length) await this.fleets.update({ id }, changes);
     return this.fleets.findOneByOrFail({ id });
   }
 

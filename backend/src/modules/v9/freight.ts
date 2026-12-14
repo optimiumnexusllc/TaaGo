@@ -1,3 +1,6 @@
+import Redis from 'ioredis';
+import { InjectRedis } from '../geo/redis.provider';
+import { checkCodeWithLimit } from '../../common/code-attempts';
 import {
   BadRequestException, Body, Controller, ForbiddenException, Get, Header, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Query, UploadedFile, UseInterceptors,
 } from '@nestjs/common';
@@ -85,6 +88,7 @@ export class FreightService {
     private readonly files: FilesService,
     private readonly notifications: NotificationsService,
     private readonly rt: RealtimeGateway,
+    @InjectRedis() private readonly redis: Redis,
   ) {}
 
   private async enabled(tenantId: string) {
@@ -169,12 +173,23 @@ export class FreightService {
       return { load, bid };
     });
     this.rt.toDriver(out.bid.driverId, 'freight:assigned', { loadId });
+    // le transporteur retenu est prévenu même app fermée
+    const winner = await this.ds.getRepository(Driver).findOne({ where: { id: out.bid.driverId }, relations: { user: true } });
+    await this.notifications.push(winner?.user?.pushToken, 'Chargement attribué', `${out.load.originCity} → ${out.load.destCity} : votre offre est retenue. Ouvrez l’app pour démarrer.`, { loadId, type: 'freight_assigned' });
     return { assigned: true, driverId: out.bid.driverId, agreedPrice: out.bid.price, deliveryCode: out.load.deliveryCode };
   }
 
   async cancelLoad(user: AuthUser, loadId: string) {
+    const before = await this.ds.getRepository(FreightLoad).findOneBy({ id: loadId, shipperId: user.sub });
     const res = await this.ds.getRepository(FreightLoad).update({ id: loadId, shipperId: user.sub, status: In(['open', 'assigned']) }, { status: 'cancelled' });
     if (!res.affected) throw new BadRequestException('Charge non annulable');
+    // transporteur déjà retenu : prévenu tout de suite (il ne se déplace pas pour rien)
+    if (before?.status === 'assigned' && before.driverId) {
+      this.rt.toDriver(before.driverId, 'freight:cancelled', { loadId });
+      const d = await this.ds.getRepository(Driver).findOne({ where: { id: before.driverId }, relations: { user: true } });
+      await this.notifications.push(d?.user?.pushToken, 'Chargement annulé', `${before.originCity} → ${before.destCity} : l’expéditeur a annulé.`, { loadId, type: 'freight_cancelled' });
+      if (d?.user?.phone) await this.notifications.sendSms(d.user.phone, `Chargement ${before.originCity} → ${before.destCity} annulé par l’expéditeur.`).catch(() => undefined);
+    }
     return { cancelled: true };
   }
 
@@ -325,7 +340,7 @@ export class FreightService {
   async deliver(user: AuthUser, loadId: string, code: string) {
     const load = await this.ownJob(user, loadId);
     if (load.status !== 'in_transit') throw new BadRequestException('Transport non démarré');
-    if (code !== load.deliveryCode) throw new BadRequestException('Code de livraison incorrect');
+    await checkCodeWithLimit(this.redis, `freight:${load.id}`, code, load.deliveryCode, 'Code de livraison incorrect');
     await this.ds.transaction(async (m) => {
       const res = await m.update(FreightLoad, { id: load.id, status: 'in_transit' }, { status: 'delivered', deliveredAt: new Date() });
       if (!res.affected) throw new BadRequestException('Déjà livré');

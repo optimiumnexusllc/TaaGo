@@ -9,6 +9,7 @@ import { InjectRedis } from '../geo/redis.provider';
 import { ACTIVE_RIDE_STATUSES, MerchantAdvance, MerchantPayout, MerchantTransaction, Payment, PaymentMethod, PaymentStatus, Ride, RideStatus, Tenant, User, WalletTxType } from '../../database/entities';
 import { METHOD_LABELS } from '../payments/catalog';
 import { recipientKey } from '../v9/ride-extensions.service';
+import { PartnersService } from '../partners/partners.service';
 import { ConfigService } from '@nestjs/config';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PaymentsService } from '../payments/payments.service';
@@ -40,6 +41,7 @@ export class MerchantService {
     private readonly payments: PaymentsService,
     private readonly cfg: ConfigService,
     @InjectRedis() private readonly redis: Redis,
+    private readonly partners: PartnersService,
   ) {
     PaymentsService.onSucceeded('cod', (p) => this.collectOnline(p));
   }
@@ -189,6 +191,7 @@ export class MerchantService {
     if (ride.driverId) this.rt.toDriver(ride.driverId, 'cod:paid', { rideId: ride.id, amount: payment.amount });
     const merchantId = ride.merchantId ?? ride.passengerId;
     this.rt.toUser(merchantId, 'merchant:cod-paid', { rideId: ride.id, amount: payment.amount });
+    this.partners.emit(merchantId, 'cod.paid', { rideId: ride.id, amount: payment.amount, currency: payment.currency });
     const u = await this.ds.getRepository(User).findOneBy({ id: merchantId });
     await this.notifications.push(u?.pushToken, 'Colis payé', `Votre client a payé ${payment.amount} : crédité à la remise du colis`, { rideId: ride.id });
   }

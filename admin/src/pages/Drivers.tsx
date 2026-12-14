@@ -43,7 +43,7 @@ export default function Drivers() {
                 <td>{d.completedRides}</td>
                 <td>{d.user?.rating?.toFixed(2)}</td>
                 <td style={{ color: d.walletBalance < 0 ? 'var(--danger)' : undefined }}>{money(d.walletBalance, currency)}</td>
-                <td><Status s={d.status} /></td>
+                <td><Status s={d.status} />{d.onboarding && <div className="muted" title={d.onboarding.missing.join(', ')}>{d.onboarding.readyToApprove ? 'prêt à valider' : d.onboarding.readyForReview ? 'complet' : `dossier ${d.onboarding.percent} %`}</div>}</td>
               </tr>
             ))}
           </tbody>

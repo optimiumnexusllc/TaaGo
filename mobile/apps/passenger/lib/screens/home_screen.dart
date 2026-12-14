@@ -7,6 +7,7 @@ import 'history_screen.dart';
 import 'profile_screen.dart';
 import 'merchant_screen.dart';
 import 'services_screen.dart';
+import 'partner_screen.dart';
 import 'referral_screen.dart';
 import 'ride_screen.dart';
 
@@ -375,6 +376,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ListTile(leading: const Icon(Icons.history), title: Text(tr('history')), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HistoryScreen(config: c)))),
           ListTile(leading: const Icon(Icons.apps), title: const Text('Services'), subtitle: const Text('Cars, gaz et eau, fret, école, convois…'), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ServicesScreen(config: c)))),
           if (f.cashOnDelivery) ListTile(leading: const Icon(Icons.storefront), title: const Text('Paiement à la livraison'), subtitle: const Text('Mon solde commerçant'), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MerchantScreen(config: c)))),
+          ListTile(leading: const Icon(Icons.handshake), title: const Text('Devenir partenaire'), subtitle: const Text('Point relais, vendeur, parc, ligne, école…'), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PartnerScreen(config: c)))),
           ListTile(leading: const Icon(Icons.card_giftcard), title: const Text('Parrainer un ami'), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ReferralScreen(config: c)))),
           ListTile(leading: const Icon(Icons.person), title: Text(tr('profile')), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen()))),
           ListTile(leading: const Icon(Icons.support_agent), title: Text(tr('support')), onTap: () => openWhatsapp(c.supportWhatsapp ?? c.supportPhone)),
