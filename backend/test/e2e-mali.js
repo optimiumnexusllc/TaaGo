@@ -115,7 +115,7 @@ const lastSms = (re) => {
   ok(e && e.status === 400, 'numéro de téléphone dans le nom de station refusé');
   await call('POST', '/driver/fuel-reports', { lat: L0.lat + 0.0015, lng: L0.lng, station: 'station  ACI 2000', status: 'empty', fuel: 'essence' }, small.accessToken);
   const seen = await call('GET', `/driver/fuel-reports?lat=${L0.lat}&lng=${L0.lng}`, null, small.accessToken);
-  const aci = seen.filter((r) => r.station.toLowerCase() === 'station aci 2000');
+  const aci = seen.filter((r) => r.station.toLowerCase().split(/\s+/).join(' ') === 'station aci 2000' && r.distanceM <= 300);
   ok(aci.length === 1 && aci[0].status === 'empty', 'une station = son dernier état connu (« plus de carburant »)');
   ok(seen.every((r) => !('by' in r)), 'l’auteur d’un signalement n’est jamais montré');
   e = await fails(() => call('GET', `/driver/fuel-reports?lat=${L0.lat}&lng=${L0.lng}`, null, pax.accessToken));

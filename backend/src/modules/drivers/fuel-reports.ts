@@ -107,7 +107,7 @@ export class FuelReportsService {
     }
     const r: FuelReport = {
       id: randomUUID(),
-      station: dto.station.trim(),
+      station: dto.station.trim().split(/\s+/).join(' '),
       lat: dto.lat,
       lng: dto.lng,
       status: dto.status,
