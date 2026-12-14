@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, Not, Repository } from 'typeorm';
 import { reference } from '../../common/util';
 import { METHOD_LABELS, providerDef } from './catalog';
 import { PaymentConnectionsService } from './payment-connections.service';
@@ -85,6 +85,27 @@ export class PaymentsService {
     return (this.cfg.get<string[]>('payments.envTenants') ?? []).includes(tenant.slug);
   }
 
+  /** Espèces acceptées par la marque (désactivées par défaut au Niger : tout passe par le mobile money) */
+  static cashAllowed(tenant: Tenant) {
+    return tenant.paymentProviders.some((p) => p.method === PaymentMethod.CASH && p.enabled);
+  }
+
+  /** Moyens mobiles activés, dans l'ordre choisi par la marque */
+  static mobileMethods(tenant: Tenant): PaymentMethod[] {
+    return tenant.paymentProviders
+      .filter((p) => p.enabled && p.method !== PaymentMethod.CASH && p.method !== PaymentMethod.CARD)
+      .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+      .map((p) => p.method);
+  }
+
+  /** Moyen par défaut quand le client n'en choisit pas : espèces si acceptées, sinon le premier mobile money */
+  static defaultMethod(tenant: Tenant): PaymentMethod {
+    if (PaymentsService.cashAllowed(tenant)) return PaymentMethod.CASH;
+    const first = PaymentsService.mobileMethods(tenant)[0];
+    if (!first) throw new BadRequestException('Aucun moyen de paiement n’est activé');
+    return first;
+  }
+
   methodConfig(tenant: Tenant, method: string) {
     return tenant.paymentProviders.find((x) => x.method === method && x.enabled);
   }
@@ -143,10 +164,17 @@ export class PaymentsService {
   /** Paiement d'une course terminée (mobile money / carte) */
   async initiateRidePayment(ride: Ride) {
     const tenant = await this.tenants.byId(ride.tenantId);
+    if (await this.payments.exists({ where: { rideId: ride.id, purpose: 'ride', status: PaymentStatus.PROCESSING } })) {
+      throw new BadRequestException({ message: 'Un paiement est en cours de vérification pour cette course : attendez sa confirmation', code: 'PAYMENT_PROCESSING' });
+    }
     const existing = await this.payments.findOne({
       where: { rideId: ride.id, purpose: 'ride', status: PaymentStatus.PENDING },
+      order: { createdAt: 'DESC' },
     });
-    if (existing) return existing;
+    // une demande récente est réutilisée ; au-delà de 2 minutes sans réponse, une nouvelle part
+    // (l'ancienne reste surveillée : si elle aboutit quand même, l'équipe est alertée)
+    if (existing && existing.createdAt.getTime() > Date.now() - 2 * 60_000) return existing;
+    if (existing) await this.payments.update({ id: existing.id, status: PaymentStatus.PENDING }, { status: PaymentStatus.CANCELLED, failureReason: 'Relancé' });
     const user = await this.users.findOneByOrFail({ id: ride.passengerId });
     return this.initiate(tenant, {
       purpose: 'ride',
@@ -157,6 +185,24 @@ export class PaymentsService {
       description: `Course ${tenant.branding.appName}`,
       customer: { phone: user.phone, firstName: user.firstName, lastName: user.lastName, email: user.email },
     });
+  }
+
+  /** Demande de paiement de course en attente abandonnée (le passager change de portefeuille) */
+  async cancelPendingRidePayment(rideId: string) {
+    if (await this.payments.exists({ where: { rideId, purpose: 'ride', status: PaymentStatus.PROCESSING } })) {
+      throw new BadRequestException('Un paiement est en cours de vérification pour cette course : attendez sa confirmation');
+    }
+    await this.payments.update({ rideId, purpose: 'ride', status: PaymentStatus.PENDING }, { status: PaymentStatus.CANCELLED, failureReason: 'Autre moyen choisi' });
+  }
+
+  /**
+   * Portefeuilles mobiles réellement utilisables : activés ET reliés à un fournisseur (connexion de la
+   * marque, configuration du serveur ou mode test). Ce sont ceux proposés à l'USSD et sur la page du colis.
+   */
+  async usableMobileMethods(tenant: Tenant): Promise<PaymentMethod[]> {
+    const methods = PaymentsService.mobileMethods(tenant);
+    const ok = await Promise.all(methods.map((m) => this.candidates(tenant, m).then(() => true, () => false)));
+    return methods.filter((_, i) => ok[i]);
   }
 
   /** Pourboire payé en ligne : reversé à 100 % au chauffeur */
@@ -196,11 +242,21 @@ export class PaymentsService {
     PaymentsService.handlers.set(purpose, [...(PaymentsService.handlers.get(purpose) ?? []), fn]);
   }
 
-  async initiateFor(tenant: Tenant, p: { purpose: string; method: PaymentMethod; amount: number; userId: string; refId: string; description: string }) {
+  /**
+   * Paiement en ligne pour un usage quelconque. `payer` désigne la personne qui paie quand ce n'est
+   * pas le titulaire du compte (ex. le destinataire d'un colis à payer à la livraison) : c'est son
+   * numéro qui reçoit la demande de l'opérateur.
+   */
+  async initiateFor(
+    tenant: Tenant,
+    p: { purpose: string; method: PaymentMethod; amount: number; userId: string; refId: string; description: string; rideId?: string; payer?: { phone: string; firstName?: string } },
+  ) {
     if (p.amount <= 0) throw new BadRequestException('Montant invalide');
     if (p.method === PaymentMethod.CASH) throw new BadRequestException('Choisissez un moyen de paiement mobile');
+    const { payer, ...rest } = p;
+    if (payer) return this.initiate(tenant, { ...rest, customer: { phone: payer.phone, firstName: payer.firstName } });
     const user = await this.users.findOneByOrFail({ id: p.userId });
-    return this.initiate(tenant, { ...p, customer: { phone: user.phone, firstName: user.firstName, lastName: user.lastName } });
+    return this.initiate(tenant, { ...rest, customer: { phone: user.phone, firstName: user.firstName, lastName: user.lastName } });
   }
 
   private async initiate(
@@ -324,6 +380,7 @@ export class PaymentsService {
   async refresh(ref: string) {
     const payment = await this.payments.findOne({ where: { reference: ref } });
     if (!payment) throw new NotFoundException('Paiement introuvable');
+    if (payment.status === PaymentStatus.CANCELLED) return this.lateSuccess(payment);
     if (payment.status !== PaymentStatus.PENDING && payment.status !== PaymentStatus.PROCESSING) return payment;
     const provider = await this.resolve(await this.tenants.byId(payment.tenantId), payment.provider);
     if (!provider || provider.manual) return payment;
@@ -331,6 +388,33 @@ export class PaymentsService {
     if (st.status === 'succeeded') return this.markSucceeded(payment);
     if (st.status === 'failed' || st.status === 'cancelled') return this.markFailed(payment, st.reason ?? 'Paiement refusé');
     return payment;
+  }
+
+  /** Raisons d'une annulation de notre côté seulement : la demande peut encore être validée chez l'opérateur */
+  static readonly SOFT_CANCEL = ['Autre moyen choisi', 'Basculé en espèces', 'Relancé', 'Encaissé en espèces'];
+
+  /**
+   * Paiement annulé chez nous (autre portefeuille, espèces, relance) mais validé ensuite par le client
+   * chez l'opérateur : l'argent est arrivé, rien n'est réglé une seconde fois. Le paiement passe « à
+   * vérifier » et l'équipe rembourse le client.
+   */
+  private async lateSuccess(payment: Payment, confirmedByProvider = false) {
+    if (!PaymentsService.SOFT_CANCEL.includes(payment.failureReason ?? '') || payment.createdAt.getTime() < Date.now() - 24 * 3600_000) return payment;
+    if (!confirmedByProvider) {
+      const provider = await this.resolve(await this.tenants.byId(payment.tenantId), payment.provider);
+      if (!provider || provider.manual) return payment;
+      const st = await provider.checkStatus(payment).catch(() => null);
+      if (st?.status !== 'succeeded') return payment;
+    }
+    const res = await this.payments.update(
+      { id: payment.id, status: PaymentStatus.CANCELLED },
+      { status: PaymentStatus.PROCESSING, raw: { ...payment.raw, needsReview: 'Payé après annulation : rembourser le client' } as any },
+    );
+    if (res.affected) {
+      this.log.warn(`Paiement ${payment.reference} validé après annulation : à rembourser`);
+      this.rt.toAdmins(payment.tenantId, 'payment:to-verify', { paymentId: payment.id, reason: 'Payé après annulation : rembourser le client' });
+    }
+    return this.payments.findOneByOrFail({ id: payment.id });
   }
 
   /**
@@ -361,7 +445,23 @@ export class PaymentsService {
         this.log.warn(`Rapprochement ${p.reference} : ${(e as Error).message}`);
       }
     }
-    return { checked: pending.length, settled };
+    // demandes annulées chez nous seulement (autre portefeuille, espèces, relance) : encore validables
+    // chez l'opérateur pendant 24 h ; un succès tardif passe « à vérifier » (lateSuccess)
+    const soft = await this.payments
+      .createQueryBuilder('p')
+      .where('p.status = :s', { s: PaymentStatus.CANCELLED })
+      .andWhere('p."failureReason" IN (:...r)', { r: PaymentsService.SOFT_CANCEL })
+      .andWhere(`p."createdAt" > now() - interval '24 hours'`)
+      .andWhere(`p."updatedAt" < now() - interval '2 minutes'`)
+      .andWhere(`p.provider NOT IN ('cash', 'mock', 'merchant_code')`)
+      .orderBy('p."updatedAt"', 'ASC')
+      .take(limit)
+      .getMany();
+    for (const p of soft) {
+      const r = await this.lateSuccess(p).catch(() => p);
+      if (r.status === PaymentStatus.CANCELLED) await this.payments.update({ id: p.id }, { updatedAt: new Date() });
+    }
+    return { checked: pending.length, settled, lateChecked: soft.length };
   }
 
   /** Utilisé par le fournisseur de test uniquement */
@@ -370,6 +470,7 @@ export class PaymentsService {
     const payment = await this.payments.findOne({ where: { reference: ref } });
     // le simulateur ne confirme que ses propres paiements, jamais ceux d'un vrai fournisseur
     if (!payment || payment.provider !== 'mock') throw new NotFoundException('Paiement introuvable');
+    if (payment.status === PaymentStatus.CANCELLED && success) return this.lateSuccess(payment, true);
     if (payment.status !== PaymentStatus.PENDING) return payment;
     return success ? this.markSucceeded(payment) : this.markFailed(payment, 'Refus simulé');
   }
@@ -387,7 +488,13 @@ export class PaymentsService {
     const tenant = await this.tenants.byId(payment.tenantId);
 
     if (payment.purpose === 'ride' && payment.rideId) {
-      await this.rides.update({ id: payment.rideId }, { paymentStatus: PaymentStatus.SUCCEEDED });
+      // course déjà réglée par un autre paiement : celui-ci est un double, à rembourser
+      const already = await this.rides.update({ id: payment.rideId, paymentStatus: Not(PaymentStatus.SUCCEEDED) }, { paymentStatus: PaymentStatus.SUCCEEDED });
+      if (!already.affected) {
+        await this.payments.update({ id: payment.id }, { status: PaymentStatus.PROCESSING, raw: { ...payment.raw, needsReview: 'Course déjà payée : rembourser le client' } as any });
+        this.rt.toAdmins(payment.tenantId, 'payment:to-verify', { paymentId: payment.id, reason: 'Course déjà payée : rembourser le client' });
+        return payment;
+      }
       const ride = await this.wallet.settleRide(tenant, payment.rideId);
       this.rt.toUser(ride.passengerId, 'payment:update', { rideId: ride.id, status: 'succeeded' });
       if (ride.driverId) this.rt.toDriver(ride.driverId, 'payment:update', { rideId: ride.id, status: 'succeeded' });
@@ -434,13 +541,17 @@ export class PaymentsService {
 
   /** Le passager n'a pas pu payer en ligne : le chauffeur encaisse en espèces */
   async switchRideToCash(ride: Ride) {
+    const owner = await this.tenants.byId(ride.tenantId);
+    if (!PaymentsService.cashAllowed(owner)) {
+      throw new BadRequestException({ message: 'Les espèces ne sont pas acceptées : le passager paie par mobile money', code: 'CASH_DISABLED' });
+    }
     // un paiement en ligne déjà en cours de vérification (code marchand déclaré, opérateur qui
     // confirme) pourrait aboutir après coup : le client paierait deux fois
     if (await this.payments.exists({ where: { rideId: ride.id, purpose: 'ride', status: PaymentStatus.PROCESSING } })) {
       throw new BadRequestException('Un paiement en ligne est en cours de vérification pour cette course : attendez sa confirmation');
     }
     await this.payments.update(
-      { rideId: ride.id, status: PaymentStatus.PENDING },
+      { rideId: ride.id, purpose: 'ride', status: PaymentStatus.PENDING },
       { status: PaymentStatus.CANCELLED, failureReason: 'Basculé en espèces' },
     );
     await this.rides.update({ id: ride.id }, { paymentMethod: PaymentMethod.CASH, paymentStatus: PaymentStatus.SUCCEEDED });

@@ -6,7 +6,15 @@ import { roundTo } from '../../common/util';
 import { Cargo, CargoExtras, City, PromoCode, Ride, RideStatus, ServiceType, SurgeRule, Tenant, VehicleClass } from '../../database/entities';
 import { RoutingService } from '../routing/routing.service';
 
+/** Catégorie à deux roues motorisées (motos-taxis, livraison à moto) */
+export const isMoto = (vc: Pick<VehicleClass, 'code'>): boolean => vc.code === 'moto' || vc.code.startsWith('moto_');
+
+/** Arrêté interministériel malien du 3 juin 2026 */
+export const MOTO_OUTSIDE_NOTICE = 'Trajet hors agglomération : seules les motos de moins de 125 cm³ peuvent circuler (arrêté du 3 juin 2026). Nous vous envoyons un chauffeur dont la moto est autorisée.';
+
 export interface Quote {
+  /** Avertissement réglementaire à afficher avec ce prix */
+  notice?: string;
   vehicleClassCode: string;
   name: string;
   seats: number;
@@ -71,6 +79,12 @@ export class PricingService {
       .sort((a, b) => a.d - b.d)[0]?.c;
     if (!city) throw new BadRequestException("Cette zone n'est pas encore desservie");
     return city;
+  }
+
+  /** Supplément carburant d'un trajet, en pourcentage fixé par la marque (0 à 30) */
+  static fuelSurcharge(tenant: Tenant, tripFare: number): number {
+    const pct = Math.min(Math.max(tenant.fuelSurchargePct ?? 0, 0), 30);
+    return pct ? Math.round((tripFare * pct) / 100) : 0;
   }
 
   computeFare(vc: VehicleClass, distanceM: number, durationS: number, surge: number): number {
@@ -141,7 +155,15 @@ export class PricingService {
     // chaque arrêt compte 3 minutes d'attente
     route.durationS += (p.stops?.length ?? 0) * 180;
     const all = await this.classes.find({ where: { tenantId: tenant.id, cityId: city.id, active: true }, order: { sortOrder: 'ASC' } });
-    const classes = all.filter((vc) => (vc.services ?? ['ride', 'delivery']).includes(service));
+    // arrivée dans une autre zone desservie : une catégorie absente là-bas n'y va pas (ex. une
+    // localité où la marque ne propose pas de moto)
+    const dest = await this.cityFor(tenant.id, p.dropoffLat, p.dropoffLng).catch(() => null);
+    // un arrêt hors de toute zone desservie : trajet hors agglomération (règle des 125 cm³ au Mali)
+    const stopOutside = (await Promise.all((p.stops ?? []).map((s) => this.cityFor(tenant.id, s.lat, s.lng).then(() => false, () => true)))).some(Boolean);
+    const destCodes = dest && dest.id !== city.id
+      ? new Set((await this.classes.find({ where: { tenantId: tenant.id, cityId: dest.id, active: true }, select: ['code'] })).map((c) => c.code))
+      : null;
+    const classes = all.filter((vc) => (vc.services ?? ['ride', 'delivery']).includes(service) && (!destCodes || destCodes.has(vc.code)));
     if (!classes.length) throw new NotFoundException('Ce service n’est pas disponible dans cette ville');
     const quotes: Quote[] = [];
     const unavailable: { vehicleClassCode: string; name: string; reason: string }[] = [];
@@ -152,9 +174,13 @@ export class PricingService {
         continue;
       }
       const surge = await this.surgeFor(tenant, city.id, vc.code);
-      const extras = cargoExtras(vc, p.cargo);
-      // la majoration s'applique au trajet, pas aux déménageurs ni à l'assurance
-      const before = roundTo(this.computeFare(vc, route.distanceM, route.durationS, surge) + extras.total, vc.roundTo);
+      const cargo = cargoExtras(vc, p.cargo);
+      // la majoration s'applique au trajet, pas aux déménageurs ni à l'assurance ; le supplément
+      // carburant non plus : il est calculé sur le trajet et affiché à part
+      const trip = this.computeFare(vc, route.distanceM, route.durationS, surge);
+      const fuel = PricingService.fuelSurcharge(tenant, trip);
+      const extras = fuel ? { ...cargo, fuel, total: cargo.total + fuel } : cargo;
+      const before = roundTo(trip + extras.total, vc.roundTo);
       const { discount } = await this.promoDiscount(tenant.id, userId, p.promoCode, before);
       quotes.push({
         vehicleClassCode: vc.code,
@@ -173,6 +199,7 @@ export class PricingService {
         volumeM3: vc.volumeM3 ?? null,
         maxHelpers: vc.maxHelpers,
         extras,
+        ...(isMoto(vc) && (!dest || stopOutside) && { notice: MOTO_OUTSIDE_NOTICE }),
       });
     }
     if (!quotes.length && unavailable.length) {

@@ -35,6 +35,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     'payoutPhone': TextEditingController(text: widget.driver['payoutPhone']),
     'licenseCategory': TextEditingController(text: widget.driver['licenseCategory']),
   };
+  late final TextEditingController _cc = TextEditingController(text: widget.driver['vehicleEngineCc']?.toString());
   late String? _licenseExpiry = widget.driver['licenseExpiry'];
   late String? _insuranceExpiry = widget.driver['insuranceExpiry'];
 
@@ -58,6 +59,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         if (_licenseExpiry != null) 'licenseExpiry': _licenseExpiry,
         if (_insuranceExpiry != null) 'insuranceExpiry': _insuranceExpiry,
         'vehicleClassCodes': _classes.toList(),
+        if (int.tryParse(_cc.text.trim()) != null) 'vehicleEngineCc': int.parse(_cc.text.trim()),
         if (widget.config.paymentMethods.any((p) => p.method != 'cash'))
           'payoutMethod': widget.config.paymentMethods.firstWhere((p) => p.method != 'cash').method,
       });
@@ -123,6 +125,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: TextField(controller: _f[k], decoration: InputDecoration(labelText: const {'vehicleMake': 'Marque', 'vehicleModel': 'Modèle', 'vehicleColor': 'Couleur', 'vehiclePlate': 'Immatriculation', 'licenseNumber': 'N° de permis'}[k])),
+          ),
+        if (_classes.any((x) => x == 'moto' || x.startsWith('moto_')))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: TextField(controller: _cc, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Cylindrée de la moto (cm³)', helperText: 'Moins de 125 cm³ : courses possibles hors agglomération')),
           ),
         TextField(controller: _f['licenseCategory'], decoration: const InputDecoration(labelText: 'Catégorie de permis (A, B…)')),
         const SizedBox(height: 10),

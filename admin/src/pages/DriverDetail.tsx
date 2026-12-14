@@ -61,7 +61,7 @@ export default function DriverDetail() {
         <div className="card">
           <h2>Profil & véhicule</h2>
           <table><tbody>
-            <tr><th>Véhicule</th><td>{[d.vehicleMake, d.vehicleModel, d.vehicleColor, d.vehicleYear].filter(Boolean).join(' ') || '—'}</td></tr>
+            <tr><th>Véhicule</th><td>{[d.vehicleMake, d.vehicleModel, d.vehicleColor, d.vehicleYear].filter(Boolean).join(' ') || '—'}{d.vehicleEngineCc ? ` · ${d.vehicleEngineCc} cm³` : ''}</td></tr>
             <tr><th>Plaque</th><td>{d.vehiclePlate ?? '—'}</td></tr>
             <tr><th>Permis</th><td>{d.licenseNumber ?? '—'}</td></tr>
             <tr><th>Catégories</th><td>{d.vehicleClassCodes.join(', ') || '—'}</td></tr>
@@ -113,6 +113,7 @@ export default function DriverDetail() {
               <Field key={k} label={k}><input value={edit[k] ?? ''} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} /></Field>
             ))}
             <Field label="Année"><input type="number" value={edit.vehicleYear ?? ''} onChange={(e) => setEdit({ ...edit, vehicleYear: Number(e.target.value) || null })} /></Field>
+            <Field label="Cylindrée moto (cm³)"><input type="number" value={edit.vehicleEngineCc ?? ''} onChange={(e) => setEdit({ ...edit, vehicleEngineCc: Number(e.target.value) || null })} /></Field>
             <Field label="Parc">
               <select value={edit.fleetId ?? ''} onChange={(e) => setEdit({ ...edit, fleetId: e.target.value || null })}>
                 <option value="">Indépendant</option>
@@ -132,8 +133,8 @@ export default function DriverDetail() {
           </div>
           <div className="row" style={{ justifyContent: 'flex-end', marginTop: 16 }}>
             <button className="primary" onClick={() => act(async () => {
-              const { vehicleMake, vehicleModel, vehicleColor, vehiclePlate, licenseNumber, payoutPhone, vehicleYear, fleetId, vehicleClassCodes } = edit;
-              await api(`/admin/drivers/${id}`, { method: 'PATCH', body: { vehicleMake, vehicleModel, vehicleColor, vehiclePlate, licenseNumber, payoutPhone, vehicleYear, fleetId, vehicleClassCodes } });
+              const { vehicleMake, vehicleModel, vehicleColor, vehiclePlate, licenseNumber, payoutPhone, vehicleYear, vehicleEngineCc, fleetId, vehicleClassCodes } = edit;
+              await api(`/admin/drivers/${id}`, { method: 'PATCH', body: { vehicleMake, vehicleModel, vehicleColor, vehiclePlate, licenseNumber, payoutPhone, vehicleYear, vehicleEngineCc, fleetId, vehicleClassCodes } });
               setEdit(null);
             })}>Enregistrer</button>
           </div>

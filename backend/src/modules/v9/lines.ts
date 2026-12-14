@@ -94,7 +94,8 @@ export class LinesService {
   /** Réservation sans surréservation : le compteur de sièges est incrémenté sous condition, sièges attribués sous verrou */
   async book(user: AuthUser, dto: BookSeatsDto) {
     const tenant = await this.enabled(user.tenantId!);
-    const method = dto.paymentMethod ?? PaymentMethod.CASH;
+    const method = dto.paymentMethod ?? PaymentsService.defaultMethod(tenant);
+    this.payments.assertMethodAllowed(tenant, method);
     const booking = await this.ds.transaction(async (m) => {
       const dep = await m.findOne(Departure, { where: { id: dto.departureId, tenantId: tenant.id }, lock: { mode: 'pessimistic_write' } });
       if (!dep) throw new NotFoundException('Départ introuvable');

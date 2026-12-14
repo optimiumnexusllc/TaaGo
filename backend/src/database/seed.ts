@@ -51,8 +51,11 @@ async function main() {
       { method: PaymentMethod.MOOV_MONEY, provider: 'cinetpay', fallbackProvider: 'moneroo', enabled: true, label: 'Moov Money', sortOrder: 1 },
       { method: PaymentMethod.WAVE, provider: 'wave', enabled: true, label: 'Wave', sortOrder: 2 },
       { method: PaymentMethod.SAMA_MONEY, provider: 'merchant_code', enabled: false, label: 'Sama Money', sortOrder: 3 },
-      { method: PaymentMethod.CARD, provider: 'cinetpay', enabled: false, label: 'Carte bancaire', sortOrder: 4 },
-      { method: PaymentMethod.CASH, provider: 'cash', enabled: true, label: 'Espèces', sortOrder: 5 },
+      // code marchand : activés par l'équipe une fois les numéros saisis
+      { method: PaymentMethod.CORIS_MONEY, provider: 'merchant_code', enabled: false, label: 'Coris Money', sortOrder: 4 },
+      { method: PaymentMethod.WIZALL, provider: 'merchant_code', enabled: false, label: 'Wizall Money', sortOrder: 5 },
+      { method: PaymentMethod.CARD, provider: 'cinetpay', enabled: false, label: 'Carte bancaire', sortOrder: 6 },
+      { method: PaymentMethod.CASH, provider: 'cash', enabled: true, label: 'Espèces', sortOrder: 7 },
     ],
   });
 

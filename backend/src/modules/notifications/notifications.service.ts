@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createSign } from 'crypto';
 import { readFileSync } from 'fs';
+import { sendWhatsAppOtp, whatsAppConfig } from './whatsapp';
 
 /**
  * Envoi de SMS (OTP, alertes SOS) et de notifications push.
@@ -15,6 +16,19 @@ export class NotificationsService {
   private orangeToken?: { value: string; exp: number };
 
   constructor(private readonly cfg: ConfigService) {}
+
+  /**
+   * Code de connexion : par WhatsApp quand l'app le demande, que c'est configuré (WHATSAPP_*) et accepté
+   * par Meta, sinon par SMS. Sur demande seulement : Meta accepte aussi un numéro sans WhatsApp (l'échec
+   * n'arrive qu'après, par webhook), l'utilisateur ne recevrait alors rien. Renvoie le canal utilisé, que l'application affiche (« code envoyé sur WhatsApp »).
+   */
+  async sendOtp(to: string, code: string, smsText: string, allowWhatsApp = true): Promise<'whatsapp' | 'sms'> {
+    const wa = allowWhatsApp ? whatsAppConfig(process.env) : null;
+    if (wa && (await sendWhatsAppOtp(to, code, wa, (url, init) => fetch(url, init)))) return 'whatsapp';
+    if (wa) this.log.warn(`WhatsApp refusé pour ${to.slice(0, -4)}**** : envoi par SMS`);
+    await this.sendSms(to, smsText);
+    return 'sms';
+  }
 
   async sendSms(to: string, text: string): Promise<void> {
     const provider = this.cfg.get<string>('sms.provider');

@@ -45,7 +45,7 @@ export class AuthService implements OnModuleInit {
     };
   }
 
-  async requestOtp(slug: string, rawPhone: string) {
+  async requestOtp(slug: string, rawPhone: string, channel?: 'sms' | 'whatsapp') {
     const tenant = await this.tenants.bySlug(slug);
     const phone = this.phone(rawPhone, tenant.phonePrefix);
     // anti-abus PAR NUMÉRO : 1 code / 45 s et 5 codes / heure (protège aussi contre le pompage de SMS).
@@ -71,8 +71,8 @@ export class AuthService implements OnModuleInit {
         expiresAt: new Date(Date.now() + this.cfg.get<number>('otp.ttlSeconds')! * 1000),
       }),
     );
-    await this.notifications.sendSms(phone, `${tenant.branding.appName} : votre code est ${code}. Ne le partagez avec personne.`);
-    return { phone, expiresIn: this.cfg.get<number>('otp.ttlSeconds') };
+    const sentBy = await this.notifications.sendOtp(phone, code, `${tenant.branding.appName} : votre code est ${code}. Ne le partagez avec personne.`, channel === 'whatsapp');
+    return { phone, expiresIn: this.cfg.get<number>('otp.ttlSeconds'), channel: sentBy };
   }
 
   async verifyOtp(slug: string, rawPhone: string, code: string, app: 'passenger' | 'driver' = 'passenger', referralCode?: string) {

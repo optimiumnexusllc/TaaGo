@@ -233,7 +233,7 @@ export class ConvoyService {
       for (let i = 0; i < dto.vehicles; i++) {
         const r: any = await this.rides.create(user, {
           pickupLat: dto.pickupLat, pickupLng: dto.pickupLng, dropoffLat: dto.dropoffLat, dropoffLng: dto.dropoffLng,
-          vehicleClassCode: dto.vehicleClassCode, paymentMethod: dto.paymentMethod ?? PaymentMethod.CASH,
+          vehicleClassCode: dto.vehicleClassCode, paymentMethod: dto.paymentMethod ?? PaymentsService.defaultMethod(t),
           pickupAddress: dto.pickupAddress, dropoffAddress: dto.dropoffAddress, scheduledAt: dto.scheduledAt,
           note: `Convoi « ${dto.title} » — véhicule ${i + 1}/${dto.vehicles}`,
         } as any, { source: 'convoy', convoyId: convoy.id, discountBps, allowConcurrent: true });

@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:taago_core/taago_core.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
+import 'fuel_screen.dart';
 import 'growth_screen.dart';
 import 'more_screen.dart';
 import '../freight_tracker.dart';
@@ -45,6 +46,8 @@ class _DriverHomeState extends State<DriverHome> {
   int _unread = 0;
 
   TenantConfig get c => widget.config;
+  /** La marque accepte-t-elle les espèces ? (désactivées par défaut au Niger) */
+  bool get _cashOk => c.paymentMethods.any((m) => m.method == 'cash');
 
   @override
   void initState() {
@@ -192,6 +195,10 @@ class _DriverHomeState extends State<DriverHome> {
       setState(() => _offer = null);
     } else if ((name == 'ride:update' || name == 'payment:update') && data['rideId'] == _ride?.id) {
       _refreshRide();
+    } else if (name == 'cod:paid' && data['rideId'] == _ride?.id) {
+      // le destinataire vient de payer le colis par mobile money : la remise est possible
+      _refreshRide();
+      if (mounted) toast(context, 'Colis payé par le destinataire ✔ Vous pouvez le remettre.');
     }
   }
 
@@ -312,17 +319,43 @@ class _DriverHomeState extends State<DriverHome> {
     }
     // paiement à la livraison : l'argent doit être en main avant de remettre le colis
     final cod = r.raw['codAmount'] as int?;
-    if (cod != null) {
+    // sans espèces (Niger) : le destinataire paie par mobile money, la remise attend son paiement
+    if (cod != null && !_cashOk && r.raw['codCollectedAt'] == null) {
+      final resend = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          icon: const Icon(Icons.phone_android, size: 40),
+          title: Text('${formatMoney(cod, r.currency)} pas encore payés'),
+          content: const Text('Le destinataire paie le colis par mobile money avec le lien reçu par SMS. Remettez le colis dès que le paiement est confirmé : vous ne prenez pas d’argent.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Attendre')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Renvoyer le lien')),
+          ],
+        ),
+      );
+      if (resend == true) {
+        try {
+          await Api.I.post('/rides/${r.id}/cod-link', {});
+          if (mounted) toast(context, 'Lien de paiement renvoyé au destinataire');
+        } catch (e) {
+          if (mounted) toast(context, e.toString());
+        }
+      }
+      return;
+    }
+    var cashConfirmed = false;
+    if (cod != null && _cashOk && r.raw['codCollectedAt'] == null) {
       final got = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           icon: const Icon(Icons.payments_outlined, size: 40),
           title: Text('Encaissez ${formatMoney(cod, r.currency)}'),
-          content: const Text('Le destinataire paie le colis maintenant, en espèces. Ce montant sera retenu sur votre portefeuille : vous le reversez en rechargeant votre portefeuille par mobile money.'),
+          content: const Text('Le destinataire paie le colis en espèces (ou par mobile money avec le lien reçu par SMS : dans ce cas, attendez « Colis payé »). Les espèces sont retenues sur votre portefeuille : vous les reversez en rechargeant votre portefeuille par mobile money.'),
           actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Pas encore')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('J’ai encaissé'))],
         ),
       );
       if (got != true || !mounted) return;
+      cashConfirmed = true;
     }
     if (r.serviceType != 'ride') {
       final ctl = TextEditingController();
@@ -336,7 +369,7 @@ class _DriverHomeState extends State<DriverHome> {
       );
       if (code == null) return;
     }
-    await _act(() => Api.I.post('/rides/${_ride!.id}/complete', {if (code != null) 'deliveryCode': code}));
+    await _act(() => Api.I.post('/rides/${_ride!.id}/complete', {if (code != null) 'deliveryCode': code, if (cashConfirmed) 'codCash': true}));
   }
 
   Future<void> _setDestination(LatLng p) async {
@@ -363,6 +396,7 @@ class _DriverHomeState extends State<DriverHome> {
         actions: [
           IconButton(icon: const Icon(Icons.account_balance_wallet), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => WalletScreen(config: c)))),
           PopupMenuButton<String>(onSelected: (v) {
+            if (v == 'fuel') Navigator.push(context, MaterialPageRoute(builder: (_) => FuelScreen(lat: (_me ?? c.cities.first.center).latitude, lng: (_me ?? c.cities.first.center).longitude)));
             if (v == 'growth') Navigator.push(context, MaterialPageRoute(builder: (_) => GrowthScreen(config: c)));
             if (v == 'more') Navigator.push(context, MaterialPageRoute(builder: (_) => MoreScreen(config: c)));
             if (v == 'dest') {
@@ -377,7 +411,7 @@ class _DriverHomeState extends State<DriverHome> {
             if (v == 'support') openWhatsapp(c.supportWhatsapp ?? c.supportPhone);
             if (v == 'logout') { Realtime.I.disconnect(); Api.I.logout(); }
             if (v == 'account') Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: const Text('Mon compte')), body: ListView(children: const [AccountActions(driver: true)]))));
-          }, itemBuilder: (_) => [const PopupMenuItem(value: 'more', child: Text('Plus de services')), const PopupMenuItem(value: 'growth', child: Text('Forfaits & objectifs')), PopupMenuItem(value: 'dest', child: Text(_destination == null ? 'Ma destination' : 'Retirer ma destination')), PopupMenuItem(value: 'support', child: Text(tr('support'))), const PopupMenuItem(value: 'account', child: Text('Mon compte')), PopupMenuItem(value: 'logout', child: Text(tr('logout')))]),
+          }, itemBuilder: (_) => [const PopupMenuItem(value: 'fuel', child: Text('Carburant autour de moi')), const PopupMenuItem(value: 'more', child: Text('Plus de services')), const PopupMenuItem(value: 'growth', child: Text('Forfaits & objectifs')), PopupMenuItem(value: 'dest', child: Text(_destination == null ? 'Ma destination' : 'Retirer ma destination')), PopupMenuItem(value: 'support', child: Text(tr('support'))), const PopupMenuItem(value: 'account', child: Text('Mon compte')), PopupMenuItem(value: 'logout', child: Text(tr('logout')))]),
         ],
       ),
       body: Stack(children: [
@@ -447,7 +481,10 @@ class _DriverHomeState extends State<DriverHome> {
       header,
       fare,
       if (r.serviceType == 'delivery') Text('📦 Colis pour ${r.raw['recipientName'] ?? ''} · ${r.raw['packageDescription'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w600)),
-      if (r.raw['codAmount'] != null) Text('💵 À encaisser auprès du destinataire : ${formatMoney(r.raw['codAmount'] as int, r.currency)}', style: const TextStyle(fontWeight: FontWeight.w800, color: Colors.deepOrange)),
+      if (r.raw['codAmount'] != null && r.raw['codCollectedAt'] != null) Text('✔ Colis payé par le destinataire (${formatMoney(r.raw['codAmount'] as int, r.currency)})', style: const TextStyle(fontWeight: FontWeight.w800, color: Colors.green)),
+      if (r.raw['codAmount'] != null && r.raw['codCollectedAt'] == null) Text(_cashOk
+          ? '💵 À encaisser auprès du destinataire : ${formatMoney(r.raw['codAmount'] as int, r.currency)}'
+          : '📱 Le destinataire paie ${formatMoney(r.raw['codAmount'] as int, r.currency)} par mobile money avant la remise', style: const TextStyle(fontWeight: FontWeight.w800, color: Colors.deepOrange)),
       if (r.raw['cargo'] != null) ...[
         Text('${r.serviceType == 'moving' ? '🛋️ Déménagement' : '🚛 Fret'} : ${r.raw['cargo']['description']}', style: const TextStyle(fontWeight: FontWeight.w700)),
         Text(cargoSummary(Map<String, dynamic>.from(r.raw['cargo']))),
@@ -540,7 +577,9 @@ class _DriverHomeState extends State<DriverHome> {
                   Text('à ${((o['distanceToPickupM'] as num) / 1000).toStringAsFixed(1)} km'),
                 ]),
                 Text('📍 ${o['pickup']['address']}\n🏁 ${o['dropoff']['address']} · ${((o['tripDistanceM'] as num) / 1000).toStringAsFixed(1)} km'),
-                if (o['codAmount'] != null) Text('💵 À encaisser à la livraison : ${formatMoney(o['codAmount'] as int, o['currency'])} (retenu sur votre portefeuille)', style: const TextStyle(fontWeight: FontWeight.w800, color: Colors.deepOrange)),
+                if (o['codAmount'] != null) Text(_cashOk
+                    ? '💵 À encaisser à la livraison : ${formatMoney(o['codAmount'] as int, o['currency'])} (retenu sur votre portefeuille)'
+                    : '📱 Colis de ${formatMoney(o['codAmount'] as int, o['currency'])} payé par le destinataire par mobile money : vous ne portez pas d’argent', style: const TextStyle(fontWeight: FontWeight.w800, color: Colors.deepOrange)),
                 if (o['cargo'] != null) Text('${o['cargo']['description']}\n${cargoSummary(Map<String, dynamic>.from(o['cargo']))}', style: const TextStyle(fontWeight: FontWeight.w600)),
                 if (o['scheduledAt'] != null) Text('🗓️ Prévu le ${DateTime.parse(o['scheduledAt']).toLocal().toString().substring(0, 16)}'),
                 const SizedBox(height: 8),

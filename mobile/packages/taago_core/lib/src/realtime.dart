@@ -24,7 +24,7 @@ class Realtime with WidgetsBindingObserver {
 
   static const _names = [
     'ride:offer', 'ride:offer_expired', 'ride:update', 'driver:position',
-    'payment:required', 'payment:update', 'wallet:update', 'wallet:low',
+    'payment:required', 'payment:update', 'cod:paid', 'wallet:update', 'wallet:low',
     'ride:request', 'ride:request_closed', 'ride:bid', 'chat:message', 'safety:check',
     'tip:received', 'incentive:reached', 'referral:reward', 'driver:offline',
   ];

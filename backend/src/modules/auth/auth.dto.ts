@@ -3,6 +3,8 @@ import { IsEmail, IsIn, IsOptional, IsString, Length, MinLength } from 'class-va
 export class RequestOtpDto {
   @IsString() phone!: string;
   @IsOptional() @IsIn(['passenger', 'driver']) app?: 'passenger' | 'driver';
+  /** « whatsapp » pour recevoir le code par WhatsApp (repli SMS si non configuré ou refusé) ; SMS par défaut */
+  @IsOptional() @IsIn(['sms', 'whatsapp']) channel?: 'sms' | 'whatsapp';
 }
 
 export class VerifyOtpDto {

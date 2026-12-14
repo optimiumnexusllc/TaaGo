@@ -62,7 +62,7 @@ const fresh = <T extends object>(body: T | undefined): Omit<T, 'id' | 'createdAt
 const TENANT_ADMIN_FIELDS = [
   'name', 'branding', 'defaultLocale', 'locales', 'timezone', 'features', 'negotiationMinPct', 'driverMinBalance',
   'referralRewardPassenger', 'referralRewardDriver', 'referralDriverRides', 'supportPhone', 'supportWhatsapp', 'supportEmail',
-  'legalName', 'operatorLicenseRef', 'selfieValidityHours', 'ussdCode',
+  'legalName', 'operatorLicenseRef', 'selfieValidityHours', 'ussdCode', 'fuelSurchargePct',
 ];
 const TENANT_SUPERADMIN_FIELDS = [
   ...TENANT_ADMIN_FIELDS, 'countryCode', 'currency', 'currencyDecimals', 'phonePrefix', 'commissionBps', 'codFeeBps', 'codFeeMin',
@@ -203,6 +203,9 @@ export class AdminController {
     const allowed = u.role === UserRole.SUPERADMIN ? TENANT_SUPERADMIN_FIELDS : TENANT_ADMIN_FIELDS;
     const patch = Object.fromEntries(Object.entries(body ?? {}).filter(([k]) => allowed.includes(k)));
     if (!Object.keys(patch).length) throw new BadRequestException('Aucun champ modifiable');
+    if ('fuelSurchargePct' in patch && !(Number.isInteger(patch.fuelSurchargePct) && (patch.fuelSurchargePct as number) >= 0 && (patch.fuelSurchargePct as number) <= 30)) {
+      throw new BadRequestException('Supplément carburant : un pourcentage entier entre 0 et 30');
+    }
     await this.tenantsRepo.update({ id }, patch);
     this.tenants.invalidate();
     await this.log(u, 'tenant.update', 'tenant', id, patch, id);
@@ -340,9 +343,12 @@ export class AdminController {
     assertTenantAccess(u, d.tenantId);
     const allowed: (keyof Driver)[] = [
       'cityId', 'fleetId', 'vehicleClassCodes', 'licenseNumber', 'vehicleMake', 'vehicleModel',
-      'vehicleColor', 'vehiclePlate', 'vehicleYear', 'documents', 'payoutPhone', 'payoutMethod',
+      'vehicleColor', 'vehiclePlate', 'vehicleYear', 'vehicleEngineCc', 'documents', 'payoutPhone', 'payoutMethod',
     ];
     const patch: any = Object.fromEntries(Object.entries(body).filter(([k]) => allowed.includes(k as keyof Driver)));
+    if (patch.vehicleEngineCc != null && !(Number.isInteger(patch.vehicleEngineCc) && patch.vehicleEngineCc >= 49 && patch.vehicleEngineCc <= 1500)) {
+      throw new BadRequestException('Cylindrée : un nombre entier de cm³ entre 49 et 1500');
+    }
     if (patch.documents) {
       // seul le statut des documents est modifiable ici ; l'URL stockée est conservée
       patch.documents = d.documents.map((doc) => {

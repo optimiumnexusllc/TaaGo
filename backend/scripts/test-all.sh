@@ -38,3 +38,4 @@ reset && bash scripts/restart-api.sh && node test/e2e-v9.js
 reset && bash scripts/restart-api.sh && node test/e2e-auto.js
 reset && bash scripts/restart-api.sh && node test/e2e-payments.js
 reset && bash scripts/restart-api.sh && node test/e2e-audit.js
+reset && bash scripts/restart-api.sh && node test/e2e-mali.js

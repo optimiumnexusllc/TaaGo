@@ -6,6 +6,7 @@ import { IsBoolean, IsIn, IsInt, IsLatitude, IsLongitude, IsOptional, IsString, 
 import { DataSource, In, MoreThan } from 'typeorm';
 import { AuthUser, CurrentUser, Public, Roles } from '../../common/auth';
 import { normalizePhone, randomToken } from '../../common/util';
+import { PaymentsService } from '../payments/payments.service';
 import { CatalogItem, Landmark, PaymentMethod, Ride, SaleLink, SaleOrder, Tenant, User, UserRole } from '../../database/entities';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
@@ -130,6 +131,7 @@ export class CommerceService {
       code: link.code, title: link.title, description: link.description, price: link.price, imageUrl: link.imageUrl,
       deliveryFee: link.buyerPaysDelivery ? link.deliveryFee : 0, inStock: link.stock == null || link.stock > 0,
       currency: tenant.currency, brand: tenant.branding.appName, color: tenant.branding.primaryColor, seller: merchant?.firstName || 'Vendeur',
+      cash: PaymentsService.cashAllowed(tenant),
       phonePrefix: tenant.phonePrefix, landmarks: landmarks.map((l) => ({ id: l.id, name: l.name })),
     };
   }
@@ -179,7 +181,7 @@ export class CommerceService {
     const merchant = await this.ds.getRepository(User).findOneBy({ id: link.merchantId });
     await this.notifications.push(merchant?.pushToken, 'Nouvelle commande', 'Une commande vous attend : ouvrez l’app pour la voir', { orderId: order.id });
     if (link.autoDispatch) await this.dispatchOrder({ sub: link.merchantId, role: UserRole.PASSENGER, tenantId: tenant.id }, order.id).catch(() => undefined);
-    await this.notifications.sendSms(phone, `${tenant.branding.appName} : commande reçue (${link.title} × ${order.quantity}). Vous paierez ${order.codAmount} ${tenant.currency} au livreur.`).catch(() => undefined);
+    await this.notifications.sendSms(phone, `${tenant.branding.appName} : commande reçue (${link.title} × ${order.quantity}). ${PaymentsService.cashAllowed(tenant) ? `Vous paierez ${order.codAmount} ${tenant.currency} au livreur ou par mobile money.` : `Vous paierez ${order.codAmount} ${tenant.currency} par mobile money avec le lien reçu à l’envoi du colis.`}`).catch(() => undefined);
     return { orderId: order.id, codAmount: order.codAmount, currency: tenant.currency };
   }
 
@@ -196,7 +198,8 @@ export class CommerceService {
     const ride: any = await this.rides.create(user, {
       ...trip,
       vehicleClassCode: cheapest.vehicleClassCode,
-      paymentMethod: PaymentMethod.CASH,
+      // le commerçant règle la course : espèces si la marque les accepte, sinon son mobile money
+      paymentMethod: PaymentsService.defaultMethod(await this.ds.getRepository(Tenant).findOneByOrFail({ id: link.tenantId })),
       pickupAddress: link.pickupAddress ?? undefined,
       dropoffAddress: order.dropoffAddress ?? undefined,
       dropoffLandmark: order.landmark ?? undefined,
@@ -244,7 +247,7 @@ export class CommerceService {
     const ride: any = await this.rides.create(user, {
       ...trip,
       vehicleClassCode: cheapest.vehicleClassCode,
-      paymentMethod: dto.paymentMethod ?? PaymentMethod.CASH,
+      paymentMethod: dto.paymentMethod ?? PaymentsService.defaultMethod(await this.ds.getRepository(Tenant).findOneByOrFail({ id: user.tenantId! })),
       pickupAddress: `${item.vendorName || 'Dépôt'}${item.pickupAddress ? ` — ${item.pickupAddress}` : ''}`,
       dropoffAddress: dto.dropoffAddress,
       dropoffLandmark: dto.dropoffLandmark,
@@ -321,7 +324,7 @@ button{width:100%;padding:14px;border:0;border-radius:12px;background:${esc(l.co
 .muted{color:#78716c;font-size:13px}.ok{background:#dcfce7;padding:14px;border-radius:12px}.err{color:#b91c1c}img{width:100%;border-radius:12px}</style></head>
 <body><main><div class="card">${l.imageUrl ? `<img src="${esc(l.imageUrl)}" alt="">` : ''}<div class="muted">${esc(l.seller)} · ${esc(l.brand)}</div>
 <h1>${esc(l.title)}</h1><div class="price">${esc(money(l.price, l.currency))}</div>${l.description ? `<p>${esc(l.description)}</p>` : ''}
-<p class="muted">💵 Vous payez à la livraison, en main propre au livreur${l.deliveryFee ? ` (livraison ${esc(money(l.deliveryFee, l.currency))})` : ''}.</p></div>
+<p class="muted">${l.cash ? '💵 Vous payez à la livraison, en main propre au livreur ou par mobile money' : '📱 Vous payez à la livraison par mobile money, avec le lien reçu par SMS'}${l.deliveryFee ? ` (livraison ${esc(money(l.deliveryFee, l.currency))})` : ''}.</p></div>
 ${l.inStock ? `<form class="card" id="f"><label>Votre nom<input name="buyerName" required maxlength="80"></label>
 <label>Votre téléphone<input name="buyerPhone" type="tel" required placeholder="${esc(l.phonePrefix)} …"></label>
 <label>Quantité<input name="quantity" type="number" min="1" max="50" value="1" required></label>

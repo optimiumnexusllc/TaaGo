@@ -3,7 +3,12 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, IsNull, MoreThan } from 'typeorm';
 import { AuthUser } from '../../common/auth';
 import { normalizePhone } from '../../common/util';
-import { MerchantAdvance, MerchantPayout, MerchantTransaction, Ride, RideStatus, Tenant, User, WalletTxType } from '../../database/entities';
+import { timingSafeEqual } from 'crypto';
+import Redis from 'ioredis';
+import { InjectRedis } from '../geo/redis.provider';
+import { ACTIVE_RIDE_STATUSES, MerchantAdvance, MerchantPayout, MerchantTransaction, Payment, PaymentMethod, PaymentStatus, Ride, RideStatus, Tenant, User, WalletTxType } from '../../database/entities';
+import { METHOD_LABELS } from '../payments/catalog';
+import { recipientKey } from '../v9/ride-extensions.service';
 import { ConfigService } from '@nestjs/config';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PaymentsService } from '../payments/payments.service';
@@ -14,8 +19,10 @@ import { WalletService } from '../wallet/wallet.service';
 /**
  * Paiement à la livraison (contre-remboursement).
  * - Le commerçant (l'expéditeur) fixe le montant à encaisser auprès du destinataire.
- * - Le livreur l'encaisse en espèces à la remise : son portefeuille est débité du montant
- *   (il le détient pour le compte du commerçant et le reverse par recharge mobile money).
+ * - Le destinataire paie lui-même par mobile money, avec un lien reçu par SMS, avant ou à la remise :
+ *   le livreur ne touche pas d'argent et ne remet le colis qu'une fois le paiement confirmé.
+ * - Si la marque accepte les espèces, le livreur peut aussi encaisser à la remise : son portefeuille
+ *   est alors débité du montant (il le détient pour le commerçant et le reverse par recharge).
  * - Le commerçant est crédité du montant moins les frais (Tenant.codFeeBps, minimum codFeeMin),
  *   puis demande un reversement vers son compte mobile money, traité par l'équipe.
  * Toutes les écritures sont dans une seule transaction et ne peuvent pas être rejouées.
@@ -32,7 +39,179 @@ export class MerchantService {
     private readonly notifications: NotificationsService,
     private readonly payments: PaymentsService,
     private readonly cfg: ConfigService,
-  ) {}
+    @InjectRedis() private readonly redis: Redis,
+  ) {
+    PaymentsService.onSucceeded('cod', (p) => this.collectOnline(p));
+  }
+
+  // ------------------------------------------------------------------ paiement à la livraison par mobile money
+  /** Lien de paiement envoyé au destinataire, signé : seul celui qui reçoit le SMS peut payer */
+  codPayLink(rideId: string) {
+    return `${this.cfg.get<string>('publicUrl')}/c/${rideId}?r=${recipientKey(rideId)}`;
+  }
+
+  private async codRide(rideId: string, key: string) {
+    const expected = Buffer.from(recipientKey(rideId));
+    const given = Buffer.from(String(key ?? ''));
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) throw new ForbiddenException('Lien de paiement invalide');
+    const ride = await this.ds.getRepository(Ride).findOne({ where: { id: rideId } });
+    if (!ride?.codAmount) throw new NotFoundException('Aucun paiement attendu pour ce colis');
+    return ride;
+  }
+
+  /** Ce que le destinataire doit payer, et les portefeuilles proposés par la marque */
+  async codInfo(rideId: string, key: string) {
+    const ride = await this.codRide(rideId, key);
+    const tenant = await this.tenants.byId(ride.tenantId);
+    const seller = await this.ds.getRepository(User).findOne({ where: { id: ride.merchantId ?? ride.passengerId }, select: ['id', 'firstName'] });
+    const labels = new Map(tenant.paymentProviders.map((p) => [p.method, p.label] as const));
+    const methods = (await this.payments.usableMobileMethods(tenant)).map((m) => ({ method: m, label: labels.get(m) ?? METHOD_LABELS[m] ?? m }));
+    return {
+      app: tenant.branding.appName,
+      color: tenant.branding.primaryColor,
+      amount: ride.codAmount!,
+      currency: tenant.currency,
+      item: ride.packageDescription ?? 'Colis',
+      seller: seller?.firstName ?? null,
+      paid: !!ride.codCollectedAt,
+      open: ACTIVE_RIDE_STATUSES.includes(ride.status),
+      cash: PaymentsService.cashAllowed(tenant),
+      // dernière demande : la page réactive le bouton si elle a échoué ou a été refusée
+      lastStatus: (await this.ds.getRepository(Payment).findOne({ where: { rideId: ride.id, purpose: 'cod' }, order: { createdAt: 'DESC' }, select: ['id', 'status'] }))?.status ?? null,
+      methods,
+    };
+  }
+
+  /**
+   * À la remise d'un colis contre paiement, une demande mobile money du destinataire peut être en cours.
+   * Revérifiée d'abord auprès de l'opérateur (webhook perdu). Encore en cours : le livreur attend,
+   * sauf s'il confirme avoir reçu les espèces (marque qui les accepte) ; la demande est alors annulée
+   * chez nous et, si le destinataire la valide quand même, l'équipe est alertée pour le rembourser.
+   * Renvoie la date d'encaissement en ligne si le colis s'avère payé.
+   */
+  async settlePendingCod(ride: Ride, cashReceived: boolean): Promise<Date | null> {
+    const repo = this.ds.getRepository(Payment);
+    const open = await repo.find({ where: { rideId: ride.id, purpose: 'cod', status: In([PaymentStatus.PENDING, PaymentStatus.PROCESSING]) } });
+    await Promise.all(open.map((p) => this.payments.refresh(p.reference).catch(() => p)));
+    const fresh = await this.ds.getRepository(Ride).findOne({ where: { id: ride.id }, select: ['id', 'codCollectedAt'] });
+    if (fresh?.codCollectedAt) return fresh.codCollectedAt;
+    const still = await repo.find({ where: { rideId: ride.id, purpose: 'cod', status: In([PaymentStatus.PENDING, PaymentStatus.PROCESSING]) } });
+    if (!still.length) return null;
+    if (still.some((p) => p.status === PaymentStatus.PROCESSING)) {
+      throw new BadRequestException({ message: 'Le paiement mobile du destinataire est en vérification : patientez avant de remettre le colis', code: 'COD_PENDING' });
+    }
+    const tenant = await this.tenants.byId(ride.tenantId);
+    if (!PaymentsService.cashAllowed(tenant)) return null; // remise bloquée plus loin tant que ce n'est pas payé
+    if (!cashReceived) {
+      throw new BadRequestException({ message: 'Le destinataire est en train de payer par mobile money : patientez, ou confirmez qu’il vous a payé en espèces', code: 'COD_PENDING' });
+    }
+    await repo.update({ rideId: ride.id, purpose: 'cod', status: PaymentStatus.PENDING }, { status: PaymentStatus.CANCELLED, failureReason: 'Encaissé en espèces' });
+    return null;
+  }
+
+  /** Le livreur renvoie le lien de paiement au destinataire (au plus une fois par minute) */
+  async resendCodLink(user: AuthUser, rideId: string) {
+    const ride = await this.ds.getRepository(Ride).findOne({ where: { id: rideId, driverId: user.driverId ?? '' } });
+    if (!ride) throw new NotFoundException('Course introuvable');
+    if (![RideStatus.ACCEPTED, RideStatus.ARRIVED, RideStatus.IN_PROGRESS].includes(ride.status)) throw new BadRequestException({ message: 'Livraison terminée', code: 'COD_CLOSED' });
+    if (!ride.codAmount || ride.codCollectedAt) throw new BadRequestException({ message: 'Rien à payer pour ce colis', code: 'COD_NOTHING' });
+    // au plus 5 renvois par colis (SMS payants, et pas de harcèlement du destinataire)
+    const sent = await this.redis.incr(`codlinkn:${ride.id}`);
+    if (sent === 1) await this.redis.expire(`codlinkn:${ride.id}`, 7 * 86400);
+    if (sent > 5) throw new BadRequestException({ message: 'Lien déjà renvoyé 5 fois : appelez le destinataire', code: 'COD_TOO_MANY' });
+    if (!ride.recipientPhone) throw new BadRequestException('Numéro du destinataire inconnu');
+    if (await this.redis.set(`codlink:${ride.id}`, '1', 'EX', 60, 'NX') !== 'OK') {
+      throw new BadRequestException({ message: 'Lien déjà renvoyé, patientez une minute', code: 'COD_WAIT' });
+    }
+    const tenant = await this.tenants.byId(ride.tenantId);
+    await this.notifications.sendSms(ride.recipientPhone, `${tenant.branding.appName} : payez ${ride.codAmount} ${tenant.currency} par mobile money pour recevoir votre colis : ${this.codPayLink(ride.id)}`);
+    return { sent: true };
+  }
+
+  /** Le destinataire choisit son portefeuille : la demande part vers SON numéro */
+  async payCodOnline(rideId: string, key: string, method: PaymentMethod) {
+    const ride = await this.codRide(rideId, key);
+    if (ride.codCollectedAt) throw new BadRequestException({ message: 'Ce colis est déjà payé', code: 'COD_PAID' });
+    if (!ACTIVE_RIDE_STATUSES.includes(ride.status)) throw new BadRequestException({ message: 'Cette livraison n’est plus en cours', code: 'COD_CLOSED' });
+    if (method === PaymentMethod.CASH) throw new BadRequestException('Choisissez un moyen de paiement mobile');
+    // une demande à la fois : tant qu'une demande récente attend la validation du destinataire, pas
+    // de seconde (sinon il peut valider les deux et payer deux fois). Verrou bref contre les doubles clics.
+    if (await this.redis.set(`codpay:${ride.id}`, '1', 'EX', 10, 'NX') !== 'OK') {
+      throw new BadRequestException({ message: 'Demande déjà en cours, patientez quelques secondes', code: 'COD_PENDING' });
+    }
+    const waiting = await this.ds.getRepository(Payment).exists({
+      where: { rideId: ride.id, purpose: 'cod', status: In([PaymentStatus.PENDING, PaymentStatus.PROCESSING]), createdAt: MoreThan(new Date(Date.now() - 3 * 60_000)) },
+    });
+    if (waiting) throw new BadRequestException({ message: 'Une demande attend déjà votre validation sur votre téléphone. Sans nouvelles dans 3 minutes, réessayez.', code: 'COD_PENDING' });
+    // au plus 5 demandes par heure pour un même colis (compteur atomique : chacune sonne chez le destinataire)
+    const perHour = await this.redis.incr(`codpayh:${ride.id}`);
+    if (perHour === 1) await this.redis.expire(`codpayh:${ride.id}`, 3600);
+    if (perHour > 5) throw new BadRequestException({ message: 'Trop de tentatives : réessayez dans une heure', code: 'COD_TOO_MANY' });
+    const tenant = await this.tenants.byId(ride.tenantId);
+    const p = await this.payments.initiateFor(tenant, {
+      purpose: 'cod',
+      method,
+      amount: ride.codAmount!,
+      userId: ride.merchantId ?? ride.passengerId,
+      refId: ride.id,
+      rideId: ride.id,
+      description: `Colis : ${ride.packageDescription ?? 'commande'}`,
+      payer: { phone: ride.recipientPhone!, firstName: ride.recipientName ?? undefined },
+    });
+    return { reference: p.reference, status: p.status, checkoutUrl: p.checkoutUrl ?? null, instructions: (p.raw?.instructions as string | undefined) ?? null };
+  }
+
+  /**
+   * Paiement confirmé par l'opérateur : le colis est marqué payé et le livreur prévenu qu'il peut le
+   * remettre. L'argent reste en séquestre : le commerçant n'est crédité qu'à la livraison (collect),
+   * pour qu'il ne puisse pas retirer puis annuler. Course déjà terminée sans livraison : rien n'est
+   * marqué, l'équipe rembourse le destinataire.
+   */
+  private async collectOnline(payment: Payment) {
+    if (!payment.rideId) return;
+    const outcome = await this.ds.transaction(async (m) => {
+      // verrou sur la course : sérialisé avec l'annulation (onRideCancelled relit sous le même verrou)
+      const ride = await m.findOne(Ride, { where: { id: payment.rideId! }, lock: { mode: 'pessimistic_write' } });
+      if (!ride) return { kind: 'gone' as const };
+      if (ride.codCollectedAt) return { kind: 'twice' as const, ride };
+      if (!ACTIVE_RIDE_STATUSES.includes(ride.status)) return { kind: 'closed' as const, ride };
+      await m.update(Ride, { id: ride.id }, { codCollectedAt: new Date() });
+      return { kind: 'paid' as const, ride };
+    });
+    if (outcome.kind === 'gone') return;
+    if (outcome.kind !== 'paid') {
+      const reason = outcome.kind === 'twice' ? 'Colis déjà payé : rembourser le destinataire' : 'Paiement reçu après la fin de la livraison : rembourser le destinataire';
+      this.log.warn(`Colis ${outcome.ride.id} : ${reason} (${payment.reference})`);
+      this.rt.toAdmins(outcome.ride.tenantId, 'payment:to-verify', { paymentId: payment.id, reason });
+      return;
+    }
+    const ride = outcome.ride;
+    if (ride.driverId) this.rt.toDriver(ride.driverId, 'cod:paid', { rideId: ride.id, amount: payment.amount });
+    const merchantId = ride.merchantId ?? ride.passengerId;
+    this.rt.toUser(merchantId, 'merchant:cod-paid', { rideId: ride.id, amount: payment.amount });
+    const u = await this.ds.getRepository(User).findOneBy({ id: merchantId });
+    await this.notifications.push(u?.pushToken, 'Colis payé', `Votre client a payé ${payment.amount} : crédité à la remise du colis`, { rideId: ride.id });
+  }
+
+  /** Livraison d'un colis déjà payé par mobile money : le séquestre est versé au commerçant, une seule fois */
+  private async releaseEscrow(ride: Ride) {
+    const tenant = await this.tenants.byId(ride.tenantId);
+    const merchantId = ride.merchantId ?? ride.passengerId;
+    const amount = ride.codAmount!;
+    const fee = MerchantService.fee(tenant, amount);
+    const done = await this.ds.transaction(async (m) => {
+      await m.findOneOrFail(User, { where: { id: merchantId }, lock: { mode: 'pessimistic_write' } });
+      if (await m.exists(MerchantTransaction, { where: { userId: merchantId, rideId: ride.id, type: 'cod' } })) return false;
+      await this.move(m, ride.tenantId, merchantId, 'cod', amount, { rideId: ride.id, note: `Payé par ${ride.recipientName ?? 'votre client'} par mobile money` });
+      if (fee) await this.move(m, ride.tenantId, merchantId, 'fee', -fee, { rideId: ride.id, note: 'Frais de contre-remboursement' });
+      await this.repayAdvances(m, ride.tenantId, merchantId, amount - fee);
+      return true;
+    });
+    if (!done) return;
+    this.rt.toUser(merchantId, 'merchant:credited', { rideId: ride.id, amount: amount - fee });
+    const u = await this.ds.getRepository(User).findOneBy({ id: merchantId });
+    await this.notifications.push(u?.pushToken, 'Paiement reçu', `${amount - fee} ${tenant.currency} crédités sur votre solde commerçant`, { rideId: ride.id });
+  }
 
   static fee(tenant: Tenant, amount: number) {
     return Math.min(amount, Math.max(tenant.codFeeMin ?? 0, Math.round((amount * (tenant.codFeeBps ?? 0)) / 10_000)));
@@ -51,6 +230,10 @@ export class MerchantService {
   /** Encaissement à la remise du colis (appelé une fois la course terminée) */
   async collect(ride: Ride) {
     if (!ride.codAmount || !ride.driverId) return;
+    // déjà payé par le destinataire en mobile money : le livreur n'a rien encaissé, le séquestre est versé
+    if (ride.codCollectedAt && (await this.ds.getRepository(Payment).exist({ where: { rideId: ride.id, purpose: 'cod', status: PaymentStatus.SUCCEEDED } }))) {
+      return this.releaseEscrow(ride);
+    }
     const tenant = await this.tenants.byId(ride.tenantId);
     const fee = MerchantService.fee(tenant, ride.codAmount);
     const merchantId = ride.merchantId ?? ride.passengerId;
@@ -75,8 +258,17 @@ export class MerchantService {
    * la part avancée sur ce colis est reprise sur le solde du commerçant (qui peut devenir négatif :
    * il bloque alors les reversements jusqu'aux prochains encaissements).
    */
-  async onRideCancelled(ride: Ride) {
-    if (!ride.codAmount || ride.codCollectedAt) return;
+  async onRideCancelled(cancelled: Ride) {
+    if (!cancelled.codAmount) return;
+    // relue sous verrou : l'objet reçu peut dater d'avant un paiement confirmé entre-temps
+    const ride = await this.ds.transaction((m) => m.findOne(Ride, { where: { id: cancelled.id }, lock: { mode: 'pessimistic_write' } }));
+    if (!ride) return;
+    if (ride.codCollectedAt) {
+      // payé en ligne mais pas livré : rien n'a été versé au commerçant (séquestre), l'équipe rembourse
+      const paid = await this.ds.getRepository(Payment).findOne({ where: { rideId: ride.id, purpose: 'cod', status: PaymentStatus.SUCCEEDED } });
+      if (paid) this.rt.toAdmins(ride.tenantId, 'payment:to-verify', { paymentId: paid.id, reason: 'Livraison annulée après paiement : rembourser le destinataire' });
+      return;
+    }
     const merchantId = ride.merchantId ?? ride.passengerId;
     const tenant = await this.tenants.byId(ride.tenantId);
     await this.ds.transaction(async (m) => {

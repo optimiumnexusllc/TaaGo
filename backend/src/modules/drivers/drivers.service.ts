@@ -50,6 +50,11 @@ export class DriversService implements OnModuleInit {
     }
     // un permis modifié par le chauffeur doit être revérifié auprès de l'autorité
     const licenseChanged = (['licenseNumber', 'licenseExpiry', 'licenseCategory'] as const).some((k) => rest[k] !== undefined && rest[k] !== driver[k]);
+    // cylindrée vérifiée sur la carte grise à la validation : ensuite, seule l'équipe la change
+    // (une fausse déclaration ouvrirait les courses hors agglomération, interdites aux 125 cm³ et plus)
+    if (rest.vehicleEngineCc !== undefined && rest.vehicleEngineCc !== driver.vehicleEngineCc && driver.status === DriverStatus.APPROVED) {
+      throw new BadRequestException({ message: 'Cylindrée vérifiée sur la carte grise : demandez la modification au support', code: 'ENGINE_LOCKED' });
+    }
     Object.assign(driver, rest);
     if (licenseChanged && driver.licenseVerification === 'verified') driver.licenseVerification = 'unverified';
     // une modification du véhicule repasse le dossier en vérification

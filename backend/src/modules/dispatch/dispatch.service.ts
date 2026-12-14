@@ -4,7 +4,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import Redis from 'ioredis';
 import { Repository } from 'typeorm';
 import { haversineMeters } from '../../common/geo';
-import { Driver, Ride, RideStatus, Tenant, User } from '../../database/entities';
+import { City, Driver, Ride, RideStatus, Tenant, User } from '../../database/entities';
 import { DriverLocationsService } from '../geo/driver-locations.service';
 import { InjectRedis } from '../geo/redis.provider';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -30,12 +30,33 @@ export class DispatchService implements OnModuleDestroy {
     @InjectRepository(Driver) private readonly drivers: Repository<Driver>,
     @InjectRepository(User) private readonly users: Repository<User>,
     @InjectRepository(Tenant) private readonly tenantsRepo: Repository<Tenant>,
+    @InjectRepository(City) private readonly cities: Repository<City>,
     @InjectRedis() private readonly redis: Redis,
     private readonly locations: DriverLocationsService,
     private readonly rt: RealtimeGateway,
     private readonly cfg: ConfigService,
     private readonly notifications: NotificationsService,
   ) {}
+
+  /**
+   * Mali, arrêté du 3 juin 2026 : hors des grandes agglomérations (Bamako, chefs-lieux), seules les
+   * motos de moins de 125 cm³ circulent. Une course à moto dont le départ ou l'arrivée sort de toutes
+   * les zones desservies ne part que vers un chauffeur dont la cylindrée déclarée est inférieure.
+   */
+  private async engineAllowed(d: Driver, ride: Ride): Promise<boolean> {
+    if (ride.vehicleClassCode !== 'moto' && !ride.vehicleClassCode.startsWith('moto_')) return true;
+    const key = `outside:${ride.id}`;
+    let outside = await this.redis.get(key);
+    if (outside === null) {
+      const zones = await this.cities.find({ where: { tenantId: ride.tenantId, active: true } });
+      const inside = (lat: number, lng: number) => zones.some((c) => haversineMeters(lat, lng, c.centerLat, c.centerLng) <= c.radiusKm * 1000);
+      // départ, arrivée et chaque arrêt : un seul point hors agglomération suffit
+      const points = [{ lat: ride.pickupLat, lng: ride.pickupLng }, ...(ride.stops ?? []), { lat: ride.dropoffLat, lng: ride.dropoffLng }];
+      outside = points.every((pt) => inside(pt.lat, pt.lng)) ? '0' : '1';
+      await this.redis.set(key, outside, 'EX', 86400);
+    }
+    return outside === '0' || (d.vehicleEngineCc != null && d.vehicleEngineCc < 125);
+  }
 
   /** Fin de vie d'une course expirée ici (sans chauffeur) : branchée par RidesService (colis, avances, relais) */
   onTerminal?: (ride: Ride) => Promise<void>;
@@ -86,17 +107,19 @@ export class DispatchService implements OnModuleDestroy {
 
     const r0 = this.cfg.get<number>('dispatch.searchRadiusKm')!;
     const rMax = this.cfg.get<number>('dispatch.maxRadiusKm')!;
-    let candidates = await this.locations.nearby(ride.tenantId, ride.vehicleClassCode, ride.pickupLat, ride.pickupLng, r0, tried);
-    if (!candidates.length && rMax > r0) {
-      candidates = await this.locations.nearby(ride.tenantId, ride.vehicleClassCode, ride.pickupLat, ride.pickupLng, rMax, tried);
-    }
-
+    // rayon proche d'abord, puis élargi si personne ne passe les filtres (pas seulement si personne
+    // n'est trouvé : hors agglomération, les motos proches peuvent toutes dépasser 125 cm³)
+    const seen = new Set<string>();
+    for (const radius of rMax > r0 ? [r0, rMax] : [r0]) {
+    const candidates = (await this.locations.nearby(ride.tenantId, ride.vehicleClassCode, ride.pickupLat, ride.pickupLng, radius, tried)).filter((x) => !seen.has(x.driverId));
     for (const c of candidates) {
+      seen.add(c.driverId);
       // filtre métier : chauffeur approuvé, en ligne, solde suffisant, destination compatible
       const d = await this.drivers.findOne({ where: { id: c.driverId } });
       if (!d || !d.online || d.status !== 'approved') continue;
       if (d.walletBalance < (await this.minBalance(ride.tenantId))) continue; // dette de commissions trop élevée
       if (!(await this.matchesDestination(d.id, ride))) continue;
+      if (!(await this.engineAllowed(d, ride))) continue; // moto de 125 cm³ et plus hors agglomération
       if (!(await this.locations.markBusy(ride.tenantId, d.id))) continue; // déjà pris par une autre offre
       const timeout = this.cfg.get<number>('dispatch.offerTimeoutSeconds')!;
       await this.redis.sadd(`tried:${rideId}`, d.id);
@@ -129,6 +152,7 @@ export class DispatchService implements OnModuleDestroy {
       });
       this.schedule(rideId, timeout * 1000, () => this.expireOffer(rideId, d.id));
       return;
+    }
     }
 
     // personne de disponible : on réessaie quelques fois avant d'abandonner
@@ -181,11 +205,14 @@ export class DispatchService implements OnModuleDestroy {
     const rMax = this.cfg.get<number>('dispatch.maxRadiusKm')!;
     const candidates = await this.locations.nearby(ride.tenantId, ride.vehicleClassCode, ride.pickupLat, ride.pickupLng, rMax, new Set());
     let sent = 0;
-    for (const c of candidates.slice(0, 15)) {
+    // filtres d'abord, puis 15 envois au plus (une moto autorisée peut être la 16e plus proche)
+    for (const c of candidates) {
+      if (sent >= 15) break;
       const d = await this.drivers.findOne({ where: { id: c.driverId } });
       if (!d || !d.online || d.status !== 'approved') continue;
       if (d.walletBalance < (await this.minBalance(ride.tenantId))) continue;
       if (!(await this.matchesDestination(d.id, ride))) continue;
+      if (!(await this.engineAllowed(d, ride))) continue;
       await this.redis.sadd(`bcast:${rideId}`, d.id);
       this.rt.toDriver(d.id, 'ride:request', {
         rideId: ride.id,

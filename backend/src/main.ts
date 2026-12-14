@@ -40,7 +40,7 @@ async function bootstrap() {
   app.use(helmet({ contentSecurityPolicy: false }));
   const origins = cfg.get<string[]>('corsOrigins')!;
   app.enableCors({ origin: origins.includes('*') ? true : origins, credentials: true });
-  app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/ready', 't/:token', 's/:code'] });
+  app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/ready', 't/:token', 's/:code', 'c/:rideId'] });
   // fichiers publics de la marque (logo, icônes, image de partage)
   app.useStaticAssets(require('path').join(process.cwd(), 'public'), { maxAge: '7d' });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));

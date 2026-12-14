@@ -40,15 +40,18 @@ Plateforme de mobilité et de livraison pour Bamako et l'Afrique de l'Ouest : co
 
 ## ✨ En bref
 
-- 💳 **Mobile money en ligne** : Orange Money, Moov Money, Wave, Sama Money et carte bancaire, en direct chez l'opérateur ou via CinetPay, Moneroo, FedaPay, PayDunya. Fournisseur de **secours automatique**, identifiants **chiffrés**, tout se règle dans le back-office ([détails](#paiement-mobile-money-en-ligne)).
+- 💳 **Mobile money en ligne** : Orange Money, Moov Money, Wave, Sama Money, Coris Money, Wizall Money et carte bancaire, en direct chez l'opérateur ou via CinetPay, Moneroo, FedaPay, PayDunya. Fournisseur de **secours automatique**, identifiants **chiffrés**, tout se règle dans le back-office ([détails](#paiement-mobile-money-en-ligne)).
 - 🏍️ **Tous les véhicules** : motos-taxis, tricycles, voitures éco et confort, camionnettes, camions de déménagement, porteurs 10 t, semi-remorques 30 t.
+- ⚖️ **Conforme à l'arrêté du 3 juin 2026** : hors des grandes agglomérations, une course à moto ne part que vers une moto de **moins de 125 cm³**, et le devis le rappelle.
+- ⛽ **Pensé pour les pénuries** : les chauffeurs signalent les stations où ils trouvent de l'**essence ou du gasoil** et voient celles des autres ; supplément carburant activable (0 à 30 %), affiché à part dans le devis.
+- 📦 **Colis payé par le destinataire** : lien signé reçu par SMS pour payer par mobile money, ou espèces au livreur ; argent en séquestre jusqu'à la remise ([détails](#paiement-à-la-livraison-contre-remboursement)).
 - 📦 **Quatre services** : courses, **livraison de colis**, **déménagement** (déménageurs, étages, assurance) et **fret** (poids, volume, réservation jusqu'à 30 jours), avec photo du chargement et code de livraison.
 - 🤝 **Prix fixe ou négocié** : le passager propose son prix, les chauffeurs font une offre.
 - 🛡️ **Confiance** : appels masqués, selfie du chauffeur avant service, permis vérifiés, bouton SOS, suivi partagé.
 - 🔒 **Sécurité auditée** : cloisonnement strict entre marques, double authentification imposée au back-office, journal d'audit, webhooks de paiement vérifiés au montant près, jetons chiffrés dans les apps ([détails](#historique-des-versions)).
 - ⚖️ **Équité** : forfaits sans commission, « passager absent » sans pénalité, contestations traitées par l'équipe.
 - 🏷️ **Marque blanche** : plusieurs pays et plusieurs marques sur un seul serveur, réglés depuis le back-office.
-- 📟 **Sans smartphone ni Internet** : commande par **USSD** et par **SMS** (« MOTO Badalabougou > Hamdallaye »), menus en français et en bambara.
+- 📟 **Sans smartphone ni Internet** : commande par **USSD** et par **SMS** (« MOTO Badalabougou > Hamdallaye ORANGE », le portefeuille en dernier mot), menus en français et en bambara. Code de connexion par SMS, ou par **WhatsApp** quand l'app le demande.
 - 🛍️ **Commerce WhatsApp** : un lien de vente à partager, le client commande sans application et paie à la livraison ; avance de trésorerie au commerçant.
 - 🚌 **Cars et places** : billets de car Bamako–Ségou, Sikasso, Mopti, Kayes ; places de **sotrama** ; **colis par car** avec retrait en gare.
 - 🚛 **Bourse de fret** : corridors Dakar–Bamako, Abidjan–Bamako, Conakry–Bamako ; **retour à vide** ; suivi des camions même **sans réseau**.
@@ -191,7 +194,7 @@ taago/
 | **Attribution** | Offre au chauffeur libre le plus proche (index géographique Redis), expiration après 15 s puis passage au suivant, élargissement du rayon, verrou anti double attribution |
 | **Tarifs** | Par ville et par catégorie (prise en charge, km, minute, minimum, frais), majorations par jour et par heure, arrondi, prix final recalculé sur le trajet réel et plafonné à +25 % du devis |
 | **Argent** | Commission configurable par marque. Course en espèces : la commission est débitée du chauffeur. Course payée en ligne : la part du chauffeur lui est créditée. Part reversée aux parcs (flottes). Solde minimum avant blocage |
-| **Paiements** | Espèces, Orange Money, Moov Money, Wave, Sama Money, carte (et Airtel Money, Zamani Cash, MTN MoMo pour d'autres pays). En direct : Orange Money Web Pay, Wave Checkout, Airtel Money. Agrégateurs : CinetPay, Moneroo, FedaPay, PayDunya, iPayMoney. Sans API : code marchand validé par l'équipe. Secours automatique, montants min./max., identifiants chiffrés par marque, webhooks signés puis revérifiés, protégés contre les doublons. **Envois automatiques** (reversements, retraits, récompenses) avec plafonds et rapprochement |
+| **Paiements** | Espèces, Orange Money, Moov Money, Wave, Sama Money, Coris Money, Wizall Money, carte (et Airtel Money, Zamani Cash, MTN MoMo pour d'autres pays). En direct : Orange Money Web Pay, Wave Checkout, Airtel Money. Agrégateurs : CinetPay, Moneroo, FedaPay, PayDunya, iPayMoney. Sans API : code marchand validé par l'équipe. Secours automatique, montants min./max., identifiants chiffrés par marque, webhooks signés puis revérifiés, protégés contre les doublons. **Envois automatiques** (reversements, retraits, récompenses) avec plafonds et rapprochement |
 | **Moyens de paiement** (back-office) | Moyens proposés et leur ordre, fournisseur principal et de secours, connexions en mode test ou production avec bouton « Tester », URL de notification à copier, santé des encaissements, paiements par code marchand à vérifier |
 | **Services de proximité** | USSD et SMS, liens de vente WhatsApp, gaz et eau, points relais, transport scolaire, offres de saison, convois, cars et sotramas, colis par car, bourse de fret avec suivi hors réseau, tontine, location-vente, partage des bénéfices (voir la [version 9](#version-9--services-de-proximité)) |
 | **White label** | Chaque marque a son pays, sa devise, son indicatif, son fuseau, ses langues, ses couleurs, son logo, ses moyens de paiement, sa commission et son support. Les apps lisent leur configuration au démarrage |
@@ -229,6 +232,18 @@ Ces ajouts répondent aux points où les grandes plateformes sont le plus critiq
 ## Paiement à la livraison (contre-remboursement)
 
 C'est le premier besoin des boutiques en ligne et des vendeurs sur WhatsApp et Facebook à Bamako : le client paie le colis à la livraison.
+
+**Le destinataire choisit** : par mobile money avec le lien signé reçu par SMS, ou en espèces au livreur.
+
+```
+Destinataire ── ouvre le lien (page légère, 3G), choisit Orange Money, Moov, Wave… ──▶ valide sur son téléphone
+TaaGo ── paiement confirmé ──▶ argent en séquestre ; livreur prévenu « colis payé » (il n'encaisse rien)
+Livreur ── saisit le code du destinataire ──▶ remise ; solde commerçant +24 750 (frais 1 %, min. 100)
+```
+
+Une demande à la fois (pas de double paiement), 5 par heure et par colis ; le livreur peut renvoyer le lien (une fois par minute, 5 fois au plus). Livraison annulée après paiement, ou paiement arrivé après l'annulation : rien n'est versé au commerçant, le remboursement du destinataire est signalé à l'équipe.
+
+Paiement en espèces au livreur :
 
 ```
 Boutique ── commande le colis + « 25 000 à encaisser » ──▶ TaaGo ── SMS au destinataire (montant + code)
@@ -381,6 +396,20 @@ Plus rien n'attend l'équipe dans le cas normal : l'argent et les récompenses p
 ## Historique des versions
 
 <details open>
+<summary><b>Mali : 125 cm³, pénuries de carburant, colis payé par le destinataire (décembre 2026)</b></summary>
+
+| Domaine | Changement |
+|---|---|
+| Réglementation | Cylindrée déclarée par le chauffeur ; hors agglomération, une course à moto ne part que vers une moto de moins de 125 cm³ (arrêté du 3 juin 2026) ; devis avec avertissement |
+| Carburant | Stations signalées par les chauffeurs (essence, gasoil ; disponible, longue file, vide), visibles 3 heures dans un rayon de 15 km ; supplément carburant de 0 à 30 % réglé dans le back-office, affiché à part |
+| Paiements | Coris Money et Wizall Money (code marchand) ; relance du paiement d'une course, avec un autre portefeuille si besoin ; une demande annulée chez nous mais validée ensuite chez l'opérateur, ou un second paiement d'une course déjà réglée, passe « à vérifier » pour remboursement ; la bascule en espèces n'annule plus les paiements d'autres usages |
+| Colis | Paiement par le destinataire, par lien signé ; séquestre jusqu'à la remise ; rien versé si annulé |
+| Sans smartphone | SMS avec le portefeuille en dernier mot (`ORANGE`, `MOOV`, `WAVE`, `SAMA`, `CORIS`, `WIZALL`) ; « Payer avec » à l'USSD quand une marque n'accepte pas les espèces |
+| Connexion | Code par WhatsApp (API WhatsApp Cloud) quand l'app le demande, repli SMS |
+
+</details>
+
+<details>
 <summary><b>Quatrième audit : sécurité, argent et apps mobiles (décembre 2026)</b></summary>
 
 Revue complète (sécurité, logique, architecture, interfaces, preuves de test, conformité), puis corrections dans les deux plateformes.
@@ -577,7 +606,9 @@ La plupart relèvent d'un expert dont l'appel à candidatures et le cahier des c
 - [ ] **Société et autorisations** : immatriculation, statut d'exploitant de plateforme de transport, conditions imposées aux chauffeurs (permis, assurance, autorisation de transport). À valider avec un avocat local.
 - [ ] **Données personnelles** : déclaration auprès de l'APDP (Autorité de Protection des Données à caractère Personnel du Mali). Politique de confidentialité et CGU à publier (URL à saisir dans Marques).
 - [ ] **Marque** : recherche d'antériorité et dépôt à l'OAPI, nom de domaine.
-- [ ] **Paiements** : comptes marchands Orange Money (Web Pay) et Wave, et un agrégateur pour Moov Money et la carte (CinetPay, Moneroo ou PayDunya). Clés à saisir dans **Back-office > Moyens de paiement > Connexions**, en mode test d'abord. **Vérifiez chaque intégration en bac à sable** : les champs d'API suivent la documentation publique des fournisseurs et peuvent varier selon votre contrat. Sama Money : numéro marchand pour le paiement par code marchand.
+- [ ] **Paiements** : comptes marchands Orange Money (Web Pay) et Wave, et un agrégateur pour Moov Money et la carte (CinetPay, Moneroo ou PayDunya). Clés à saisir dans **Back-office > Moyens de paiement > Connexions**, en mode test d'abord. **Vérifiez chaque intégration en bac à sable** : les champs d'API suivent la documentation publique des fournisseurs et peuvent varier selon votre contrat. Sama Money, Coris Money et Wizall Money : numéros marchands pour le paiement par code marchand (puis activer chaque moyen).
+- [ ] **Agglomérations** : déclarez dans **Back-office > Villes** chaque chef-lieu desservi (centre et rayon) : hors de ces zones, seules les motos de moins de 125 cm³ reçoivent des courses. Demandez aux chauffeurs moto de renseigner leur cylindrée.
+- [ ] **WhatsApp** (facultatif) : compte WhatsApp Business (API Cloud de Meta) et modèle « authentication » approuvé, puis `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_TEMPLATE`.
 - [ ] **SMS** : compte Orange SMS API (ou Africa's Talking / Twilio) avec un nom d'expéditeur validé.
 - [ ] **Notifications push** : projet Firebase et clé de compte de service à déposer en secret Docker (voir `SECURITY.md`).
 - [ ] **Serveur** : un VPS de 4 Go de RAM suffit au départ. Les sauvegardes de la base et des fichiers téléversés sont automatiques ; il reste à brancher un stockage distant chiffré (`backup-offsite.sh`) et à tester une restauration.
@@ -596,7 +627,7 @@ La plupart relèvent d'un expert dont l'appel à candidatures et le cahier des c
 
 ## Tests réalisés
 
-`npm run test:e2e` lance 18 tests unitaires (signatures de webhook, montants, envois ambigus, domaines autorisés, masquage du journal) puis douze suites (378 vérifications ; `e2e-trust.js` en compte 38 pour la version 7, `e2e-logistics.js` 25 pour la version 8, `e2e-cod.js` 18 pour le paiement à la livraison, `e2e-v9.js` 101 pour les services de proximité, `e2e-auto.js` 23 pour les envois automatiques et la surveillance des camions, `e2e-payments.js` 40 pour le paramétrage des paiements : secrets masqués, webhook signé par marque, code marchand de bout en bout, secours, santé, `e2e-audit.js` 29 pour la non-régression de l'audit de sécurité : cloisonnement entre marques, champs protégés, retraits simultanés, codes bloqués après 5 erreurs, historique sans secrets, iPayMoney). La première, `e2e-ride-flow.js`, déroule 22 vérifications de bout en bout sur une vraie base de données :
+`npm run test:e2e` lance 23 tests unitaires (signatures de webhook, montants, envois ambigus, domaines autorisés, masquage du journal, code de connexion WhatsApp) puis treize suites (416 vérifications ; `e2e-mali.js` en compte 38 pour le Mali : portefeuilles, supplément carburant, règle des 125 cm³ hors agglomération, cylindrée verrouillée après validation, stations signalées (chauffeurs validés, sur place, sans numéro), SMS avec le portefeuille, colis payé par le destinataire en séquestre, remise en attente d'un paiement mobile en cours, paiements validés après annulation signalés à l'équipe, relance d'un paiement ; `e2e-trust.js` en compte 38 pour la version 7, `e2e-logistics.js` 25 pour la version 8, `e2e-cod.js` 18 pour le paiement à la livraison, `e2e-v9.js` 101 pour les services de proximité, `e2e-auto.js` 23 pour les envois automatiques et la surveillance des camions, `e2e-payments.js` 40 pour le paramétrage des paiements : secrets masqués, webhook signé par marque, code marchand de bout en bout, secours, santé, `e2e-audit.js` 29 pour la non-régression de l'audit de sécurité : cloisonnement entre marques, champs protégés, retraits simultanés, codes bloqués après 5 erreurs, historique sans secrets, iPayMoney). La première, `e2e-ride-flow.js`, déroule 22 vérifications de bout en bout sur une vraie base de données :
 - configuration de la marque, connexion OTP passager et chauffeur ;
 - validation du chauffeur, devis ;
 - offre en temps réel, acceptation, refus d'un mauvais code de démarrage ;
