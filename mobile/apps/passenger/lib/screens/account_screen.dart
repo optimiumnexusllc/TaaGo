@@ -116,8 +116,11 @@ class _Group extends StatelessWidget {
   final List<Widget> children;
   const _Group({required this.children});
   @override
-  Widget build(BuildContext context) => Container(
-        decoration: BoxDecoration(color: Palette.night2, borderRadius: BorderRadius.circular(22), border: Border.all(color: Palette.line)),
+  // Material (et non un simple fond) : l'effet du toucher des rubriques reste visible
+  Widget build(BuildContext context) => Material(
+        color: Palette.night2,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: const BorderSide(color: Palette.line)),
         child: Column(children: [
           for (var i = 0; i < children.length; i++) ...[
             if (i > 0) const Divider(height: 1, indent: 60, color: Palette.line),
