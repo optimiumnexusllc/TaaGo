@@ -223,6 +223,30 @@ export class PricingService {
     return roundTo(Math.min(Math.max(fare, 0), ride.estimatedFare), vc.roundTo);
   }
 
+  /** Catégories actives d'une ville */
+  async activeClassCodes(tenantId: string, cityId: string): Promise<string[]> {
+    const rows = await this.classes.find({ where: { tenantId, cityId, active: true }, select: ['code'] });
+    return [...new Set(rows.map((r) => r.code))];
+  }
+
+  /** Attente au point de départ : minutes gratuites de la catégorie, puis prix de la minute */
+  async waitingTerms(ride: Pick<Ride, 'tenantId' | 'cityId' | 'vehicleClassCode'>): Promise<{ freeMinutes: number; perMinute: number; roundTo: number }> {
+    const vc = await this.classes.findOneBy({ tenantId: ride.tenantId, cityId: ride.cityId, code: ride.vehicleClassCode });
+    return { freeMinutes: vc?.freeWaitMinutes ?? 3, perMinute: vc ? vc.waitPerMinute || vc.perMinute : 0, roundTo: vc?.roundTo ?? 1 };
+  }
+
+  /**
+   * Attente facturée : minutes entières passées au-delà des minutes gratuites, comptées depuis l'arrivée
+   * du chauffeur (ou l'heure réservée, si elle est plus tardive), 15 minutes facturées au plus.
+   */
+  async waitingFee(ride: Ride, at: Date = new Date()): Promise<number> {
+    if (!ride.arrivedAt) return 0;
+    const t = await this.waitingTerms(ride);
+    const from = Math.max(new Date(ride.arrivedAt).getTime(), ride.scheduledAt ? new Date(ride.scheduledAt).getTime() : 0);
+    const paid = Math.min(Math.max(Math.floor((at.getTime() - from) / 60_000) - t.freeMinutes, 0), 15);
+    return paid ? roundTo(paid * t.perMinute, t.roundTo) : 0;
+  }
+
   async cancellationFee(ride: Ride): Promise<number> {
     const vc = await this.classes.findOneBy({ tenantId: ride.tenantId, cityId: ride.cityId, code: ride.vehicleClassCode });
     return vc?.cancellationFee ?? 0;

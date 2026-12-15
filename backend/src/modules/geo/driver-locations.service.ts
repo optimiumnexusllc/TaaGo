@@ -6,6 +6,10 @@ import { InjectRedis } from './redis.provider';
 export interface NearbyDriver {
   driverId: string;
   distanceM: number;
+  lat: number;
+  lng: number;
+  /** Cap du véhicule (0 = inconnu) */
+  heading: number;
 }
 
 /**
@@ -59,11 +63,31 @@ export class DriverLocationsService {
     const busy = new Set(await this.redis.smembers(`busy:${tenantId}`));
     const staleMs = this.cfg.get<number>('dispatch.driverStaleSeconds')! * 1000;
     const out: NearbyDriver[] = [];
-    for (const [driverId, km] of res) {
-      if (busy.has(driverId) || exclude.has(driverId)) continue;
-      const ts = Number(await this.redis.hget(`drv:${driverId}`, 'ts'));
+    // positions lues en un seul aller-retour Redis
+    const kept = res.filter(([driverId]) => !busy.has(driverId) && !exclude.has(driverId));
+    const pipe = this.redis.pipeline();
+    kept.forEach(([driverId]) => pipe.hgetall(`drv:${driverId}`));
+    const rows = (await pipe.exec()) ?? [];
+    for (const [i, [driverId, km]] of kept.entries()) {
+      const h = (rows[i]?.[1] ?? {}) as Record<string, string>;
+      const ts = Number(h.ts);
       if (!ts || Date.now() - ts > staleMs) continue; // GPS muet : on ignore
-      out.push({ driverId, distanceM: Math.round(parseFloat(km) * 1000) });
+      out.push({ driverId, distanceM: Math.round(parseFloat(km) * 1000), lat: +h.lat, lng: +h.lng, heading: +(h.heading ?? 0) });
+    }
+    return out;
+  }
+
+  /** Chauffeurs OCCUPÉS de la catégorie près d'un point (candidats aux commandes en chaîne) */
+  async nearbyBusy(tenantId: string, classCode: string, lat: number, lng: number, radiusKm: number, exclude: Set<string>) {
+    const res = (await this.redis.geosearch(`geo:${tenantId}:${classCode}`, 'FROMLONLAT', lng, lat, 'BYRADIUS', radiusKm, 'km', 'ASC', 'COUNT', 100)) as string[]; // les libres ne doivent pas évincer les occupés
+    const busy = new Set(await this.redis.smembers(`busy:${tenantId}`));
+    const staleMs = this.cfg.get<number>('dispatch.driverStaleSeconds')! * 1000;
+    const out: { driverId: string; lat: number; lng: number; heading: number }[] = [];
+    for (const driverId of res) {
+      if (!busy.has(driverId) || exclude.has(driverId)) continue;
+      const h = await this.redis.hgetall(`drv:${driverId}`);
+      if (!h.ts || Date.now() - Number(h.ts) > staleMs) continue;
+      out.push({ driverId, lat: +h.lat, lng: +h.lng, heading: +(h.heading ?? 0) });
     }
     return out;
   }

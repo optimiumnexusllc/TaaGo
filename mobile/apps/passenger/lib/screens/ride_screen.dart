@@ -288,6 +288,11 @@ class _RideScreenState extends State<RideScreen> {
         final v = (d['vehicle'] ?? {}) as Map;
         return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(tr(_ride.status), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+          // heure d'arrivée annoncée, chauffeur qui termine une course tout près, attente au départ
+          if (_ride.status == 'accepted' && _ride.pickupEtaAt != null)
+            Text('Arrivée prévue vers ${hourMinute(_ride.pickupEtaAt!)}${_ride.chained ? ' · votre chauffeur termine une course tout près' : ''}', style: const TextStyle(color: Palette.muted)),
+          if (_ride.status == 'arrived' && _ride.waitingLabel() != null) Text('⏱ ${_ride.waitingLabel()}', style: const TextStyle(fontWeight: FontWeight.w600)),
+          if (_ride.waitingFee > 0) Text('Attente au départ : ${formatMoney(_ride.waitingFee, _ride.currency)}, ajoutée au prix', style: const TextStyle(color: Palette.muted)),
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: CircleAvatar(backgroundImage: d['avatarUrl'] != null ? NetworkImage(d['avatarUrl']) : null, child: d['avatarUrl'] == null ? const Icon(Icons.person) : null),

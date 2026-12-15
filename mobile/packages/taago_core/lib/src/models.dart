@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
+import 'i18n.dart';
 
 /// Couleur « #RRGGBB » de la marque. Une valeur mal saisie dans le back-office
 /// donne la couleur par défaut au lieu de faire planter l'app au démarrage.
@@ -129,8 +130,11 @@ class Quote {
   final int? capacityKg;
   final double? volumeM3;
   final int extrasTotal;
+  /// Délai de la voiture libre la plus proche, en minutes (null : aucune voiture autour)
+  final int? pickupEtaMin;
   Quote.fromJson(Map<String, dynamic> j)
       : description = j['description'],
+        pickupEtaMin = (j['pickupEtaMin'] as num?)?.toInt(),
         capacityKg = j['capacityKg'],
         volumeM3 = (j['volumeM3'] as num?)?.toDouble(),
         extrasTotal = (j['extras']?['total'] as num?)?.toInt() ?? 0,
@@ -175,9 +179,32 @@ class RideView {
   String? get deliveryCode => raw['deliveryCode'];
   List get stops => raw['stops'] ?? [];
   bool get isActive => const ['searching', 'accepted', 'arrived', 'in_progress'].contains(status);
+  /// Heure d'arrivée au point de départ annoncée à l'acceptation
+  DateTime? get pickupEtaAt => raw['pickupEtaAt'] == null ? null : DateTime.tryParse(raw['pickupEtaAt'])?.toLocal();
+  /// Le chauffeur termine une course tout près avant de venir (commande en chaîne)
+  bool get chained => raw['chained'] == true;
+  /// Course suivante déjà acceptée par le chauffeur (vue chauffeur)
+  String? get nextRideId => raw['nextRideId'];
+  /// Attente facturée au départ, ajoutée au prix
+  int get waitingFee => (raw['waitingFee'] as num?)?.toInt() ?? 0;
+
+  /// Attente au point de départ : « gratuite jusqu'à 14:05, puis 20 XOF / min » et montant déjà dû
+  String? waitingLabel() {
+    final w = raw['waiting'];
+    if (w == null) return null;
+    final until = DateTime.tryParse(w['freeUntil'] ?? '')?.toLocal();
+    if (until == null) return null;
+    final per = formatMoney((w['perMinute'] as num).toInt(), currency);
+    final accrued = (w['accrued'] as num?)?.toInt() ?? 0;
+    final base = 'Attente gratuite jusqu’à ${hourMinute(until)}, puis $per / min';
+    return accrued > 0 ? '$base · attente due : ${formatMoney(accrued, currency)}' : base;
+  }
   LatLng? get driverPosition {
     final p = driver?['position'];
     if (p == null) return null;
     return LatLng((p['lat'] as num).toDouble(), (p['lng'] as num).toDouble());
   }
 }
+
+/// Heure au format 14:05
+String hourMinute(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';

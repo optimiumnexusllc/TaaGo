@@ -3,7 +3,7 @@ import { api, money } from '../api';
 import { Field, Modal, Page, useLoad } from '../components/ui';
 import { useApp } from '../store';
 
-const NUM = ['baseFare', 'perKm', 'perMinute', 'minimumFare', 'bookingFee', 'cancellationFee', 'roundTo', 'seats', 'sortOrder'] as const;
+const NUM = ['baseFare', 'perKm', 'perMinute', 'minimumFare', 'bookingFee', 'cancellationFee', 'freeWaitMinutes', 'waitPerMinute', 'roundTo', 'seats', 'sortOrder'] as const;
 /** Véhicules utilitaires : capacité et suppléments (déménagement, fret) */
 const CARGO_NUM = ['capacityKg', 'volumeM3', 'maxHelpers', 'helperFee', 'floorFee', 'insuranceRateBps'] as const;
 const CARGO_LABEL: Record<(typeof CARGO_NUM)[number], string> = {
@@ -14,6 +14,7 @@ export const SERVICES: [string, string][] = [['ride', 'Passagers'], ['delivery',
 const NUM_LABEL: Record<string, string> = {
   baseFare: 'Prise en charge', perKm: 'Prix / km', perMinute: 'Prix / minute', minimumFare: 'Prix minimum',
   bookingFee: 'Frais de réservation', cancellationFee: 'Frais d’annulation', roundTo: 'Arrondi', seats: 'Places', sortOrder: 'Ordre',
+  freeWaitMinutes: 'Attente gratuite au départ (min)', waitPerMinute: 'Minute d’attente au-delà (0 = prix / minute)',
 };
 const DAYS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 
@@ -51,7 +52,7 @@ export default function Pricing() {
             <h2>{c.name} {!c.active && <span className="badge bad">inactive</span>}</h2>
             <div className="row">
               <button onClick={() => setCity({ ...c })}>Modifier la ville</button>
-              <button onClick={() => setVc({ cityId: c.id, code: '', name: '', active: true, seats: 4, baseFare: 0, perKm: 0, perMinute: 0, minimumFare: 0, bookingFee: 0, cancellationFee: 0, roundTo: 50, sortOrder: 9 })}>+ Catégorie</button>
+              <button onClick={() => setVc({ cityId: c.id, code: '', name: '', active: true, seats: 4, baseFare: 0, perKm: 0, perMinute: 0, minimumFare: 0, bookingFee: 0, cancellationFee: 0, freeWaitMinutes: 3, waitPerMinute: 0, roundTo: 50, sortOrder: 9 })}>+ Catégorie</button>
               <button onClick={() => setSurge({ cityId: c.id, label: '', multiplier: 1.2, daysOfWeek: [], startTime: '07:00', endTime: '09:00', active: true })}>+ Majoration</button>
             </div>
           </div>

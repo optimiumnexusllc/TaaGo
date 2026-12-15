@@ -22,6 +22,10 @@ export class GrowthController {
   @Get('referral') referral(@CurrentUser() u: AuthUser) {
     return this.growth.referralSummary(u.sub);
   }
+  /** Destinations proposées : lieux favoris et lieux fréquents à cette heure-ci */
+  @Get('destinations') destinations(@CurrentUser() u: AuthUser) {
+    return this.growth.destinations(u.sub);
+  }
   @Get('places') places(@CurrentUser() u: AuthUser) {
     return this.growth.listPlaces(u.sub);
   }

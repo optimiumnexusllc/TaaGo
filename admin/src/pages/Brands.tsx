@@ -114,6 +114,8 @@ export default function Brands() {
                 ['driverSelfie', 'Selfie de contrôle du chauffeur avant de passer en ligne'],
                 ['licenseCheck', 'Permis vérifié auprès de l’autorité avant validation'],
                 ['riderSelfie', 'Selfie du passager avant sa 1re course (ajoute une étape)'],
+                ['chainOrders', 'Commandes en chaîne (course suivante proposée au chauffeur qui termine tout près)'],
+                ['paidWaiting', 'Attente payante au départ après les minutes gratuites de la catégorie'],
               ] as const).map(([k, label]) => (
                 <label key={k} className="row" style={{ display: 'flex', fontWeight: 500, color: 'var(--ink)' }}>
                   <input type="checkbox" style={{ width: 'auto' }} checked={t.features?.[k] ?? false} onChange={(e) => setT({ ...t, features: { ...t.features, [k]: e.target.checked } })} />

@@ -16,7 +16,7 @@ Plateforme de mobilité et de livraison pour Bamako et l'Afrique de l'Ouest : co
   <a href="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/ci.yml/badge.svg"/></a>
   <a href="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/deploy.yml"><img alt="Déploiement" src="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/deploy.yml/badge.svg"/></a>
   <a href="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/android.yml"><img alt="Android" src="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/android.yml/badge.svg"/></a>
-  <img alt="Tests" src="https://img.shields.io/badge/tests%20e2e-460%20r%C3%A9ussis-2EA44F"/>
+  <img alt="Tests" src="https://img.shields.io/badge/tests%20e2e-481%20r%C3%A9ussis-2EA44F"/>
   <img alt="Installation" src="https://img.shields.io/badge/installation-1%20commande-00F5A8"/>
   <img alt="Pays" src="https://img.shields.io/badge/lancement-Mali-F59E0B"/>
 </p>
@@ -393,6 +393,22 @@ Plus rien n'attend l'équipe dans le cas normal : l'argent et les récompenses p
 > - **CinetPay** : certains comptes exigent une validation des transferts par e-mail, à faire désactiver par CinetPay.
 > - **Message vocal** : l'enregistrement du repère depuis l'application arrive dans une prochaine version (il s'envoie déjà par l'API).
 
+## Recherche de chauffeurs et parcours de course
+
+Quand une course est commandée, la plateforme cherche les chauffeurs **en ligne, libres et de la bonne catégorie** autour du point de départ, à partir des positions GPS que leur application envoie en continu (index géographique Redis), dans un rayon de 5 km puis 10 km. Elle les classe comme le font les grands services de VTC :
+
+- **Qui arrivera le plus vite** : temps estimé pour rejoindre le client (détour de la route compris), pénalité pour un véhicule qui roule dans l'autre sens.
+- **Priorité du chauffeur** : points gagnés avec la note des passagers, le taux de courses acceptées et l'ancienneté, perdus avec les désistements. Un point vaut 15 secondes d'avance ; le chauffeur voit le détail dans « Ma priorité ».
+- **Commandes en chaîne** : un chauffeur qui dépose son client à moins de 1,5 km reçoit une course qui démarre à moins de 2 km de là. Elle s'active à la fin de la course en cours. L'acceptation et la fin de course sont atomiques (scripts Redis).
+- L'offre va à un chauffeur à la fois (15 s pour accepter), puis au suivant ; en mode « prix proposé », aux 15 meilleurs en même temps.
+
+Côté passager et côté chauffeur :
+
+- **Avant de commander** : les voitures libres autour (positions ramenées à une grille de 200 m, aucune si moins de 2) et « voiture à N min » par catégorie (`GET /rides/nearby`, réservé aux passagers, limité).
+- **Heure d'arrivée annoncée** à l'acceptation ; si le chauffeur a plus de 3 minutes de retard, l'annulation est gratuite.
+- **Attente au départ** : minutes gratuites par catégorie (3 par défaut), puis la minute est facturée (15 au plus) et ajoutée au prix. Elle ne compte que si le chauffeur s'est déclaré arrivé à moins de 500 m du client. Réglable par catégorie et désactivable par marque (`paidWaiting`, `chainOrders`).
+- **Destinations proposées** : favoris et lieux où le passager va souvent à cette heure-ci (`GET /me/destinations`).
+
 ## Inscriptions, partenaires et webhooks
 
 Les parcours complets (chauffeur, livreur, camionneur, partenaires, clients, console) sont décrits pas à pas dans le document « Workflows TaaGo et HanyaGo ».
@@ -638,7 +654,7 @@ La plupart relèvent d'un expert dont l'appel à candidatures et le cahier des c
 
 ## Tests réalisés
 
-`npm run test:e2e` lance 31 tests unitaires (signatures de webhook, montants, envois ambigus, domaines autorisés, masquage du journal, code de connexion WhatsApp, adresses des webhooks sortants, codes devinés en parallèle, dossier chauffeur) puis quatorze suites (460 vérifications ; `e2e-workflows.js` en compte 43 pour les parcours : dossier chauffeur et ses refus motivés, candidatures partenaires, portail et reversement des parcs, cloisonnement des services, webhooks sortants ; `e2e-mali.js` en compte 38 pour le Mali : portefeuilles, supplément carburant, règle des 125 cm³ hors agglomération, cylindrée verrouillée après validation, stations signalées (chauffeurs validés, sur place, sans numéro), SMS avec le portefeuille, colis payé par le destinataire en séquestre, remise en attente d'un paiement mobile en cours, paiements validés après annulation signalés à l'équipe, relance d'un paiement ; `e2e-trust.js` en compte 39 pour la version 7, `e2e-logistics.js` 25 pour la version 8, `e2e-cod.js` 18 pour le paiement à la livraison, `e2e-v9.js` 101 pour les services de proximité, `e2e-auto.js` 23 pour les envois automatiques et la surveillance des camions, `e2e-payments.js` 40 pour le paramétrage des paiements : secrets masqués, webhook signé par marque, code marchand de bout en bout, secours, santé, `e2e-audit.js` 29 pour la non-régression de l'audit de sécurité : cloisonnement entre marques, champs protégés, retraits simultanés, codes bloqués après 5 erreurs, historique sans secrets, iPayMoney). La première, `e2e-ride-flow.js`, déroule 22 vérifications de bout en bout sur une vraie base de données :
+`npm run test:e2e` lance 36 tests unitaires (classement des chauffeurs, signatures de webhook, montants, envois ambigus, domaines autorisés, masquage du journal, code de connexion WhatsApp, adresses des webhooks sortants, codes devinés en parallèle, dossier chauffeur) puis quinze suites (481 vérifications ; `e2e-rides.js` en compte 21 pour les parcours de course : voitures autour du passager, chauffeur prioritaire, attente au départ, annulation équitable, commandes en chaîne ; `e2e-workflows.js` en compte 43 pour les parcours : dossier chauffeur et ses refus motivés, candidatures partenaires, portail et reversement des parcs, cloisonnement des services, webhooks sortants ; `e2e-mali.js` en compte 38 pour le Mali : portefeuilles, supplément carburant, règle des 125 cm³ hors agglomération, cylindrée verrouillée après validation, stations signalées (chauffeurs validés, sur place, sans numéro), SMS avec le portefeuille, colis payé par le destinataire en séquestre, remise en attente d'un paiement mobile en cours, paiements validés après annulation signalés à l'équipe, relance d'un paiement ; `e2e-trust.js` en compte 39 pour la version 7, `e2e-logistics.js` 25 pour la version 8, `e2e-cod.js` 18 pour le paiement à la livraison, `e2e-v9.js` 101 pour les services de proximité, `e2e-auto.js` 23 pour les envois automatiques et la surveillance des camions, `e2e-payments.js` 40 pour le paramétrage des paiements : secrets masqués, webhook signé par marque, code marchand de bout en bout, secours, santé, `e2e-audit.js` 29 pour la non-régression de l'audit de sécurité : cloisonnement entre marques, champs protégés, retraits simultanés, codes bloqués après 5 erreurs, historique sans secrets, iPayMoney). La première, `e2e-ride-flow.js`, déroule 22 vérifications de bout en bout sur une vraie base de données :
 - configuration de la marque, connexion OTP passager et chauffeur ;
 - validation du chauffeur, devis ;
 - offre en temps réel, acceptation, refus d'un mauvais code de démarrage ;

@@ -32,6 +32,8 @@ class _DriverHomeState extends State<DriverHome> {
   StreamSubscription<Position>? _gps;
   StreamSubscription? _rt;
   Map<String, dynamic>? _offer;
+  /// Course suivante acceptée pendant la course en cours (commande en chaîne)
+  String? _nextRideId;
   int _offerLeft = 0;
   Timer? _offerTimer;
   Timer? _demandTimer;
@@ -154,7 +156,8 @@ class _DriverHomeState extends State<DriverHome> {
       return;
     }
     if (name == 'freight:assigned' && mounted) toast(context, 'Une charge vous est attribuée : voir « Plus de services » → Bourse de fret');
-    if (name == 'ride:offer' && _ride == null) {
+    // une course suivante peut arriver pendant la course en cours (commande en chaîne)
+    if (name == 'ride:offer' && (_ride == null || (data['chained'] == true && _nextRideId == null))) {
       _offerTimer?.cancel();
       setState(() {
         _offer = data;
@@ -191,6 +194,14 @@ class _DriverHomeState extends State<DriverHome> {
       toast(context, 'Pourboire reçu : ${formatMoney(data['amount'], c.currency)} 🎉');
     } else if (name == 'incentive:reached') {
       toast(context, 'Objectif atteint : prime de ${formatMoney(data['bonus'], c.currency)} versée !');
+    } else if (name == 'ride:update' && data['rideId'] == _nextRideId && '${data['status']}'.startsWith('cancelled')) {
+      // la course suivante a été annulée par le passager
+      setState(() => _nextRideId = null);
+      if (mounted) toast(context, 'La course suivante a été annulée par le passager');
+    } else if (name == 'ride:next-active') {
+      // fin de la course en cours : la course suivante prend le relais (après l'écran de fin, s'il est affiché)
+      setState(() => _nextRideId = data['rideId']);
+      if (_ride == null) _openNext();
     } else if (name == 'ride:offer_expired' && _offer?['rideId'] == data['rideId']) {
       _offerTimer?.cancel();
       setState(() => _offer = null);
@@ -272,9 +283,53 @@ class _DriverHomeState extends State<DriverHome> {
 
   Future<void> _accept() async {
     final id = _offer!['rideId'];
+    final chained = _offer!['chained'] == true && _ride != null;
     _offerTimer?.cancel();
     setState(() => _offer = null);
-    await _act(() => Api.I.post('/rides/$id/accept'));
+    if (!chained) return _act(() => Api.I.post('/rides/$id/accept'));
+    // course suivante : on garde la course en cours à l'écran
+    try {
+      await Api.I.post('/rides/$id/accept');
+      setState(() => _nextRideId = id);
+      if (mounted) toast(context, 'Course suivante acceptée : elle démarrera après celle-ci');
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
+  }
+
+  /// Affiche la course suivante devenue active
+  Future<void> _openNext() async {
+    final id = _nextRideId;
+    if (id == null) return;
+    try {
+      final view = RideView(Map<String, dynamic>.from(await Api.I.get('/rides/$id')));
+      if (!mounted) return;
+      // annulée entre-temps : on reste disponible pour de nouvelles offres
+      setState(() { if (view.isActive) _ride = view; _nextRideId = null; });
+    } catch (_) {
+      if (mounted) setState(() => _nextRideId = null);
+    }
+  }
+
+  /// Ma priorité : points qui font passer en premier, et comment en gagner
+  Future<void> _showPriority() async {
+    try {
+      final p = Map<String, dynamic>.from(await Api.I.get('/driver/me/priority'));
+      if (!mounted) return;
+      showModalBottomSheet(context: context, showDragHandle: true, builder: (_) => SafeArea(child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(16), children: [
+        Text('Ma priorité : ${p['points']} points', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+        const SizedBox(height: 6),
+        Text(p['rule'] ?? '', style: const TextStyle(color: Palette.muted)),
+        for (final i in (p['items'] as List)) ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(i['label']),
+          subtitle: Text(i['hint']),
+          trailing: Text('${(i['points'] as num) > 0 ? '+' : ''}${i['points']}', style: TextStyle(fontWeight: FontWeight.w800, color: (i['points'] as num) < 0 ? Colors.red : Colors.green)),
+        ),
+      ])));
+    } on ApiException catch (e) {
+      if (mounted) toast(context, e.message);
+    }
   }
 
   Future<void> _start() async {
@@ -397,6 +452,7 @@ class _DriverHomeState extends State<DriverHome> {
         actions: [
           IconButton(icon: const Icon(Icons.account_balance_wallet), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => WalletScreen(config: c)))),
           PopupMenuButton<String>(onSelected: (v) {
+            if (v == 'priority') _showPriority();
             if (v == 'dossier') Navigator.push(context, MaterialPageRoute(builder: (_) => OnboardingScreen(config: c, driver: widget.driver, onChanged: widget.onProfileChanged)));
             if (v == 'fuel') Navigator.push(context, MaterialPageRoute(builder: (_) => FuelScreen(lat: (_me ?? c.cities.first.center).latitude, lng: (_me ?? c.cities.first.center).longitude)));
             if (v == 'growth') Navigator.push(context, MaterialPageRoute(builder: (_) => GrowthScreen(config: c)));
@@ -413,7 +469,7 @@ class _DriverHomeState extends State<DriverHome> {
             if (v == 'support') openWhatsapp(c.supportWhatsapp ?? c.supportPhone);
             if (v == 'logout') { Realtime.I.disconnect(); Api.I.logout(); }
             if (v == 'account') Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar(title: const Text('Mon compte')), body: ListView(children: const [AccountActions(driver: true)]))));
-          }, itemBuilder: (_) => [const PopupMenuItem(value: 'dossier', child: Text('Mon dossier (permis, assurance, pièces)')), const PopupMenuItem(value: 'fuel', child: Text('Carburant autour de moi')), const PopupMenuItem(value: 'more', child: Text('Plus de services')), const PopupMenuItem(value: 'growth', child: Text('Forfaits & objectifs')), PopupMenuItem(value: 'dest', child: Text(_destination == null ? 'Ma destination' : 'Retirer ma destination')), PopupMenuItem(value: 'support', child: Text(tr('support'))), const PopupMenuItem(value: 'account', child: Text('Mon compte')), PopupMenuItem(value: 'logout', child: Text(tr('logout')))]),
+          }, itemBuilder: (_) => [const PopupMenuItem(value: 'priority', child: Text('Ma priorité')), const PopupMenuItem(value: 'dossier', child: Text('Mon dossier (permis, assurance, pièces)')), const PopupMenuItem(value: 'fuel', child: Text('Carburant autour de moi')), const PopupMenuItem(value: 'more', child: Text('Plus de services')), const PopupMenuItem(value: 'growth', child: Text('Forfaits & objectifs')), PopupMenuItem(value: 'dest', child: Text(_destination == null ? 'Ma destination' : 'Retirer ma destination')), PopupMenuItem(value: 'support', child: Text(tr('support'))), const PopupMenuItem(value: 'account', child: Text('Mon compte')), PopupMenuItem(value: 'logout', child: Text(tr('logout')))]),
         ],
       ),
       body: Stack(children: [
@@ -479,9 +535,13 @@ class _DriverHomeState extends State<DriverHome> {
     );
     final fare = Text('${formatMoney(r.fare, r.currency)} · ${c.paymentMethods.firstWhere((m) => m.method == r.paymentMethod, orElse: () => PaymentOption(r.paymentMethod, r.paymentMethod)).label}',
         style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16));
+    final waiting = r.status == 'arrived' ? r.waitingLabel() : null;
     final children = <Widget>[
       header,
       fare,
+      if (waiting != null) Text('⏱ $waiting', style: const TextStyle(fontWeight: FontWeight.w600)),
+      if (r.waitingFee > 0) Text('Attente facturée : ${formatMoney(r.waitingFee, r.currency)} (incluse dans le prix)'),
+      if (_nextRideId != null || r.nextRideId != null) const Text('➡ Course suivante acceptée : elle s’affichera à la fin de celle-ci', style: TextStyle(fontWeight: FontWeight.w700, color: Colors.green)),
       if (r.serviceType == 'delivery') Text('📦 Colis pour ${r.raw['recipientName'] ?? ''} · ${r.raw['packageDescription'] ?? ''}', style: const TextStyle(fontWeight: FontWeight.w600)),
       if (r.raw['codAmount'] != null && r.raw['codCollectedAt'] != null) Text('✔ Colis payé par le destinataire (${formatMoney(r.raw['codAmount'] as int, r.currency)})', style: const TextStyle(fontWeight: FontWeight.w800, color: Colors.green)),
       if (r.raw['codAmount'] != null && r.raw['codCollectedAt'] == null) Text(_cashOk
@@ -546,6 +606,7 @@ class _DriverHomeState extends State<DriverHome> {
             onPressed: () async {
               try { await Api.I.post('/rides/${r.id}/rate', {'rating': 5}); } catch (_) {}
               setState(() => _ride = null);
+              if (_nextRideId != null) await _openNext();
             },
             child: const Text('Course suivante'),
           ),
@@ -612,7 +673,7 @@ class _DriverHomeState extends State<DriverHome> {
           padding: EdgeInsets.zero,
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
-              Text('Nouvelle course', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: c.branding.primary)),
+              Text(o['chained'] == true ? 'Course suivante' : 'Nouvelle course', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: c.branding.primary)),
               const Spacer(),
               SizedBox(
                 width: 40,
@@ -625,7 +686,8 @@ class _DriverHomeState extends State<DriverHome> {
             ]),
             const SizedBox(height: 6),
             Text(formatMoney(o['fare'] as int, o['currency']), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900)),
-            Text('À ${((o['distanceToPickupM'] as num) / 1000).toStringAsFixed(1)} km · trajet ${((o['tripDistanceM'] as num) / 1000).toStringAsFixed(1)} km'),
+            Text('À ${((o['distanceToPickupM'] as num) / 1000).toStringAsFixed(1)} km${o['etaToPickupS'] != null ? ' (${((o['etaToPickupS'] as num) / 60).ceil()} min)' : ''} · trajet ${((o['tripDistanceM'] as num) / 1000).toStringAsFixed(1)} km'),
+            if (o['chained'] == true) const Text('Près de la destination de votre course : elle démarre quand vous l’aurez terminée.', style: TextStyle(color: Palette.muted)),
             const SizedBox(height: 6),
             Text('📍 ${o['pickup']['address']}'),
             Text('🏁 ${o['dropoff']['address']}'),
