@@ -1,4 +1,4 @@
-# Règles de sécurité TaaGo / Sonda
+# Règles de sécurité TaaGo / Sondaa
 
 Plateforme multi-marques de transport, livraison et paiement mobile money (Mali, Niger). Signaler comme grave toute modification qui enfreint l'une de ces règles.
 

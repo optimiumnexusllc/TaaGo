@@ -1,6 +1,6 @@
 ---
 name: cloisonnement-multimarque
-description: À lire avant d'écrire ou modifier un endpoint, une requête ou un écran du back-office de TaaGo / Sonda : cloisonnement entre marques (tenants), rôles, champs protégés, création sans identifiant imposé, données renvoyées au client.
+description: À lire avant d'écrire ou modifier un endpoint, une requête ou un écran du back-office de TaaGo / Sondaa : cloisonnement entre marques (tenants), rôles, champs protégés, création sans identifiant imposé, données renvoyées au client.
 ---
 
 # Cloisonnement entre marques et contrôle d'accès

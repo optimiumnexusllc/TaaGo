@@ -1,13 +1,13 @@
 ---
 name: conventions-plateforme
-description: À lire avant toute modification de TaaGo (Mali) ou de Sonda (Niger) — API NestJS, back-office React, apps Flutter, déploiement, captures, README. Donne l'organisation des dépôts jumeaux, l'identité de publication, les commandes de test et le portage d'un dépôt à l'autre.
+description: À lire avant toute modification de TaaGo (Mali) ou de Sondaa (Niger) — API NestJS, back-office React, apps Flutter, déploiement, captures, README. Donne l'organisation des dépôts jumeaux, l'identité de publication, les commandes de test et le portage d'un dépôt à l'autre.
 ---
 
-# Conventions TaaGo / Sonda
+# Conventions TaaGo / Sondaa
 
 Deux dépôts jumeaux, même code, marques différentes :
 - `optimiumnexusllc/TaaGo` : Mali, marque par défaut `taago-ml`, indicatif +223, XOF, APDP.
-- `optimiumnexusllc/Hanyago` : Niger, marque par défaut `sonda-ne`, indicatif +227, XOF, HAPDP.
+- `optimiumnexusllc/Sondaa` : Niger, marque par défaut `sondaa-ne`, indicatif +227, XOF, HAPDP.
 
 Toute correction faite dans l'un se porte dans l'autre (voir « Portage »). Tout est rédigé en **français** : code commenté, messages d'erreur, textes d'interface, documentation.
 
@@ -47,9 +47,9 @@ Quand le nombre de vérifications change, mettre à jour : `README.md` (section 
 
 ```bash
 cd TaaGo && git format-patch -1 HEAD --stdout -- . ':!README.md' ':!docs/images' > /tmp/x.patch
-cd ../Hanyago && git apply --reject --whitespace=nowarn /tmp/x.patch
+cd ../Sondaa && git apply --reject --whitespace=nowarn /tmp/x.patch
 ```
-Résoudre chaque `.rej` à la main, puis remplacer les éléments de marque : `taago-ml`→`sonda-ne`, `admin@taago.local`→`admin@sonda.local`, « Mali »→« Niger », APDP→HAPDP, `TAAG-`→`HNYG-`. Les fichiers de verrouillage (`package-lock.json`) se recopient en changeant seulement le nom du paquet. Relancer toute la batterie de Sonda avant la PR.
+Résoudre chaque `.rej` à la main, puis remplacer les éléments de marque : `taago-ml`→`sondaa-ne`, `admin@taago.local`→`admin@sondaa.local`, « Mali »→« Niger », APDP→HAPDP, `TAAG-`→`HNYG-`. Les fichiers de verrouillage (`package-lock.json`) se recopient en changeant seulement le nom du paquet. Relancer toute la batterie de Sondaa avant la PR.
 
 ## Migrations
 

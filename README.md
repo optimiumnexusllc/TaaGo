@@ -183,7 +183,7 @@ taago/
 ├── Makefile   Raccourcis (make aide)
 ```
 
-> 🌍 **Marque sœur** : [Sonda](https://github.com/optimiumnexusllc/Hanyago), la même plateforme adaptée au Niger.
+> 🌍 **Marque sœur** : [Sondaa](https://github.com/optimiumnexusllc/Sondaa), la même plateforme adaptée au Niger.
 
 ## Fonctionnalités
 
@@ -276,7 +276,7 @@ Le client paie dans l'application, sur la page de suivi ou depuis un lien WhatsA
 | Sama Money | | | code marchand |
 | Carte bancaire | | CinetPay, Moneroo, FedaPay, PayDunya | |
 
-Au Niger, [Sonda](https://github.com/optimiumnexusllc/Hanyago) propose Airtel Money en direct, Moov Money (Flooz), Zamani Cash et la carte via iPayMoney, Moneroo ou FedaPay. Le même code sert les deux pays : la liste des fournisseurs s'adapte au pays de la marque.
+Au Niger, [Sondaa](https://github.com/optimiumnexusllc/Sondaa) propose Airtel Money en direct, Moov Money (Flooz), Zamani Cash et la carte via iPayMoney, Moneroo ou FedaPay. Le même code sert les deux pays : la liste des fournisseurs s'adapte au pays de la marque.
 
 | | Comment ça marche |
 |---|---|
@@ -426,7 +426,7 @@ Côté passager et côté chauffeur :
 
 ## Inscriptions, partenaires et webhooks
 
-Les parcours complets (chauffeur, livreur, camionneur, partenaires, clients, console) sont décrits pas à pas dans le document « Workflows TaaGo et Sonda ».
+Les parcours complets (chauffeur, livreur, camionneur, partenaires, clients, console) sont décrits pas à pas dans le document « Workflows TaaGo et Sondaa ».
 
 - **Dossier du chauffeur, du livreur ou du camionneur** : l'app affiche « Mon dossier », une liste de contrôle (`GET /driver/me/checklist`) qui dit ce qui manque et qui doit agir. La console montre l'avancement dans la file de validation. Avec `strictOnboarding` (actif par défaut), la validation est refusée tant qu'une pièce manque. Refus et suspension exigent un motif, envoyé par notification et SMS, comme toute pièce refusée.
 - **Permis** : une classe lourde ajoutée après la validation est contrôlée contre la catégorie du permis ; un permis refusé met le chauffeur hors ligne ; un permis expiré ne peut pas être déclaré vérifié.
@@ -701,7 +701,7 @@ Le dossier [`.claude/skills/`](.claude/skills) contient huit guides de travail. 
 
 | Skill | Domaine |
 |---|---|
-| `conventions-plateforme` | organisation, publication, portage entre TaaGo et Sonda |
+| `conventions-plateforme` | organisation, publication, portage entre TaaGo et Sondaa |
 | `paiements-mobile-money` | fournisseurs, webhooks, envois d'argent |
 | `cloisonnement-multimarque` | marques, rôles, endpoints du back-office |
 | `integrite-argent` | soldes, cagnottes, avances, concurrence |
