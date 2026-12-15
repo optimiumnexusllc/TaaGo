@@ -36,7 +36,7 @@ class DriverJoinView extends StatelessWidget {
           const SizedBox(height: 10),
           Text('Gagnez de l’argent avec ${branding.appName}', style: const TextStyle(color: Colors.black, fontSize: 22, fontWeight: FontWeight.w900)),
           const SizedBox(height: 4),
-          const Text('Taxi, moto, livraison de colis ou camion : travaillez quand vous voulez.', style: TextStyle(color: Colors.black87)),
+          const Text('Taxi, moto, livraison de colis ou camion : travaillez quand vous voulez.', style: TextStyle(color: Colors.black87)),
         ]),
       ),
       const SizedBox(height: 20),
