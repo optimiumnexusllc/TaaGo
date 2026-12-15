@@ -26,8 +26,8 @@ export class RidesController {
     return this.rides.reliability(u.sub);
   }
   @Roles(UserRole.PASSENGER) @Throttle({ default: { limit: 20, ttl: 60_000 } })
-  @Get('nearby') nearby(@CurrentUser() u: AuthUser, @Query('lat') lat: string, @Query('lng') lng: string) {
-    return this.rides.nearbyCars(u, Number(lat), Number(lng));
+  @Get('nearby') nearby(@CurrentUser() u: AuthUser, @Query('lat') lat: string, @Query('lng') lng: string, @Query('service') service?: string) {
+    return this.rides.nearbyCars(u, Number(lat), Number(lng), service ?? 'ride');
   }
   @Get('current') current(@CurrentUser() u: AuthUser) {
     return this.rides.current(u);

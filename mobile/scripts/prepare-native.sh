@@ -22,8 +22,10 @@ if [[ ! -d android ]]; then
   flutter create --org "$ORG" --project-name "$NAME" --platforms android . >/dev/null
 fi
 
-# lien d'ouverture de l'app chauffeur depuis l'app client (« Travaillez comme chauffeur ») : <org>driver://open
-DRIVER_SCHEME="${ORG##*.}driver"
+# lien d'ouverture de l'app chauffeur depuis l'app client (« Travaillez comme chauffeur ») : <marque>-driver://open,
+# construit comme dans l'app (Env.driverScheme) à partir de TENANT_SLUG : chaque marque a le sien
+DRIVER_SCHEME="$(printf '%s' "${TENANT_SLUG:-taago-ml}" | tr '[:upper:]' '[:lower:]')-driver"
+[[ $DRIVER_SCHEME =~ ^[a-z][a-z0-9+.-]*$ ]] || { echo "Marque invalide pour le lien de l'app chauffeur : $DRIVER_SCHEME" >&2; exit 2; }
 APP_DIR=android/app APP="$APP" LABEL="$LABEL" DRIVER_SCHEME="$DRIVER_SCHEME" ALLOW_CLEARTEXT="${ALLOW_CLEARTEXT:-}" python3 - <<'PY'
 import os, re
 app, label, d = os.environ['APP'], os.environ['LABEL'], os.environ['APP_DIR']
@@ -61,7 +63,9 @@ if driver and f'android:scheme="{scheme}"' not in s:
          '                <category android:name="android.intent.category.DEFAULT"/>\n'
          '                <category android:name="android.intent.category.BROWSABLE"/>\n'
          f'                <data android:scheme="{scheme}" android:host="open"/>\n'
-         '            </intent-filter>\n')
+         '            </intent-filter>\n'
+         # le lien ouvre seulement l'app : Flutter n'en fait pas une route (aucun écran atteint par un lien)
+         '            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>\n')
     s = s.replace('        </activity>', f + '        </activity>', 1)
 if not driver and f'android:scheme="{scheme}"' not in s:
     # l'app client doit pouvoir « voir » l'app chauffeur (Android 11 et plus)

@@ -223,10 +223,10 @@ export class PricingService {
     return roundTo(Math.min(Math.max(fare, 0), ride.estimatedFare), vc.roundTo);
   }
 
-  /** Catégories actives d'une ville */
-  async activeClassCodes(tenantId: string, cityId: string): Promise<string[]> {
-    const rows = await this.classes.find({ where: { tenantId, cityId, active: true }, select: ['code'] });
-    return [...new Set(rows.map((r) => r.code))];
+  /** Catégories actives d'une ville, pour un service (course, livraison…) */
+  async activeClassCodes(tenantId: string, cityId: string, service = 'ride'): Promise<string[]> {
+    const rows = await this.classes.find({ where: { tenantId, cityId, active: true }, select: ['code', 'services'] });
+    return [...new Set(rows.filter((r) => (r.services ?? []).includes(service as never)).map((r) => r.code))];
   }
 
   /** Attente au point de départ : minutes gratuites de la catégorie, puis prix de la minute */

@@ -42,6 +42,7 @@ export class AuthService implements OnModuleInit {
   onModuleInit() {
     this.notifications.onDeadToken = async (token) => {
       await this.users.update({ pushToken: token }, { pushToken: null as any });
+      await this.users.update({ passengerPushToken: token }, { passengerPushToken: null });
     };
   }
 
@@ -259,7 +260,7 @@ export class AuthService implements OnModuleInit {
     }
     await this.users.update({ id: userId }, {
       phone: `supprime-${userId.slice(0, 8)}`, email: null as any, firstName: '', lastName: '', avatarUrl: null as any,
-      pushToken: null as any, emergencyContactPhone: null as any, referralCode: null as any, deletedAt: new Date(), blocked: true,
+      pushToken: null as any, passengerPushToken: null, emergencyContactPhone: null as any, referralCode: null as any, deletedAt: new Date(), blocked: true,
     });
     await this.sessions.revokeAll(userId);
     return { deleted: true };

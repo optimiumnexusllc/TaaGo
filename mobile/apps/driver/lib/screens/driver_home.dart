@@ -68,25 +68,31 @@ class _DriverHomeState extends State<DriverHome> {
     if (c.features.freightExchange) FreightTracker.I.resume();
     // zones où des passagers attendent : rafraîchies chaque minute
     _loadDemand();
-    _demandTimer = Timer.periodic(const Duration(seconds: 60), (_) => _loadDemand());
+    _demandTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      _loadDemand();
+      if (_ride == null) _loadDashboard(); // gains du jour à jour, y compris après minuit
+    });
     _loadDashboard();
   }
 
   /// Priorité et gains du jour (jour local du téléphone)
   Future<void> _loadDashboard() async {
+    // deux appels indépendants : l'un peut échouer sans bloquer l'autre
     try {
       final p = Map<String, dynamic>.from(await Api.I.get('/driver/me/priority'));
+      if (mounted) setState(() => _priority = (p['points'] as num?)?.toInt());
+    } catch (_) {/* on garde la dernière valeur */}
+    try {
+      // « aujourd'hui » calculé par le serveur dans le fuseau de la marque
       final e = Map<String, dynamic>.from(await Api.I.get('/driver/earnings?days=1'));
-      final now = DateTime.now();
-      final today = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-      final day = ((e['days'] as List?) ?? const []).map((d) => Map<String, dynamic>.from(d as Map)).where((d) => d['date'] == today).firstOrNull;
-      if (!mounted) return;
-      setState(() {
-        _priority = (p['points'] as num?)?.toInt();
-        _todayEarnings = (day?['earnings'] as num?)?.toInt() ?? 0;
-        _todayRides = (day?['rides'] as num?)?.toInt() ?? 0;
-      });
-    } catch (_) {/* bandeau facultatif : on garde les dernières valeurs */}
+      final today = Map<String, dynamic>.from((e['today'] as Map?) ?? const {});
+      if (mounted) {
+        setState(() {
+          _todayEarnings = (today['earnings'] as num?)?.toInt() ?? 0;
+          _todayRides = (today['rides'] as num?)?.toInt() ?? 0;
+        });
+      }
+    } catch (_) {/* on garde la dernière valeur */}
   }
 
   Future<void> _loadDemand() async {

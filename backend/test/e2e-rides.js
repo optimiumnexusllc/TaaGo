@@ -191,6 +191,16 @@ const roundTo = (v, step) => (!step || step <= 1 ? Math.round(v) : Math.ceil(v /
   const own = await order(Epax, at(0, -0.02), at(0.006, -0.02));
   ok(!(await selfOffer), 'un chauffeur ne reçoit jamais sa propre commande');
   await call('POST', `/rides/${own.id}/cancel`, { reason: 'test' }, Epax.accessToken);
+  const disp = await call('POST', '/me/disputes', { rideId: own.id, category: 'fare', message: 'Contestation de test' }, E.accessToken);
+  ok(disp.role === 'passenger', 'contestation d’une course commandée comme client : traitée en client, même depuis l’app chauffeur');
+  const eDup = await fails(() => call('POST', '/me/disputes', { rideId: own.id, category: 'other', message: 'Doublon' }, Epax.accessToken));
+  ok(eDup && eDup.status === 400, 'une seule contestation ouverte par course');
+  await call('PATCH', '/auth/me', { pushToken: `driver-app-${sfx}` }, E.accessToken);
+  await call('PATCH', '/auth/me', { pushToken: `client-app-${sfx}` }, Epax.accessToken);
+  const tokens = sql(`select "pushToken" || '|' || coalesce("passengerPushToken", '') from users where id = '${E.user.id}'`);
+  ok(tokens === `driver-app-${sfx}|client-app-${sfx}`, 'un jeton de notification par app : les offres restent dans l’app chauffeur');
+  const eLink = await fails(() => call('PATCH', `/admin/tenants/${t.id}`, { branding: { ...t.branding, driverAppUrl: 'https://play.google.com@exemple.invalid/app' } }, admin));
+  ok(eLink && code(eLink) === 'HTTPS_REQUIRED', 'lien de l’app chauffeur : https sans identifiant caché');
   E.s.close();
 
   // ================================================================ réglages de la console

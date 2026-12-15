@@ -154,14 +154,15 @@ export class RidesService {
    * Carte du passager avant la commande : voitures libres autour de lui et délai par catégorie.
    * Positions arrondies à ~100 m, sans identifiant : on montre l'offre, pas des chauffeurs précis.
    */
-  async nearbyCars(user: AuthUser, lat: number, lng: number) {
+  async nearbyCars(user: AuthUser, lat: number, lng: number, service = 'ride') {
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw new BadRequestException('Position invalide');
+    if (!['ride', 'delivery', 'moving', 'freight'].includes(service)) throw new BadRequestException('Service inconnu');
     // une ville desservie par la marque seulement ; même réponse pour toute la case (~1 km) pendant 10 s
     const city = await this.pricing.cityFor(user.tenantId!, lat, lng);
-    const cell = `nearby:${user.tenantId}:${Math.round(lat / NEARBY_CELL_DEG)}:${Math.round(lng / NEARBY_CELL_DEG)}`;
+    const cell = `nearby:${user.tenantId}:${service}:${Math.round(lat / NEARBY_CELL_DEG)}:${Math.round(lng / NEARBY_CELL_DEG)}`;
     const cached = await this.redis.get(cell);
     if (cached) return JSON.parse(cached) as unknown;
-    const codes = await this.pricing.activeClassCodes(user.tenantId!, city.id);
+    const codes = await this.pricing.activeClassCodes(user.tenantId!, city.id, service);
     const near = await this.nearbySummary(user.tenantId!, codes, lat, lng);
     const cars: { lat: number; lng: number; heading: number; vehicleClassCode: string }[] = [];
     const seen = new Set<string>();
@@ -328,7 +329,8 @@ export class RidesService {
   async launchSearch(ride: Ride) {
     if (ride.pricingMode === 'offer') await this.dispatch.broadcast(ride.id);
     // un client qui annule souvent après l'acceptation voit sa recherche démarrer un peu plus tard
-    else await this.dispatch.start(ride.id, (await this.reliability(ride.passengerId)).searchDelayMs);
+    // (sans calcul possible, la recherche part tout de suite : jamais de course créée sans recherche)
+    else await this.dispatch.start(ride.id, await this.reliability(ride.passengerId).then((r) => r.searchDelayMs, () => 0));
   }
 
   /**
@@ -501,7 +503,7 @@ export class RidesService {
   private async afterAccepted(ride: Ride) {
     await this.broadcast(ride);
     const passenger = await this.users.findOneBy({ id: ride.passengerId });
-    await this.notifications.push(passenger?.pushToken, 'Chauffeur trouvé', 'Votre chauffeur est en route', { rideId: ride.id });
+    await this.notifications.push(passenger?.passengerPushToken ?? passenger?.pushToken, 'Chauffeur trouvé', 'Votre chauffeur est en route', { rideId: ride.id });
     const driver = await this.drivers.findOne({ where: { id: ride.driverId! }, relations: { user: true } });
     const tenant = await this.tenants.byId(ride.tenantId);
     const app = tenant.branding.appName;
@@ -555,7 +557,7 @@ export class RidesService {
     const pos = await this.locations.position(ride.driverId!);
     if (pos && haversineMeters(pos.lat, pos.lng, ride.pickupLat, ride.pickupLng) <= 500) await this.redis.set(`arrivednear:${ride.id}`, '1', 'EX', 6 * 3600);
     const passenger = await this.users.findOneBy({ id: ride.passengerId });
-    await this.notifications.push(passenger?.pushToken, 'Votre chauffeur est arrivé', 'Ouvrez l’app pour voir votre code de démarrage', { rideId });
+    await this.notifications.push(passenger?.passengerPushToken ?? passenger?.pushToken, 'Votre chauffeur est arrivé', 'Ouvrez l’app pour voir votre code de démarrage', { rideId });
     return this.view(rideId, user);
   }
 
@@ -759,8 +761,9 @@ export class RidesService {
     // push au destinataire (son app peut être en arrière-plan)
     const toUserId = role === 'passenger' ? (ride.driverId ? (await this.drivers.findOneBy({ id: ride.driverId }))?.userId : undefined) : ride.passengerId;
     if (toUserId) {
-      const to = await this.users.findOne({ where: { id: toUserId }, select: ['id', 'pushToken'] });
-      await this.notifications.push(to?.pushToken, role === 'passenger' ? 'Message du passager' : 'Message du chauffeur', 'Nouveau message : ouvrez l’app pour le lire', { rideId, type: 'chat' });
+      const to = await this.users.findOne({ where: { id: toUserId }, select: ['id', 'pushToken', 'passengerPushToken'] });
+      // message pour le client : dans son app client, même s'il est aussi chauffeur
+      await this.notifications.push(toUserId === ride.passengerId ? (to?.passengerPushToken ?? to?.pushToken) : to?.pushToken, role === 'passenger' ? 'Message du passager' : 'Message du chauffeur', 'Nouveau message : ouvrez l’app pour le lire', { rideId, type: 'chat' });
     }
     this.rt.toUser(ride.passengerId, 'chat:message', msg);
     if (ride.driverId) this.rt.toDriver(ride.driverId, 'chat:message', msg);
@@ -1135,14 +1138,15 @@ export class RidesService {
     if (!TRANSITIONS[ride.status]?.includes(to)) {
       throw new BadRequestException(`Action impossible : course « ${ride.status} »`);
     }
-    const res = await this.rides.update({ id: ride.id, status: ride.status }, { ...patch, status: to } as any);
+    // heure d'annulation écrite avec le statut : jamais d'annulation sans heure (calcul de la fiabilité)
+    const cancelledAt = to.startsWith('cancelled') ? new Date() : undefined;
+    const res = await this.rides.update({ id: ride.id, status: ride.status }, { ...patch, status: to, ...(cancelledAt && { cancelledAt }) } as any);
     if (!res.affected) throw new ConflictException('La course a changé entre-temps, réessayez');
     Object.assign(ride, patch, { status: to });
     // course terminée ou annulée : la fiabilité du client est recalculée à sa prochaine commande
     if (to.startsWith('cancelled') || to === RideStatus.COMPLETED) await this.redis.del(`prel:${ride.passengerId}`);
     if (to.startsWith('cancelled')) {
-      ride.cancelledAt = new Date();
-      await this.rides.update({ id: ride.id }, { cancelledAt: ride.cancelledAt });
+      ride.cancelledAt = cancelledAt;
       if (ride.status === RideStatus.CANCELLED_BY_PASSENGER || to === RideStatus.CANCELLED_BY_ADMIN) await this.dispatch.stop(ride);
     }
     if (to.startsWith('cancelled') || to === RideStatus.NO_DRIVER) await this.afterTerminal(ride);

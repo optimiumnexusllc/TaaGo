@@ -79,7 +79,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final p = _pickup?.point;
     if (p == null || _rideOpen) return;
     try {
-      final r = await Api.I.get('/rides/nearby?lat=${p.latitude}&lng=${p.longitude}');
+      // délai et voitures du service choisi (pas de camion pour la tuile « Course »)
+      final service = _service == 'delivery' || _service == 'moving' || _service == 'freight' ? _service : 'ride';
+      final r = await Api.I.get('/rides/nearby?lat=${p.latitude}&lng=${p.longitude}&service=$service');
       final etas = ((r['classes'] as List?) ?? const []).map((e) => (e as Map)['etaMin']).whereType<num>().map((e) => e.toInt()).toList()..sort();
       if (mounted) {
         setState(() {
@@ -87,7 +89,10 @@ class _HomeScreenState extends State<HomeScreen> {
           _etaMin = etas.isEmpty ? null : etas.first;
         });
       }
-    } catch (_) {/* réseau : on garde la dernière carte */}
+    } catch (_) {
+      // hors zone ou réseau : pas de délai affiché plutôt qu'un délai faux
+      if (mounted) setState(() { _cars = []; _etaMin = null; });
+    }
   }
 
   Future<void> _loadOffers() async {
@@ -167,6 +172,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _setPoint(Place p) {
+    final pickupChanged = _tapMode == _Tap.pickup;
     setState(() {
       switch (_tapMode) {
         case _Tap.pickup:
@@ -179,6 +185,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _tapMode = _Tap.dropoff;
       _quotes = null;
     });
+    if (pickupChanged) _loadCars();
     if (_pickup != null && _dropoff != null) _quote();
   }
 
@@ -213,6 +220,7 @@ class _HomeScreenState extends State<HomeScreen> {
     } else {
       setState(() { _service = s; _cargo = null; });
     }
+    _loadCars(); // voitures et délai du service choisi
     if (_pickup != null && _dropoff != null) _quote();
   }
 
@@ -306,7 +314,10 @@ class _HomeScreenState extends State<HomeScreen> {
     _rideOpen = true;
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => RideScreen(config: c, initial: r)));
     _rideOpen = false;
-    if (mounted) _reset();
+    if (mounted) {
+      _reset();
+      _loadCars();
+    }
   }
 
   // ---------------------------------------------------------------- options
@@ -429,6 +440,11 @@ class _HomeScreenState extends State<HomeScreen> {
               ? [Polyline(points: [_pickup!.point, ..._stops.map((s) => s.point), _dropoff!.point], color: b.primary, strokeWidth: 4)]
               : [],
         ),
+        // panneau d'abord, rangée du haut ensuite : le bouton « Mon compte » reste toujours au-dessus
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: ConstrainedBox(constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .62), child: _sheet()),
+        ),
         SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(12),
@@ -460,7 +476,6 @@ class _HomeScreenState extends State<HomeScreen> {
             ]),
           ),
         ),
-        Align(alignment: Alignment.bottomCenter, child: _sheet()),
       ]),
     );
   }
@@ -484,7 +499,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 accent: b.primary,
                 selected: _service,
                 tiles: [
-                  ServiceTileData('ride', 'Course', Icons.local_taxi, subtitle: _etaMin == null ? 'Commander' : 'à partir de $_etaMin min'),
+                  ServiceTileData('ride', 'Course', Icons.local_taxi, subtitle: _etaMin == null || _service != 'ride' ? 'Commander' : 'à partir de $_etaMin min'),
                   if (f.delivery) const ServiceTileData('delivery', 'Livraison', Icons.inventory_2, subtitle: 'Colis en ville'),
                   if (f.moving) const ServiceTileData('moving', 'Déménagement', Icons.chair_alt),
                   if (f.freight) const ServiceTileData('freight', 'Fret', Icons.local_shipping),
@@ -521,19 +536,32 @@ class _HomeScreenState extends State<HomeScreen> {
                     ])
                   : null,
             ),
-            // favoris puis destinations fréquentes à cette heure-ci, comme une liste de lieux récents
-            if (_dropoff == null)
-              for (final p in [..._places.take(3), ..._frequent.take(3)].take(4))
-                PlaceRow(
-                  icon: p['kind'] == 'home' ? Icons.home : p['kind'] == 'work' ? Icons.work : p.containsKey('score') ? Icons.history : Icons.star,
-                  title: p.containsKey('score') ? '${p['address'] ?? ''}'.split(',').first : '${p['label']}',
-                  subtitle: p.containsKey('score') ? '${p['address'] ?? ''}' : '${p['address'] ?? ''}',
-                  onTap: () {
-                    final label = p.containsKey('score') ? '${p['address'] ?? ''}'.split(',').first : '${p['label']}';
-                    _tapMode = _Tap.dropoff;
-                    _setPoint(Place(label, LatLng((p['lat'] as num).toDouble(), (p['lng'] as num).toDouble())));
-                  },
-                ),
+            // favoris puis destinations fréquentes à cette heure-ci, comme une liste de lieux récents ;
+            // au-delà (petit écran : 2 lignes, sinon 3), les autres lieux en rangée défilante
+            if (_dropoff == null) ...(() {
+              final all = [..._places, ..._frequent];
+              final rows = MediaQuery.sizeOf(context).height < 700 ? 2 : 3;
+              Place placeOf(Map<String, dynamic> p) => Place(
+                    p.containsKey('score') ? '${p['address'] ?? ''}'.split(',').first : '${p['label']}',
+                    LatLng((p['lat'] as num).toDouble(), (p['lng'] as num).toDouble()),
+                  );
+              IconData iconOf(Map<String, dynamic> p) => p['kind'] == 'home' ? Icons.home : p['kind'] == 'work' ? Icons.work : p.containsKey('score') ? Icons.history : Icons.star;
+              void go(Map<String, dynamic> p) { _tapMode = _Tap.dropoff; _setPoint(placeOf(p)); }
+              return <Widget>[
+                for (final p in all.take(rows)) PlaceRow(icon: iconOf(p), title: placeOf(p).label, subtitle: '${p['address'] ?? ''}', onTap: () => go(p)),
+                if (all.length > rows)
+                  SizedBox(
+                    height: 40,
+                    child: ListView(scrollDirection: Axis.horizontal, children: [
+                      for (final p in all.skip(rows))
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ActionChip(avatar: Icon(iconOf(p), size: 18), label: Text(placeOf(p).label, overflow: TextOverflow.ellipsis), onPressed: () => go(p)),
+                        ),
+                    ]),
+                  ),
+              ];
+            })(),
             if (_busy && _quotes == null) const Padding(padding: EdgeInsets.all(12), child: Column(children: [Shimmer(height: 84), SizedBox(height: 10), Shimmer(height: 52)])),
             AnimatedSize(
               duration: const Duration(milliseconds: 400),

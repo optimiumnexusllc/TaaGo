@@ -46,7 +46,7 @@ class AccountView extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Text(display.isEmpty ? 'Complétez votre profil' : display, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+              Flexible(child: Text(display.isEmpty ? 'Complétez votre profil' : display, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900))),
               const SizedBox(width: 4),
               const Icon(Icons.chevron_right, color: Palette.muted),
             ]),
@@ -56,11 +56,12 @@ class AccountView extends StatelessWidget {
       ),
       const SizedBox(height: 8),
       // ---- raccourcis
-      Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
-        _Shortcut(icon: Icons.history, label: 'Historique', onTap: () => onOpen('history')),
-        _Shortcut(icon: Icons.support_agent, label: 'Assistance', onTap: () => onOpen('support')),
-        _Shortcut(icon: Icons.apps, label: 'Services', onTap: () => onOpen('services')),
-        _Shortcut(icon: Icons.settings, label: 'Profil', onTap: () => onOpen('profile')),
+      // libellés traduits (tr) comme dans l'ancien menu ; chaque raccourci prend un quart de la largeur
+      Row(children: [
+        Expanded(child: _Shortcut(icon: Icons.history, label: tr('history'), onTap: () => onOpen('history'))),
+        Expanded(child: _Shortcut(icon: Icons.support_agent, label: tr('support'), onTap: () => onOpen('support'))),
+        Expanded(child: _Shortcut(icon: Icons.apps, label: 'Services', onTap: () => onOpen('services'))),
+        Expanded(child: _Shortcut(icon: Icons.settings, label: tr('profile'), onTap: () => onOpen('profile'))),
       ]),
       const SizedBox(height: 16),
       _Group(children: [
@@ -77,7 +78,7 @@ class AccountView extends StatelessWidget {
       const SizedBox(height: 12),
       _Group(children: [
         _Item(icon: Icons.info_outline, title: 'Informations', subtitle: 'Conditions, confidentialité, compte', onTap: () => onOpen('about')),
-        _Item(icon: Icons.logout, title: 'Se déconnecter', onTap: () => onOpen('logout')),
+        _Item(icon: Icons.logout, title: tr('logout'), onTap: () => onOpen('logout')),
       ]),
     ]);
   }
@@ -95,8 +96,8 @@ class _Shortcut extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(40),
           onTap: onTap,
-          child: SizedBox(
-            width: 78,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
             child: Column(children: [
               Container(
                 width: 58,

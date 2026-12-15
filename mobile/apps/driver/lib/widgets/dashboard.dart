@@ -28,14 +28,14 @@ class DriverDashboard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = priorityPoints;
     final pColor = p == null ? Palette.muted : p > 0 ? Palette.ok : p < 0 ? Palette.danger : Palette.ink;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-      decoration: BoxDecoration(
-        color: Palette.surface.withValues(alpha: .94),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: online ? branding.primary.withValues(alpha: .6) : Palette.line),
-      ),
-      child: Row(children: [
+    // Material (et non un simple fond) : l'effet du toucher reste visible
+    return Material(
+      color: Palette.surface.withValues(alpha: .94),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: BorderSide(color: online ? branding.primary.withValues(alpha: .6) : Palette.line)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        child: Row(children: [
         _Stat(
           icon: Icons.bolt,
           color: pColor,
@@ -47,7 +47,8 @@ class DriverDashboard extends StatelessWidget {
         _Stat(icon: Icons.payments, color: branding.primary, value: formatMoney(todayEarnings, currency), label: 'Gagné aujourd’hui', onTap: onEarnings, flex: 2),
         const _Sep(),
         _Stat(icon: Icons.local_taxi, color: Palette.ink, value: '$todayRides', label: todayRides > 1 ? 'Courses' : 'Course', onTap: onEarnings),
-      ]),
+        ]),
+      ),
     );
   }
 }
