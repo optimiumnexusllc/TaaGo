@@ -106,7 +106,7 @@ class _Shortcut extends StatelessWidget {
                 child: Icon(icon, size: 26),
               ),
               const SizedBox(height: 6),
-              Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
             ]),
           ),
         ),

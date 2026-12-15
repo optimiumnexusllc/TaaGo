@@ -65,22 +65,19 @@ class _BigTile extends StatelessWidget {
           child: InkWell(
             borderRadius: BorderRadius.circular(20),
             onTap: onTap,
+            // icône en haut, texte sur toute la largeur dessous : « à partir de 4 min » reste lisible
             child: Padding(
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-              child: Row(children: [
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(color: accent.withValues(alpha: .16), borderRadius: BorderRadius.circular(14)),
-                  child: Icon(data.icon, color: accent, size: 26),
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(color: accent.withValues(alpha: .16), borderRadius: BorderRadius.circular(12)),
+                  child: Icon(data.icon, color: accent, size: 24),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                    Text(data.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                    if (data.subtitle != null) Text(data.subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Palette.muted, fontSize: 12.5)),
-                  ]),
-                ),
+                const SizedBox(height: 8),
+                Text(data.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                Text(data.subtitle ?? ' ', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Palette.muted, fontSize: 12.5)),
               ]),
             ),
           ),
@@ -101,7 +98,7 @@ class _SmallTile extends StatelessWidget {
         selected: selected,
         label: data.label,
         child: SizedBox(
-          width: 82,
+          width: 88,
           child: InkWell(
             borderRadius: BorderRadius.circular(18),
             onTap: onTap,
@@ -117,7 +114,8 @@ class _SmallTile extends StatelessWidget {
                 child: Icon(data.icon, color: selected ? accent : Palette.ink, size: 26),
               ),
               const SizedBox(height: 6),
-              Text(data.label, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+              // le libellé rétrécit plutôt que d'être coupé (« Déménagement »)
+              FittedBox(fit: BoxFit.scaleDown, child: Text(data.label, maxLines: 1, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600))),
             ]),
           ),
         ),
