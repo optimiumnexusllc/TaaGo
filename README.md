@@ -395,7 +395,7 @@ Plus rien n'attend l'équipe dans le cas normal : l'argent et les récompenses p
 
 ## Applications mobiles : client et chauffeur
 
-Comme chez Yango, il y a **deux applications** : l'app client, légère, pour commander ; l'app chauffeur, avec le GPS en continu, pour travailler. **Un même numéro sert dans les deux** : un chauffeur peut commander comme client (jamais sa propre course), chaque app garde son rôle et ses notifications.
+Charte **claire** : fonds blancs et gris très clairs, texte foncé, couleurs de la marque en accent, carte en couleurs (CARTO Voyager) lisible en plein soleil ; l'écran de démarrage reste foncé. Comme chez Yango, il y a **deux applications** : l'app client, légère, pour commander ; l'app chauffeur, avec le GPS en continu, pour travailler. **Un même numéro sert dans les deux** : un chauffeur peut commander comme client (jamais sa propre course), chaque app garde son rôle et ses notifications.
 
 | Accueil client | Mon compte | Travaillez comme chauffeur | Bandeau chauffeur |
 |---|---|---|---|

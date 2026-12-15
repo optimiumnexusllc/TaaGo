@@ -19,12 +19,13 @@ class BrandMap extends StatelessWidget {
   final List<CircleMarker> circles;
   final void Function(TapPosition, LatLng)? onTap;
   final bool dark;
-  const BrandMap({super.key, this.controller, required this.center, this.zoom = 14, this.markers = const [], this.lines = const [], this.circles = const [], this.onTap, this.dark = true});
+  const BrandMap({super.key, this.controller, required this.center, this.zoom = 14, this.markers = const [], this.lines = const [], this.circles = const [], this.onTap, this.dark = false});
 
   @override
   Widget build(BuildContext context) {
     var url = Api.I.config?.mapTilesUrl ?? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
-    if (!dark) url = url.replaceAll('dark_all', 'light_all');
+    // carte claire et colorée (CARTO Voyager), lisible en plein soleil
+    if (!dark) url = url.replaceAll('dark_all', 'rastertiles/voyager');
     final carto = url.contains('cartocdn');
     return FlutterMap(
       mapController: controller,

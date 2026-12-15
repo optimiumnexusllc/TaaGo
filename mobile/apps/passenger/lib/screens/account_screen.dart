@@ -102,7 +102,7 @@ class _Shortcut extends StatelessWidget {
               Container(
                 width: 58,
                 height: 58,
-                decoration: BoxDecoration(color: Palette.night2, shape: BoxShape.circle, border: Border.all(color: Palette.line)),
+                decoration: BoxDecoration(color: Palette.surface, shape: BoxShape.circle, border: Border.all(color: Palette.line)),
                 child: Icon(icon, size: 26),
               ),
               const SizedBox(height: 6),
@@ -119,7 +119,8 @@ class _Group extends StatelessWidget {
   @override
   // Material (et non un simple fond) : l'effet du toucher des rubriques reste visible
   Widget build(BuildContext context) => Material(
-        color: Palette.night2,
+        // cartes blanches sur le fond gris clair de la page
+        color: Palette.surface,
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: const BorderSide(color: Palette.line)),
         child: Column(children: [

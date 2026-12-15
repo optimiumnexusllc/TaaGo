@@ -150,7 +150,8 @@ class WhereToBar extends StatelessWidget {
                   width: 34,
                   height: 34,
                   decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
-                  child: const Icon(Icons.arrow_forward, color: Colors.black, size: 20),
+                  // flèche foncée sur une couleur claire, blanche sur une couleur foncée
+                  child: Icon(Icons.arrow_forward, color: accent.computeLuminance() > .45 ? Palette.deep : Colors.white, size: 20),
                 ),
               ]),
             ),
