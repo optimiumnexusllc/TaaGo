@@ -16,7 +16,7 @@ Les skills du dossier `.claude/skills/` encadrent le travail fait avec Claude. C
 
 ## Appels à candidatures et cahiers des charges
 
-Chaque expert a son appel à candidatures et son cahier des charges, communs à TaaGo et Hanyago. Ces documents sont privés : partagez-les depuis Claude avant de les diffuser.
+Chaque expert a son appel à candidatures et son cahier des charges, communs à TaaGo et Sonda. Ces documents sont privés : partagez-les depuis Claude avant de les diffuser.
 
 | Expert | Document |
 |---|---|

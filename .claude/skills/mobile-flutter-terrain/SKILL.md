@@ -1,6 +1,6 @@
 ---
 name: mobile-flutter-terrain
-description: À lire avant de modifier les apps Flutter passager ou chauffeur de TaaGo / Hanyago (mobile/apps/passenger, mobile/apps/driver) : contraintes du terrain (Android d'entrée de gamme, données chères, réseau instable), robustesse, partage de liens, textes.
+description: À lire avant de modifier les apps Flutter passager ou chauffeur de TaaGo / Sonda (mobile/apps/passenger, mobile/apps/driver) : contraintes du terrain (Android d'entrée de gamme, données chères, réseau instable), robustesse, partage de liens, textes.
 ---
 
 # Apps mobiles pour le terrain
