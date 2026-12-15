@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:taago_core/taago_core.dart';
 
 import '../freight_tracker.dart';
+import 'partner_tools_screen.dart';
 
 /// Services chauffeur de la version 9 : bourse de fret (avec suivi hors réseau), départs de
 /// sotrama / taxi collectif et contrôle des billets, transport scolaire, tontine, location-vente,
@@ -18,7 +19,9 @@ class MoreScreen extends StatelessWidget {
       (f.lines, Icons.airport_shuttle, 'Départs et billets', 'Sotrama, taxi collectif, cars : contrôle des billets', () => DriverDeparturesScreen(config: config)),
       (f.school, Icons.school, 'Transport scolaire', 'Enfants du jour : montée et arrivée notifiées aux parents', () => DriverSchoolScreen(config: config)),
       (f.driverFinance, Icons.groups, 'Tontine', 'Épargnez entre chauffeurs, à tour de rôle', () => TontinesScreen(config: config)),
+      (true, Icons.garage, 'Mon parc', 'Rejoindre le parc de votre gérant avec son code', () => const MyFleetScreen()),
       (f.driverFinance, Icons.two_wheeler, 'Location-vente', 'Votre véhicule, payé jour après jour', () => LeasesScreen(config: config)),
+      (f.driverFinance, Icons.storefront, 'Acheter un véhicule', 'Offres de location-vente des vendeurs partenaires', () => VehicleOffersScreen(config: config)),
       (f.driverFinance, Icons.volunteer_activism, 'Partage des bénéfices', 'Votre part en tant que chauffeur associé', () => ProfitSharesScreen(config: config)),
     ];
     return Scaffold(

@@ -15,6 +15,7 @@ import { FilesService } from '../files/files.service';
 import { METHOD_LABELS } from '../payments/catalog';
 import { PaymentsService } from '../payments/payments.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { PartnerToolsService } from '../partners/partner-tools.service';
 import { recipientKey } from './ride-extensions.service';
 import { RidesService } from '../rides/rides.service';
 import { TenantsService } from '../tenants/tenants.service';
@@ -42,6 +43,7 @@ export class AccessService {
     private readonly notifications: NotificationsService,
     private readonly files: FilesService,
     private readonly payments: PaymentsService,
+    private readonly partnerTools: PartnerToolsService,
   ) {}
 
   /** Passerelle protégée par un secret partagé (USSD_WEBHOOK_SECRET) */
@@ -229,6 +231,24 @@ export class AccessService {
     const tenant = await this.tenants.bySlug(slug);
     const from = String(body.from ?? '');
     const reply = (t: string) => this.notifications.sendSms(from, `${tenant.branding.appName} : ${t}`).catch(() => undefined);
+    // STOP d'une entreprise démarchée : plus d'invitation, sans créer de compte.
+    // Sans course en cours seulement : sinon STOP garde son sens « annuler la course ».
+    // « STOP », « stop. », « Stop svp » : premier mot seulement
+    if (normalize(String(body.text ?? '').trim()).split(' ')[0] === 'stop') {
+      const phone = (() => {
+        try {
+          return normalizePhone(from, tenant.phonePrefix);
+        } catch {
+          return null;
+        }
+      })();
+      // l'opposition est toujours enregistrée ; avec une course en cours, STOP l'annule aussi (plus bas)
+      const optedOut = phone ? await this.partnerTools.optOutPhone(tenant.id, phone) : false;
+      if (optedOut && !(await this.partnerTools.hasActiveRide(tenant.id, phone!))) {
+        await reply('vous ne recevrez plus nos invitations.');
+        return { ok: true, optOut: true };
+      }
+    }
     if (!TenantsService.features(tenant).ussd) return { ok: false };
     let user: User;
     try {

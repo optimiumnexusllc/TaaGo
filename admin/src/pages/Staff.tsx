@@ -6,7 +6,7 @@ import { Field, Modal, Page, useLoad } from '../components/ui';
 import { useApp } from '../store';
 
 export default function Staff() {
-  const { tenantId, isSuper } = useApp();
+  const { tenantId, isSuper, user } = useApp();
   const staff = useLoad(async () => {
     const roles = ['admin', 'support', 'fleet_manager', ...(isSuper ? ['superadmin'] : [])];
     const lists = await Promise.all(roles.map((role) => api('/admin/users', { query: { tenantId: role === 'superadmin' ? undefined : tenantId, role } })));
@@ -31,7 +31,7 @@ export default function Staff() {
         <div className="card">
           <h2>Parcs partenaires (flottes)</h2>
           <table><tbody>{fleets.data?.map((f: any) => (
-            <tr key={f.id}><td>{f.name}</td><td>{f.phone}</td><td>{f.shareBps / 100} % du gain chauffeur</td><td><button onClick={() => setFleet({ ...f })}>Modifier</button></td></tr>
+            <tr key={f.id}><td>{f.name}</td><td>{f.phone}</td><td>{f.shareBps / 100} % du gain chauffeur</td><td title="Code à saisir par les chauffeurs dans l’app (Mon parc)"><code>{f.inviteCode ?? '—'}</code></td><td><div className="row"><button onClick={() => setFleet({ ...f })}>Modifier</button>{user?.role !== 'support' && <button onClick={async () => { if (!confirm(`Nouveau code pour « ${f.name} » ? L’ancien ne marchera plus.`)) return; try { await api(`/admin/fleets/${f.id}/invite-code`, { method: 'POST' }); fleets.reload(); } catch (e: any) { alert(e.message); } }}>Nouveau code</button>}</div></td></tr>
           ))}</tbody></table>
           {fleets.data && !fleets.data.length && <p className="muted">Aucun parc. Un parc possède plusieurs véhicules et touche une part des gains de ses chauffeurs.</p>}
         </div>

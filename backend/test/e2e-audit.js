@@ -64,6 +64,15 @@ const waitFor = (s, ev, ms = 20000) => new Promise((res, rej) => { const t = set
     ok(e && e.status === 403, 'départ de car d’une autre marque : annulation refusée');
   }
 
+  // outils partenaires : code de parc et prospects d'une autre marque
+  const auditFleet = await call('POST', '/admin/fleets', { name: `Parc audit ${sfx}`, tenantId: ml.id }, superadmin);
+  e = await fails(() => call('POST', `/admin/fleets/${auditFleet.id}/invite-code`, null, otherAdmin));
+  ok(e && e.status === 403, 'code d’invitation du parc d’une autre marque : renouvellement refusé');
+  await call('POST', '/admin/prospects/import', { items: [{ kind: 'merchant', businessName: `Prospect audit ${sfx}`, phone: local(P[0] + '9') }] }, mlAdmin);
+  const auditProspect = (await call('GET', `/admin/prospects?q=${encodeURIComponent('audit ' + sfx)}`, null, mlAdmin)).items[0];
+  e = await fails(() => call('DELETE', `/admin/prospects/${auditProspect.id}`, null, otherAdmin));
+  ok(e && e.status === 403, 'prospect d’une autre marque : suppression refusée');
+
   // ---------- chauffeur, retraits
   const d = await login(local(P[0] + '1'), 'driver');
   await call('PATCH', '/driver/me', { firstName: 'Audit', vehicleClassCodes: ['moto'], vehicleMake: 'Haojue', vehicleModel: 'HJ', vehiclePlate: `AD-${sfx}`, licenseNumber: `AD-${sfx}`, licenseCategory: 'A,B', payoutPhone: local(P[0] + '1'), payoutMethod: ml.paymentProviders.find((p) => p.enabled && p.method !== 'cash').method }, d.accessToken);

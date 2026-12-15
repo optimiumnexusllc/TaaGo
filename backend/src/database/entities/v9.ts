@@ -333,6 +333,9 @@ export class LeaseContract {
   @Column({ type: 'date', nullable: true }) lastChargedOn?: string | null;
   /** active | completed | defaulted | cancelled */
   @Column({ default: 'active' }) status!: string;
+  /** Offre du vendeur de véhicules dont vient le contrat (prix repris de l'offre) */
+  @Column({ type: 'uuid', nullable: true }) offerId?: string | null;
+  @Column({ type: 'uuid', nullable: true }) dealerUserId?: string | null;
   @CreateDateColumn({ type: 'timestamptz' }) createdAt!: Date;
 }
 
@@ -402,6 +405,8 @@ export class Line {
   @Column({ length: 30 }) code!: string;
   @Column({ length: 120 }) name!: string;
   @Column({ length: 120, default: '' }) operatorName!: string;
+  /** Compte de l'opérateur (candidature acceptée) : il voit ses lignes et ses départs */
+  @Column({ type: 'uuid', nullable: true }) operatorUserId?: string | null;
   @Column({ length: 80 }) origin!: string;
   @Column({ length: 80 }) destination!: string;
   @Column('jsonb', { default: [] }) stops!: { name: string; lat?: number; lng?: number; minutes?: number }[];

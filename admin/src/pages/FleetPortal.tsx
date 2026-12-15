@@ -19,6 +19,7 @@ interface FleetView {
   readonly name: string;
   readonly shareBps: number;
   readonly walletBalance: number;
+  readonly inviteCode?: string | null;
   readonly drivers: readonly FleetDriver[];
 }
 
@@ -29,16 +30,27 @@ const RATING_DIGITS = 2;
 /** Espace du gestionnaire de parc : ses chauffeurs, leur activité et la part qui revient au parc */
 export default function FleetPortal() {
   const { currency } = useApp();
-  const { data, error } = useLoad(() => api<FleetView[]>('/fleet/me'), []);
+  const { data, error, reload } = useLoad(() => api<FleetView[]>('/fleet/me'), []);
+  const renew = async (f: FleetView) => {
+    if (!confirm('Créer un nouveau code ? L’ancien ne marchera plus (les chauffeurs déjà rattachés restent).')) return;
+    await api(`/fleet/${f.id}/invite-code`, { method: 'POST' }).catch((e) => alert(e.message));
+    reload();
+  };
+  const removeDriver = async (f: FleetView, d: FleetDriver) => {
+    if (!confirm(`Retirer ${d.name} de « ${f.name} » ? Ses courses passées restent comptées.`)) return;
+    await api(`/fleet/${f.id}/drivers/${d.id}`, { method: 'DELETE' }).catch((e) => alert(e.message));
+    reload();
+  };
   return (
-    <Page title="Mon parc" sub="Vos chauffeurs, leur activité de la semaine et la part du parc. Les reversements de cette part sont faits par l’équipe de la marque.">
+    <Page title="Mon parc" sub="Vos chauffeurs, leur activité de la semaine et la part du parc. Donnez votre code à vos chauffeurs : ils le saisissent dans l’app chauffeur (Mon parc). Les reversements de votre part sont faits par l’équipe de la marque.">
       {error && <p className="err">{error}</p>}
       {data?.map((f) => (
         <div className="card" key={f.id} style={{ marginBottom: CARD_GAP }}>
           <h3>{f.name}</h3>
+          <p>Code d’invitation des chauffeurs : <b><code>{f.inviteCode ?? '—'}</code></b> <button onClick={() => renew(f)}>Nouveau code</button></p>
           <p>Part du parc : <b>{(f.shareBps / BPS_PER_PERCENT).toFixed(1)} %</b> du revenu des chauffeurs · disponible : <b>{money(f.walletBalance, currency)}</b></p>
           <table>
-            <thead><tr><th>Chauffeur</th><th>Téléphone</th><th>Véhicule</th><th>Statut</th><th>Courses (7 j)</th><th>Courses (total)</th><th>Note</th></tr></thead>
+            <thead><tr><th>Chauffeur</th><th>Téléphone</th><th>Véhicule</th><th>Statut</th><th>Courses (7 j)</th><th>Courses (total)</th><th>Note</th><th /></tr></thead>
             <tbody>{f.drivers.map((d) => (
               <tr key={d.id}>
                 <td>{d.name} {d.online && <span className="badge ok">en ligne</span>}</td>
@@ -48,10 +60,11 @@ export default function FleetPortal() {
                 <td>{d.ridesThisWeek}</td>
                 <td>{d.completedRides}</td>
                 <td>{d.rating != null ? d.rating.toFixed(RATING_DIGITS) : '—'}</td>
+                <td><button className="danger" onClick={() => removeDriver(f, d)}>Retirer</button></td>
               </tr>
             ))}</tbody>
           </table>
-          {!f.drivers.length && <p className="muted">Aucun chauffeur rattaché : l’équipe de la marque rattache les chauffeurs à votre parc.</p>}
+          {!f.drivers.length && <p className="muted">Aucun chauffeur rattaché : donnez votre code à vos chauffeurs, ils le saisissent dans l’app chauffeur.</p>}
         </div>
       ))}
     </Page>

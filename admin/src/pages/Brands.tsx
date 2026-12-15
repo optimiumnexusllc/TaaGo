@@ -70,6 +70,7 @@ export default function Brands() {
               <Field label="CGU (URL)"><input value={b.termsUrl ?? ''} onChange={(e) => setB('termsUrl', e.target.value)} /></Field>
               <Field label="Confidentialité (URL)"><input value={b.privacyUrl ?? ''} onChange={(e) => setB('privacyUrl', e.target.value)} /></Field>
               <Field label="Télécharger l’app chauffeur (URL https, ouverte par « Travaillez comme chauffeur »)"><input value={b.driverAppUrl ?? ''} onChange={(e) => setB('driverAppUrl', e.target.value)} placeholder="https://play.google.com/store/apps/details?id=…" /></Field>
+              <Field label="Télécharger l’app client (URL https, envoyée dans les invitations des prospects)"><input value={b.passengerAppUrl ?? ''} onChange={(e) => setB('passengerAppUrl', e.target.value)} placeholder="https://play.google.com/store/apps/details?id=…" /></Field>
             </div>
           </div>
           <div className="card">
