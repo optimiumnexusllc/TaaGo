@@ -44,7 +44,8 @@ class DriverDashboard extends StatelessWidget {
           onTap: onPriority,
         ),
         const _Sep(),
-        _Stat(icon: Icons.payments, color: branding.primary, value: formatMoney(todayEarnings, currency), label: 'Gagné aujourd’hui', onTap: onEarnings, flex: 2),
+        // montant en texte foncé (lisible sur blanc), l'icône garde la couleur de la marque
+        _Stat(icon: Icons.payments, color: Palette.ink, iconColor: branding.primary, value: formatMoney(todayEarnings, currency), label: 'Gagné aujourd’hui', onTap: onEarnings, flex: 2),
         const _Sep(),
         _Stat(icon: Icons.local_taxi, color: Palette.ink, value: '$todayRides', label: todayRides > 1 ? 'Courses' : 'Course', onTap: onEarnings),
         ]),
@@ -66,7 +67,9 @@ class _Stat extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
   final int flex;
-  const _Stat({required this.icon, required this.color, required this.value, required this.label, required this.onTap, this.flex = 1});
+  /// Couleur de l'icône quand elle diffère de celle du chiffre
+  final Color? iconColor;
+  const _Stat({required this.icon, required this.color, required this.value, required this.label, required this.onTap, this.flex = 1, this.iconColor});
 
   @override
   Widget build(BuildContext context) => Expanded(
@@ -81,7 +84,7 @@ class _Stat extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  Icon(icon, color: color, size: 18),
+                  Icon(icon, color: iconColor ?? color, size: 18),
                   const SizedBox(width: 4),
                   Flexible(child: Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17, color: color))),
                 ]),
