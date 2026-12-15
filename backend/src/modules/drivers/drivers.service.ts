@@ -15,6 +15,7 @@ import { InjectRedis } from '../geo/redis.provider';
 import Redis from 'ioredis';
 import { DocumentDto, DriverOnboardingDto } from './drivers.dto';
 import { licenseCategoryProblem, onboardingChecklist } from './onboarding';
+import { PRIORITY_SECONDS_PER_POINT, priorityDetail, priorityPoints } from '../dispatch/ranking';
 import { SelfieService } from '../trust/selfie.service';
 
 @Injectable()
@@ -46,6 +47,18 @@ export class DriversService implements OnModuleInit {
     const classes = await this.classes.find({ where: { tenantId: d.tenantId, active: true }, select: ['code', 'name', 'licenseCategories'] });
     const features = TenantsService.features(await this.tenants.byId(d.tenantId));
     return onboardingChecklist(d, classes, { licenseCheck: features.licenseCheck, firstName: d.user?.firstName });
+  }
+
+  /** Points de priorité du chauffeur, détaillés comme dans l'app (même calcul que la recherche de chauffeurs) */
+  async priority(user: AuthUser) {
+    const d = await this.drivers.findOneOrFail({ where: { id: this.id(user) }, relations: { user: true } });
+    const stats = { ...d, rating: d.user?.rating ?? 5, ratingCount: d.user?.ratingCount ?? 0 };
+    return {
+      points: priorityPoints(stats),
+      secondsPerPoint: PRIORITY_SECONDS_PER_POINT,
+      items: priorityDetail(stats),
+      rule: 'La course va au chauffeur qui arrivera le plus vite chez le client. Chaque point de priorité vous donne 15 secondes d’avance sur un chauffeur proche.',
+    };
   }
 
   me(user: AuthUser) {

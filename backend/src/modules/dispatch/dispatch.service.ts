@@ -2,7 +2,7 @@ import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import Redis from 'ioredis';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { haversineMeters } from '../../common/geo';
 import { City, Driver, Ride, RideStatus, Tenant, User } from '../../database/entities';
 import { DriverLocationsService } from '../geo/driver-locations.service';
@@ -10,6 +10,8 @@ import { InjectRedis } from '../geo/redis.provider';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PartnersService } from '../partners/partners.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { TenantsService } from '../tenants/tenants.service';
+import { CHAIN_MAX_LINK_M, CHAIN_MAX_REMAINING_M, CHAIN_SEARCH_KM, DROPOFF_OVERHEAD_S, etaSeconds, priorityPoints, rankScore, wrongWayPenalty } from './ranking';
 
 /**
  * Attribution des courses : offre séquentielle au chauffeur disponible le plus proche
@@ -21,6 +23,44 @@ import { RealtimeGateway } from '../realtime/realtime.gateway';
  * Note d'échelle : les minuteurs sont en mémoire du processus. Pour plusieurs
  * instances API, passez-les dans une file (BullMQ) — l'état, lui, est déjà dans Redis.
  */
+/**
+ * Acceptation, en une seule opération Redis : si le chauffeur a toujours une course active (autre que
+ * celle-ci), la nouvelle devient sa « course suivante » ; sinon elle devient sa course active et il est
+ * marqué occupé. Couvre le cas où il termine sa course pendant que l'offre en chaîne est ouverte.
+ * KEYS : drvride, drvnext, busy ; ARGV : rideId, ttl, driverId. Renvoie 1 (suivante), 0 (active), -1 (déjà une suivante).
+ */
+const ACCEPT_LUA = `local cur = redis.call('GET', KEYS[1])
+if cur and cur ~= ARGV[1] then
+  if redis.call('EXISTS', KEYS[2]) == 1 then return -1 end
+  redis.call('SET', KEYS[2], ARGV[1], 'EX', ARGV[2])
+  return 1
+end
+redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
+redis.call('SADD', KEYS[3], ARGV[3])
+return 0`;
+
+/**
+ * Fin (terminée / annulée) d'une course du chauffeur, en une seule opération Redis :
+ * course suivante annulée → on l'oublie ; course active finie avec une suivante → la suivante devient active ;
+ * course active finie sans suivante → le chauffeur est libéré. KEYS : drvride, drvnext, busy ; ARGV : rideId, ttl, driverId.
+ * Renvoie 'next-gone', 'free', 'other' (rien à faire) ou l'identifiant de la course promue.
+ */
+const RELEASE_LUA = `local nxt = redis.call('GET', KEYS[2])
+if nxt == ARGV[1] then redis.call('DEL', KEYS[2]) return 'next-gone' end
+local cur = redis.call('GET', KEYS[1])
+if cur and cur ~= ARGV[1] then return 'other' end
+if nxt then
+  redis.call('SET', KEYS[1], nxt, 'EX', ARGV[2])
+  redis.call('DEL', KEYS[2])
+  return nxt
+end
+redis.call('DEL', KEYS[1])
+redis.call('SREM', KEYS[3], ARGV[3])
+return 'free'`;
+
+/** Durée de vie des clés de course d'un chauffeur (6 h) */
+const DRIVER_RIDE_TTL_S = 6 * 3600;
+
 @Injectable()
 export class DispatchService implements OnModuleDestroy {
   private readonly log = new Logger('Dispatch');
@@ -122,20 +162,30 @@ export class DispatchService implements OnModuleDestroy {
     // n'est trouvé : hors agglomération, les motos proches peuvent toutes dépasser 125 cm³)
     const seen = new Set<string>();
     for (const radius of rMax > r0 ? [r0, rMax] : [r0]) {
-    const candidates = (await this.locations.nearby(ride.tenantId, ride.vehicleClassCode, ride.pickupLat, ride.pickupLng, radius, tried)).filter((x) => !seen.has(x.driverId));
-    for (const c of candidates) {
-      seen.add(c.driverId);
+    // classement « qui arrivera le plus vite », priorité comprise, chauffeurs presque libres inclus
+    const ranked = await this.rankCandidates(ride, radius, tried, seen);
+    for (const c of ranked) {
+      seen.add(c.driver.id);
       // filtre métier : chauffeur approuvé, en ligne, solde suffisant, destination compatible
-      const d = await this.drivers.findOne({ where: { id: c.driverId } });
-      if (!d || !d.online || d.status !== 'approved') continue;
+      const d = c.driver;
+      if (!d.online || d.status !== 'approved') continue;
       if (d.walletBalance < (await this.minBalance(ride.tenantId))) continue; // dette de commissions trop élevée
-      if (!(await this.matchesDestination(d.id, ride))) continue;
+      if (!c.chained && !(await this.matchesDestination(d.id, ride))) continue;
       if (!(await this.engineAllowed(d, ride))) continue; // moto de 125 cm³ et plus hors agglomération
-      if (!(await this.locations.markBusy(ride.tenantId, d.id))) continue; // déjà pris par une autre offre
       const timeout = this.cfg.get<number>('dispatch.offerTimeoutSeconds')!;
+      if (c.chained) {
+        // chauffeur en course : une seule course suivante à la fois, et une seule offre en chaîne à la fois
+        if (!(await this.redis.set(`chainlock:${d.id}`, rideId, 'EX', timeout + 5, 'NX'))) continue;
+        if (await this.redis.exists(`drvnext:${d.id}`)) { await this.redis.del(`chainlock:${d.id}`); continue; }
+        await this.redis.set(`offerchain:${rideId}`, d.id, 'EX', timeout + 30); // survit à l'offre : jamais confondue avec une offre normale
+      } else {
+        if (!(await this.locations.markBusy(ride.tenantId, d.id))) continue; // déjà pris par une autre offre
+        await this.redis.del(`offerchain:${rideId}`);
+      }
       await this.redis.sadd(`tried:${rideId}`, d.id);
       await this.redis.expire(`tried:${rideId}`, 3600);
       await this.redis.set(`offer:${rideId}`, d.id, 'EX', timeout + 5);
+      await this.redis.set(`offereta:${rideId}`, String(c.etaS), 'EX', timeout + 5);
       await this.drivers.increment({ id: d.id }, 'offersReceived', 1);
       const offer = {
         rideId: ride.id,
@@ -143,6 +193,10 @@ export class DispatchService implements OnModuleDestroy {
         pickup: { lat: ride.pickupLat, lng: ride.pickupLng, address: ride.pickupAddress },
         dropoff: { lat: ride.dropoffLat, lng: ride.dropoffLng, address: ride.dropoffAddress },
         distanceToPickupM: c.distanceM,
+        etaToPickupS: c.etaS,
+        // course suivante : proposée pendant la fin de la course en cours, près de sa destination
+        chained: c.chained,
+        priorityPoints: c.points,
         tripDistanceM: ride.estimatedDistanceM,
         tripDurationS: ride.estimatedDurationS,
         fare: ride.estimatedFare,
@@ -156,8 +210,7 @@ export class DispatchService implements OnModuleDestroy {
         codAmount: ride.codAmount ?? null,
       };
       this.rt.toDriver(d.id, 'ride:offer', offer);
-      const u = await this.users.findOne({ where: { id: d.userId } });
-      await this.notifications.push(u?.pushToken, 'Nouvelle course', 'Une course vous attend : ouvrez l’app pour l’accepter', {
+      await this.notifications.push(d.user?.pushToken, c.chained ? 'Course suivante' : 'Nouvelle course', c.chained ? 'Une course vous attend près de votre destination' : 'Une course vous attend : ouvrez l’app pour l’accepter', {
         rideId: ride.id,
         type: 'ride_offer',
       });
@@ -174,6 +227,70 @@ export class DispatchService implements OnModuleDestroy {
   }
 
   /**
+   * Candidats d'une commande, du meilleur au moins bon. Le score est le temps estimé pour
+   * atteindre le client (route, cap du véhicule), moins l'avance donnée par la priorité du
+   * chauffeur. Un chauffeur qui termine une course tout près peut passer devant un chauffeur
+   * libre plus éloigné (commande en chaîne).
+   */
+  private async rankCandidates(ride: Ride, radiusKm: number, tried: Set<string>, seen: Set<string>) {
+    const speed = this.cfg.get<number>('routing.avgSpeedKmh')!;
+    const free = (await this.locations.nearby(ride.tenantId, ride.vehicleClassCode, ride.pickupLat, ride.pickupLng, radiusKm, tried)).filter((x) => !seen.has(x.driverId));
+    const list: { driverId: string; distanceM: number; etaS: number; penaltyS: number; chained: boolean }[] = free.map((c) => ({
+      driverId: c.driverId,
+      distanceM: c.distanceM,
+      etaS: etaSeconds(c.distanceM, speed),
+      penaltyS: wrongWayPenalty(c, ride.pickupLat, ride.pickupLng, c.distanceM),
+      chained: false,
+    }));
+    if (await this.chainAllowed(ride)) list.push(...(await this.chainCandidates(ride, tried, seen, speed)));
+    if (!list.length) return [];
+    const drivers = await this.drivers.find({ where: { id: In(list.map((c) => c.driverId)) }, relations: { user: true } });
+    const byId = new Map(drivers.map((d) => [d.id, d]));
+    return list
+      .filter((c) => byId.has(c.driverId))
+      .map((c) => {
+        const driver = byId.get(c.driverId)!;
+        const points = priorityPoints({ ...driver, rating: driver.user?.rating ?? 5, ratingCount: driver.user?.ratingCount ?? 0 });
+        return { ...c, driver, points, score: rankScore(c.etaS, points, c.penaltyS) };
+      })
+      .sort((a, b) => a.score - b.score);
+  }
+
+  /** Commandes en chaîne : course classique à prix fixe, option active pour la marque */
+  private async chainAllowed(ride: Ride): Promise<boolean> {
+    if (ride.pricingMode !== 'fixed' || ride.scheduledAt) return false;
+    const t = await this.tenantsRepo.findOne({ where: { id: ride.tenantId } });
+    return !!t && TenantsService.features(t).chainOrders !== false;
+  }
+
+  /** Chauffeurs en course qui déposent leur client près du nouveau : ils enchaîneront */
+  private async chainCandidates(ride: Ride, tried: Set<string>, seen: Set<string>, speed: number) {
+    const busy = await this.locations.nearbyBusy(ride.tenantId, ride.vehicleClassCode, ride.pickupLat, ride.pickupLng, CHAIN_SEARCH_KM, tried);
+    const out: { driverId: string; distanceM: number; etaS: number; penaltyS: number; chained: boolean }[] = [];
+    for (const b of busy) {
+      if (seen.has(b.driverId) || (await this.redis.exists(`drvnext:${b.driverId}`))) continue;
+      const activeId = await this.redis.get(`drvride:${b.driverId}`);
+      if (!activeId || activeId === ride.id) continue;
+      const active = await this.rides.findOne({ where: { id: activeId }, select: ['id', 'status', 'dropoffLat', 'dropoffLng'] });
+      if (active?.status !== RideStatus.IN_PROGRESS) continue;
+      const remaining = haversineMeters(b.lat, b.lng, active.dropoffLat, active.dropoffLng);
+      const link = haversineMeters(active.dropoffLat, active.dropoffLng, ride.pickupLat, ride.pickupLng);
+      if (remaining > CHAIN_MAX_REMAINING_M || link > CHAIN_MAX_LINK_M) continue;
+      out.push({ driverId: b.driverId, distanceM: Math.round(remaining + link), etaS: etaSeconds(remaining + link, speed) + DROPOFF_OVERHEAD_S, penaltyS: 0, chained: true });
+    }
+    return out;
+  }
+
+  /** Libère ce qu'une offre réservait : le chauffeur libre redevient disponible, le chauffeur en course garde sa course */
+  private async releaseOfferLock(tenantId: string, rideId: string, driverId: string): Promise<void> {
+    if ((await this.redis.get(`offerchain:${rideId}`)) === driverId) {
+      await this.redis.del(`chainlock:${driverId}`, `offerchain:${rideId}`);
+      return;
+    }
+    await this.locations.markFree(tenantId, driverId);
+  }
+
+  /**
    * Retire l'offre seulement si elle est toujours au nom de ce chauffeur, en une seule opération
    * Redis : l'acceptation et l'expiration ne peuvent plus réussir toutes les deux.
    */
@@ -185,7 +302,7 @@ export class DispatchService implements OnModuleDestroy {
 
   private async expireOffer(rideId: string, driverId: string) {
     if (!(await this.takeOffer(rideId, driverId))) return; // déjà accepté / refusé
-    await this.locations.markFree((await this.rides.findOneByOrFail({ id: rideId })).tenantId, driverId);
+    await this.releaseOfferLock((await this.rides.findOneByOrFail({ id: rideId })).tenantId, rideId, driverId);
     this.rt.toDriver(driverId, 'ride:offer_expired', { rideId });
     await this.offerNext(rideId);
   }
@@ -299,20 +416,43 @@ export class DispatchService implements OnModuleDestroy {
 
   /** Le chauffeur accepte : retourne true s'il a bien obtenu la course */
   async accept(rideId: string, driverId: string): Promise<boolean> {
+    // lu AVANT de prendre l'offre : temps annoncé pour rejoindre le client
+    const etaS = Number(await this.redis.get(`offereta:${rideId}`)) || 0;
     if (!(await this.takeOffer(rideId, driverId))) return false;
+    const tenantId = (await this.rides.findOneOrFail({ where: { id: rideId }, select: ['id', 'tenantId'] })).tenantId;
+    // course suivante ou course active : décidé d'après l'état réel du chauffeur à cet instant
+    const mode = Number(await this.redis.eval(ACCEPT_LUA, 3, `drvride:${driverId}`, `drvnext:${driverId}`, `busy:${tenantId}`, rideId, DRIVER_RIDE_TTL_S, driverId));
+    await this.redis.del(`chainlock:${driverId}`, `offerchain:${rideId}`);
+    if (mode < 0) {
+      clearTimeout(this.timers.get(rideId));
+      await this.offerNext(rideId);
+      return false;
+    }
+    const chained = mode === 1;
     const res = await this.rides
       .createQueryBuilder()
       .update(Ride)
-      .set({ status: RideStatus.ACCEPTED, driverId, acceptedAt: () => 'now()' })
+      .set({
+        status: RideStatus.ACCEPTED,
+        driverId,
+        acceptedAt: () => 'now()',
+        // heure d'arrivée annoncée au passager : un chauffeur très en retard ne lui coûte pas de frais d'annulation
+        ...(etaS > 0 && { pickupEtaAt: new Date(Date.now() + etaS * 1000) }),
+        ...(chained && { flags: () => `array_append("flags", 'chained')` }),
+      })
       .where('id = :id AND status = :s', { id: rideId, s: RideStatus.SEARCHING })
       .execute();
     clearTimeout(this.timers.get(rideId));
     if (!res.affected) {
-      const ride = await this.rides.findOneByOrFail({ id: rideId });
-      await this.locations.markFree(ride.tenantId, driverId);
+      // course déjà prise ou annulée : on défait ce que l'acceptation avait réservé
+      if (chained) {
+        if ((await this.redis.get(`drvnext:${driverId}`)) === rideId) await this.redis.del(`drvnext:${driverId}`);
+      } else if ((await this.redis.get(`drvride:${driverId}`)) === rideId) {
+        await this.redis.del(`drvride:${driverId}`);
+        await this.locations.markFree(tenantId, driverId);
+      }
       return false;
     }
-    await this.redis.set(`drvride:${driverId}`, rideId, 'EX', 6 * 3600);
     await this.drivers.increment({ id: driverId }, 'offersAccepted', 1);
     await this.notifyPartner(rideId);
     return true;
@@ -323,7 +463,7 @@ export class DispatchService implements OnModuleDestroy {
     if (current !== driverId) return;
     await this.redis.del(`offer:${rideId}`);
     const ride = await this.rides.findOneByOrFail({ id: rideId });
-    await this.locations.markFree(ride.tenantId, driverId);
+    await this.releaseOfferLock(ride.tenantId, rideId, driverId);
     await this.offerNext(rideId);
   }
 
@@ -333,7 +473,7 @@ export class DispatchService implements OnModuleDestroy {
     if (ride.pricingMode === 'offer') await this.closeBroadcast(ride);
     const offered = await this.redis.get(`offer:${ride.id}`);
     if (offered) {
-      await this.locations.markFree(ride.tenantId, offered);
+      await this.releaseOfferLock(ride.tenantId, ride.id, offered);
       this.rt.toDriver(offered, 'ride:offer_expired', { rideId: ride.id });
     }
     await this.redis.del(`offer:${ride.id}`, `tried:${ride.id}`, `retries:${ride.id}`);
@@ -342,12 +482,25 @@ export class DispatchService implements OnModuleDestroy {
   /** Libère le chauffeur à la fin (terminée / annulée) */
   async release(ride: Ride) {
     if (!ride.driverId) return;
-    await this.locations.markFree(ride.tenantId, ride.driverId);
-    await this.redis.del(`drvride:${ride.driverId}`);
+    const d = ride.driverId;
+    const out = String(await this.redis.eval(RELEASE_LUA, 3, `drvride:${d}`, `drvnext:${d}`, `busy:${ride.tenantId}`, ride.id, DRIVER_RIDE_TTL_S, d));
+    if (out === 'free' || out === 'next-gone' || out === 'other') return;
+    // course suivante promue : si elle a été annulée entre-temps, le chauffeur est libéré
+    const next = await this.rides.findOne({ where: { id: out }, select: ['id', 'status', 'driverId'] });
+    if (!next || next.driverId !== d || ![RideStatus.ACCEPTED, RideStatus.ARRIVED].includes(next.status)) {
+      await this.release({ ...ride, id: out } as Ride);
+      return;
+    }
+    this.rt.toDriver(d, 'ride:next-active', { rideId: out });
   }
 
   activeRideOf(driverId: string) {
     return this.redis.get(`drvride:${driverId}`);
+  }
+
+  /** Course suivante déjà acceptée par le chauffeur (commande en chaîne), s'il y en a une */
+  nextRideOf(driverId: string) {
+    return this.redis.get(`drvnext:${driverId}`);
   }
 
   private async noDriver(ride: Ride) {

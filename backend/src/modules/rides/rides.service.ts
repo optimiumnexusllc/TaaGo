@@ -38,6 +38,24 @@ import { WalletService } from '../wallet/wallet.service';
 import { GrowthService } from '../growth/growth.service';
 import { normalizePhone } from '../../common/util';
 import { CreateRideDto, QuoteDto } from './rides.dto';
+import { etaSeconds } from '../dispatch/ranking';
+
+/** Chauffeur en retard de plus de 3 minutes sur l'heure annoncée : le passager annule sans frais */
+const DRIVER_LATE_GRACE_MS = 3 * 60_000;
+/** Voitures montrées au passager avant la commande : rayon (km) et nombre maximal */
+const NEARBY_CARS_KM = 5;
+const NEARBY_CARS_MAX = 15;
+/** Positions ramenées à une grille de ~220 m sur la carte du passager : on ne suit pas un chauffeur précis */
+const NEARBY_GRID_DEG = 0.002;
+/** Cap arrondi par pas de 45° */
+const HEADING_STEP = 45;
+/** Moins de 2 voitures d'une catégorie : aucune position montrée (un chauffeur seul serait reconnaissable) */
+const NEARBY_MIN_CARS = 2;
+/** Nombre affiché plafonné, réponse mise en cache 10 s par case de ~1 km */
+const NEARBY_COUNT_CAP = 10;
+const NEARBY_CACHE_S = 10;
+const NEARBY_CELL_DEG = 0.01;
+const snap = (v: number) => Number((Math.round(v / NEARBY_GRID_DEG) * NEARBY_GRID_DEG).toFixed(3));
 
 /** Transitions autorisées du cycle de vie d'une course */
 const TRANSITIONS: Record<string, RideStatus[]> = {
@@ -110,7 +128,81 @@ export class RidesService {
   async quote(user: AuthUser, dto: QuoteDto) {
     const tenant = await this.tenants.byId(user.tenantId!);
     await this.ext.prepare(tenant, user.sub, dto as any, this.normalizeOptional(tenant, dto.recipientPhone));
-    return this.pricing.quotes(tenant, user.sub, dto);
+    const res = await this.pricing.quotes(tenant, user.sub, dto);
+    // « voiture à 4 min » : délai de la voiture libre la plus proche, par catégorie
+    const near = await this.nearbySummary(tenant.id, res.quotes.map((q) => q.vehicleClassCode), dto.pickupLat, dto.pickupLng);
+    return { ...res, quotes: res.quotes.map((q) => ({ ...q, pickupEtaMin: near.get(q.vehicleClassCode)?.etaMin ?? null })) };
+  }
+
+  /** Voitures libres autour d'un point, par catégorie : nombre, délai de la plus proche, positions approchées */
+  private async nearbySummary(tenantId: string, codes: string[], lat: number, lng: number) {
+    const speed = this.cfg.get<number>('routing.avgSpeedKmh')!;
+    const out = new Map<string, { etaMin: number | null; count: number; cars: { lat: number; lng: number; heading: number }[] }>();
+    for (const code of [...new Set(codes)]) {
+      const list = await this.locations.nearby(tenantId, code, lat, lng, NEARBY_CARS_KM, new Set());
+      out.set(code, {
+        etaMin: list.length ? Math.max(1, Math.ceil(etaSeconds(list[0].distanceM, speed) / 60)) : null,
+        count: list.length,
+        cars: list.length < NEARBY_MIN_CARS ? [] : list.map((c) => ({ lat: snap(c.lat), lng: snap(c.lng), heading: (Math.round(c.heading / HEADING_STEP) * HEADING_STEP) % 360 })),
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Carte du passager avant la commande : voitures libres autour de lui et délai par catégorie.
+   * Positions arrondies à ~100 m, sans identifiant : on montre l'offre, pas des chauffeurs précis.
+   */
+  async nearbyCars(user: AuthUser, lat: number, lng: number) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw new BadRequestException('Position invalide');
+    // une ville desservie par la marque seulement ; même réponse pour toute la case (~1 km) pendant 10 s
+    const city = await this.pricing.cityFor(user.tenantId!, lat, lng);
+    const cell = `nearby:${user.tenantId}:${Math.round(lat / NEARBY_CELL_DEG)}:${Math.round(lng / NEARBY_CELL_DEG)}`;
+    const cached = await this.redis.get(cell);
+    if (cached) return JSON.parse(cached) as unknown;
+    const codes = await this.pricing.activeClassCodes(user.tenantId!, city.id);
+    const near = await this.nearbySummary(user.tenantId!, codes, lat, lng);
+    const cars: { lat: number; lng: number; heading: number; vehicleClassCode: string }[] = [];
+    const seen = new Set<string>();
+    for (const [code, v] of near) {
+      for (const c of v.cars) {
+        const key = `${c.lat},${c.lng}`;
+        if (seen.has(key) || cars.length >= NEARBY_CARS_MAX) continue;
+        seen.add(key);
+        cars.push({ ...c, vehicleClassCode: code });
+      }
+    }
+    const out = { classes: [...near].map(([code, v]) => ({ vehicleClassCode: code, etaMin: v.etaMin, count: Math.min(v.count, NEARBY_COUNT_CAP) })), cars };
+    await this.redis.set(cell, JSON.stringify(out), 'EX', NEARBY_CACHE_S);
+    return out;
+  }
+
+  /** Attente facturable à cet instant (0 si l'option est coupée pour la marque) */
+  private async accruedWaiting(ride: Ride): Promise<number> {
+    if (!(await this.waitingCounts(ride))) return 0;
+    return this.pricing.waitingFee(ride);
+  }
+
+  /** Attente au point de départ, affichée au passager et au chauffeur : fin des minutes gratuites, prix de la minute */
+  private async waitingInfo(ride: Ride) {
+    if (!ride.arrivedAt || !(await this.waitingCounts(ride))) return null;
+    const t = await this.pricing.waitingTerms(ride);
+    const from = Math.max(new Date(ride.arrivedAt).getTime(), ride.scheduledAt ? new Date(ride.scheduledAt).getTime() : 0);
+    return { freeUntil: new Date(from + t.freeMinutes * 60_000), freeMinutes: t.freeMinutes, perMinute: t.perMinute, accrued: await this.pricing.waitingFee(ride) };
+  }
+
+  /**
+   * L'attente ne compte que si l'option est active et si le chauffeur s'est déclaré arrivé à moins
+   * de 500 m du client : appuyer sur « arrivé » de loin ne fait pas payer d'attente au passager.
+   */
+  private async waitingCounts(ride: Ride): Promise<boolean> {
+    if (TenantsService.features(await this.tenants.byId(ride.tenantId)).paidWaiting === false) return false;
+    return (await this.redis.exists(`arrivednear:${ride.id}`)) === 1;
+  }
+
+  private async nextRideFor(driverId: string, rideId: string) {
+    const next = await this.dispatch.nextRideOf(driverId);
+    return next && next !== rideId ? next : null;
   }
 
   async create(user: AuthUser, dto: CreateRideDto, opts: { source?: string; merchantId?: string; convoyId?: string; discountBps?: number; allowConcurrent?: boolean } = {}) {
@@ -342,8 +434,11 @@ export class RidesService {
     // frais d'annulation si le chauffeur est déjà arrivé (ou accepté depuis > 3 min)
     let fee = 0;
     const late = ride.acceptedAt && Date.now() - ride.acceptedAt.getTime() > 3 * 60_000;
-    if (ride.status === RideStatus.ARRIVED || (ride.status === RideStatus.ACCEPTED && late)) {
-      fee = await this.pricing.cancellationFee(ride);
+    // chauffeur très en retard sur l'heure d'arrivée annoncée : l'annulation reste gratuite
+    const driverLate = ride.status === RideStatus.ACCEPTED && !!ride.pickupEtaAt && Date.now() > new Date(ride.pickupEtaAt).getTime() + DRIVER_LATE_GRACE_MS;
+    if (!driverLate && (ride.status === RideStatus.ARRIVED || (ride.status === RideStatus.ACCEPTED && late))) {
+      // après l'arrivée du chauffeur : frais d'annulation et attente déjà écoulée
+      fee = (await this.pricing.cancellationFee(ride)) + (ride.status === RideStatus.ARRIVED ? await this.accruedWaiting(ride) : 0);
     }
     await this.transition(ride, RideStatus.CANCELLED_BY_PASSENGER, { cancelReason: reason, cancellationFeeCharged: fee });
     if (fee && ride.driverId && (await this.compensationAllowed(ride))) {
@@ -425,6 +520,10 @@ export class RidesService {
 
   async arrived(user: AuthUser, rideId: string) {
     const ride = await this.ownRideAsDriver(user, rideId);
+    // course suivante (commande en chaîne) : on termine d'abord celle en cours
+    if ((await this.dispatch.nextRideOf(ride.driverId!)) === ride.id) {
+      throw new BadRequestException({ message: 'Terminez d’abord votre course en cours', code: 'NEXT_RIDE_PENDING' });
+    }
     await this.transition(ride, RideStatus.ARRIVED, { arrivedAt: new Date() });
     const pos = await this.locations.position(ride.driverId!);
     if (pos && haversineMeters(pos.lat, pos.lng, ride.pickupLat, ride.pickupLng) <= 500) await this.redis.set(`arrivednear:${ride.id}`, '1', 'EX', 6 * 3600);
@@ -441,7 +540,8 @@ export class RidesService {
     }
     await this.redis.del(`ridedist:${ride.id}`, `ridelast:${ride.id}`, `rideanchor:${ride.id}`);
     await this.redis.set(`ridemove:${ride.id}`, String(Date.now()), 'EX', 6 * 3600);
-    await this.transition(ride, RideStatus.IN_PROGRESS, { startedAt: new Date() });
+    // attente payante : minutes au-delà des minutes gratuites, figées au départ et ajoutées au prix
+    await this.transition(ride, RideStatus.IN_PROGRESS, { startedAt: new Date(), waitingFee: await this.accruedWaiting(ride) });
     return this.view(rideId, user);
   }
 
@@ -511,6 +611,8 @@ export class RidesService {
       : flags.some((f) => f.startsWith('early_end'))
         ? await this.pricing.actualFare(ride, distanceM, durationS)
         : await this.pricing.finalFare(ride, distanceM, durationS);
+    // attente payante au départ, hors plafond du devis (le passager l'a vue s'afficher pendant l'attente)
+    finalFare += ride.waitingFee ?? 0;
     // crédit passager (parrainage…) : financé par la plateforme comme une remise
     const passenger = await this.users.findOneByOrFail({ id: ride.passengerId });
     const creditUsed = Math.min(passenger.creditBalance, finalFare);
@@ -521,7 +623,8 @@ export class RidesService {
       actualDistanceM: distanceM,
       creditUsed,
       discount: ride.discount + creditUsed,
-      flags,
+      // les drapeaux déjà posés (course en chaîne…) sont conservés
+      flags: [...new Set([...(ride.flags ?? []), ...flags])],
     });
     // crédit consommé APRÈS le passage à « terminée » (un double appui ne le prélève pas deux fois),
     // et seulement s'il est toujours disponible
@@ -695,7 +798,8 @@ export class RidesService {
     const res = await this.rides
       .createQueryBuilder()
       .update(Ride)
-      .set({ status: RideStatus.SEARCHING, driverId: null, acceptedAt: null as any, arrivedAt: null as any })
+      // nouvelle recherche : ni heure d'arrivée annoncée, ni mention « course en chaîne » du chauffeur parti
+      .set({ status: RideStatus.SEARCHING, driverId: null, acceptedAt: null as any, arrivedAt: null as any, pickupEtaAt: null, flags: () => `array_remove("flags", 'chained')` })
       .where('id = :id AND status = :s AND "driverId" = :d', { id: ride.id, s: ride.status, d: driverId })
       .execute();
     if (!res.affected) throw new ConflictException('La course a changé entre-temps');
@@ -730,7 +834,7 @@ export class RidesService {
     if (waited < wait) {
       throw new BadRequestException({ message: `Patientez encore ${Math.ceil((wait - waited) / 60_000)} min`, code: 'NO_SHOW_TOO_EARLY', retryInS: Math.ceil((wait - waited) / 1000) });
     }
-    const fee = await this.pricing.cancellationFee(ride);
+    const fee = (await this.pricing.cancellationFee(ride)) + (await this.accruedWaiting(ride));
     await this.transition(ride, RideStatus.CANCELLED_BY_DRIVER, { cancelReason: 'passenger_no_show', cancellationFeeCharged: fee });
     const paid = fee > 0 && (await this.compensationAllowed(ride));
     if (paid) await this.wallet.apply(ride.tenantId, ride.driverId!, WalletTxType.BONUS, fee, { rideId: ride.id, note: 'Passager absent : frais d’attente' });
@@ -837,7 +941,8 @@ export class RidesService {
     const where = user.driverId
       ? { driverId: user.driverId, status: In(ACTIVE_RIDE_STATUSES) }
       : { passengerId: user.sub, status: In(ACTIVE_RIDE_STATUSES) };
-    const ride = await this.rides.findOne({ where, order: { createdAt: 'DESC' } });
+    // chauffeur : la course en cours avant la course suivante déjà acceptée (commande en chaîne)
+    const ride = await this.rides.findOne({ where, order: user.driverId ? { acceptedAt: 'ASC' } : { createdAt: 'DESC' } });
     return ride ? this.view(ride.id, user) : null;
   }
 
@@ -876,7 +981,9 @@ export class RidesService {
     const isPassenger = ride.passengerId === user.sub;
     const isDriver = !!user.driverId && ride.driverId === user.driverId;
     const driver = ride.driver;
-    const pos = driver ? await this.locations.position(driver.id) : null;
+    // course suivante (commande en chaîne) : le passager ne suit pas son chauffeur pendant la course d'un autre client
+    const queued = isPassenger && !!driver && (await this.dispatch.nextRideOf(driver.id)) === ride.id;
+    const pos = driver && !queued ? await this.locations.position(driver.id) : null;
     // numéros masqués : les participants s'appellent via la plateforme (POST /rides/:id/call)
     const masked = TenantsService.features(await this.tenants.byId(ride.tenantId)).maskedCalls && (isPassenger || isDriver);
     const showPhone = (p?: string | null) => (masked ? undefined : p);
@@ -909,6 +1016,13 @@ export class RidesService {
       createdAt: ride.createdAt,
       acceptedAt: ride.acceptedAt,
       arrivedAt: ride.arrivedAt,
+      // heure d'arrivée annoncée ; chauffeur qui termine une course tout près (commande en chaîne)
+      pickupEtaAt: ride.pickupEtaAt ?? null,
+      chained: ride.flags?.includes('chained') ?? false,
+      waitingFee: ride.waitingFee ?? 0,
+      cancellationFeeCharged: ride.cancellationFeeCharged ?? 0,
+      waiting: ride.status === RideStatus.ARRIVED ? await this.waitingInfo(ride) : null,
+      nextRideId: isDriver && driver ? await this.nextRideFor(driver.id, ride.id) : undefined,
       startedAt: ride.startedAt,
       completedAt: ride.completedAt,
       cancelReason: ride.cancelReason,

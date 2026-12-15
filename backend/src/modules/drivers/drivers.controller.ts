@@ -16,6 +16,10 @@ export class DriversController {
   @Get('me/checklist') checklist(@CurrentUser() u: AuthUser) {
     return this.drivers.checklist(u);
   }
+  /** Ma priorité : points qui font passer en premier pour les commandes, et comment en gagner */
+  @Get('me/priority') priority(@CurrentUser() u: AuthUser) {
+    return this.drivers.priority(u);
+  }
   @Get('me') me(@CurrentUser() u: AuthUser) {
     return this.drivers.me(u);
   }

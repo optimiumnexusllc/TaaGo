@@ -17,6 +17,8 @@ import {
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { TenantsService } from '../tenants/tenants.service';
 import { WalletService } from '../wallet/wallet.service';
+import { haversineMeters } from '../../common/geo';
+import { KNOWN_ADDRESS_LABEL } from '../v9/ride-extensions.service';
 
 /**
  * Croissance et fidélisation : parrainage, objectifs chauffeurs (primes),
@@ -185,6 +187,27 @@ export class GrowthService {
     // un seul « Maison » et un seul « Travail »
     if (p.kind === 'home' || p.kind === 'work') await this.places.delete({ userId, kind: p.kind });
     return this.places.save(this.places.create({ userId, kind: p.kind ?? 'other', label: p.label, address: p.address ?? '', lat: p.lat, lng: p.lng }));
+  }
+
+  /**
+   * Suggestions de destination : favoris, puis les lieux où le passager va souvent (120 derniers jours),
+   * ceux de la même heure de la journée comptant double (« Maison » le soir, « Travail » le matin).
+   * Les lieux déjà enregistrés et les adresses masquées des destinataires sont exclus.
+   */
+  async destinations(userId: string) {
+    const saved = await this.listPlaces(userId);
+    const hour = new Date().getUTCHours();
+    const rows: { lat: number; lng: number; address: string; score: string }[] = await this.rides.query(
+      `SELECT round("dropoffLat"::numeric, 3)::float AS lat, round("dropoffLng"::numeric, 3)::float AS lng, max("dropoffAddress") AS address,
+              sum(CASE WHEN least(abs(extract(hour FROM "createdAt" AT TIME ZONE 'UTC') - $2), 24 - abs(extract(hour FROM "createdAt" AT TIME ZONE 'UTC') - $2)) <= 2 THEN 2 ELSE 1 END) AS score
+         FROM rides
+        WHERE "passengerId" = $1 AND status = 'completed' AND "createdAt" > now() - interval '120 days' AND "dropoffAddress" <> $3 AND "dropoffAddress" <> ''
+        GROUP BY 1, 2 HAVING count(*) >= 2 ORDER BY score DESC LIMIT 6`,
+      [userId, hour, KNOWN_ADDRESS_LABEL],
+    );
+    const near = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => haversineMeters(a.lat, a.lng, b.lat, b.lng) < 150;
+    const frequent = rows.filter((r) => !saved.some((p) => near(p, r))).slice(0, 3).map((r) => ({ lat: r.lat, lng: r.lng, address: r.address, score: Number(r.score) }));
+    return { saved, frequent };
   }
 
   async deletePlace(userId: string, id: string) {

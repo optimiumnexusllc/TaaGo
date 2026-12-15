@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -28,6 +29,11 @@ class _HomeScreenState extends State<HomeScreen> {
   final List<Place> _stops = [];
   _Tap _tapMode = _Tap.dropoff;
   List<Quote>? _quotes;
+  /// Voitures libres autour du départ (positions approchées) et destinations fréquentes
+  List<Map<String, dynamic>> _cars = [];
+  List<Map<String, dynamic>> _frequent = [];
+  Timer? _carsTimer;
+  bool _rideOpen = false;
   String? _selected;
   late String _payment = widget.config.paymentMethods.isEmpty ? 'cash' : widget.config.paymentMethods.first.method;
   String? _promo;
@@ -60,6 +66,23 @@ class _HomeScreenState extends State<HomeScreen> {
     _resumeActiveRide();
     _loadPlaces();
     _loadOffers();
+    // voitures autour du point de départ, rafraîchies toutes les 20 secondes
+    _carsTimer = Timer.periodic(const Duration(seconds: 20), (_) => _loadCars());
+  }
+
+  @override
+  void dispose() {
+    _carsTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadCars() async {
+    final p = _pickup?.point;
+    if (p == null || _rideOpen) return;
+    try {
+      final r = await Api.I.get('/rides/nearby?lat=${p.latitude}&lng=${p.longitude}');
+      if (mounted) setState(() => _cars = ((r['cars'] as List?) ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList());
+    } catch (_) {/* réseau : on garde la dernière carte */}
   }
 
   Future<void> _loadOffers() async {
@@ -108,8 +131,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadPlaces() async {
     try {
-      final l = await Api.I.get('/me/places') as List;
-      setState(() => _places = l.map((e) => Map<String, dynamic>.from(e)).toList());
+      // favoris, puis lieux où le passager va souvent à cette heure-ci
+      final d = await Api.I.get('/me/destinations');
+      if (!mounted) return;
+      setState(() {
+        _places = ((d['saved'] as List?) ?? const []).map((e) => Map<String, dynamic>.from(e)).toList();
+        _frequent = ((d['frequent'] as List?) ?? const []).map((e) => Map<String, dynamic>.from(e)).toList();
+      });
     } catch (_) {}
   }
 
@@ -129,6 +157,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final p = LatLng(pos.latitude, pos.longitude);
       setState(() => _pickup = Place('Ma position', p));
       _map.move(p, 15);
+      _loadCars();
     } catch (_) {}
   }
 
@@ -268,7 +297,10 @@ class _HomeScreenState extends State<HomeScreen> {
       });
 
   void _openRide(RideView r) async {
+    // pendant la course, la carte d'accueil ne se rafraîchit pas
+    _rideOpen = true;
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => RideScreen(config: c, initial: r)));
+    _rideOpen = false;
     if (mounted) _reset();
   }
 
@@ -392,6 +424,17 @@ class _HomeScreenState extends State<HomeScreen> {
             if (_pickup != null) Marker(point: _pickup!.point, width: 60, height: 60, child: PulsingDot(color: b.primary)),
             for (final s in _stops) pin(s.point, Colors.orange.shade800, Icons.adjust, size: 30),
             if (_dropoff != null) pin(_dropoff!.point, Colors.red.shade700, Icons.location_on),
+            // voitures libres autour : l'offre disponible, sans désigner de chauffeur
+            for (final car in _cars)
+              Marker(
+                point: LatLng((car['lat'] as num).toDouble(), (car['lng'] as num).toDouble()),
+                width: 26,
+                height: 26,
+                child: Transform.rotate(
+                  angle: ((car['heading'] as num?) ?? 0).toDouble() * 3.14159 / 180,
+                  child: Icon(car['vehicleClassCode'] == 'moto' ? Icons.two_wheeler : Icons.local_taxi, size: 22, color: b.primary),
+                ),
+              ),
           ],
           lines: _pickup != null && _dropoff != null
               ? [Polyline(points: [_pickup!.point, ..._stops.map((s) => s.point), _dropoff!.point], color: b.primary, strokeWidth: 4)]
@@ -466,19 +509,33 @@ class _HomeScreenState extends State<HomeScreen> {
                     ])
                   : null,
             ),
-            if (_dropoff == null && _places.isNotEmpty)
+            if (_dropoff == null && (_places.isNotEmpty || _frequent.isNotEmpty))
               SizedBox(
                 height: 40,
                 child: ListView(
                   scrollDirection: Axis.horizontal,
-                  children: _places.map((p) => Padding(
+                  children: [
+                    ..._places.map((p) => Padding(
                         padding: const EdgeInsets.only(right: 6),
                         child: ActionChip(
                           avatar: Icon(p['kind'] == 'home' ? Icons.home : p['kind'] == 'work' ? Icons.work : Icons.star, size: 18),
                           label: Text(p['label']),
                           onPressed: () { _tapMode = _Tap.dropoff; _setPoint(Place(p['label'], LatLng((p['lat'] as num).toDouble(), (p['lng'] as num).toDouble()))); },
                         ),
-                      )).toList(),
+                      )),
+                    // destinations fréquentes à cette heure-ci
+                    ..._frequent.map((p) {
+                      final label = (p['address'] as String? ?? '').split(',').first;
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ActionChip(
+                          avatar: const Icon(Icons.history, size: 18),
+                          label: Text(label.length > 24 ? '${label.substring(0, 24)}…' : label),
+                          onPressed: () { _tapMode = _Tap.dropoff; _setPoint(Place(label, LatLng((p['lat'] as num).toDouble(), (p['lng'] as num).toDouble()))); },
+                        ),
+                      );
+                    }),
+                  ],
                 ),
               ),
             if (_busy && _quotes == null) const Padding(padding: EdgeInsets.all(12), child: Column(children: [Shimmer(height: 84), SizedBox(height: 10), Shimmer(height: 52)])),
@@ -522,6 +579,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Icon(x.code == 'moto' ? Icons.two_wheeler : x.code == 'tricycle' ? Icons.local_shipping : Icons.directions_car, color: b.primary),
                   Text(x.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  Text(x.pickupEtaMin == null ? 'Pas de voiture tout près' : 'Voiture à ${x.pickupEtaMin} min', style: const TextStyle(fontSize: 11.5, color: Palette.muted)),
                   if (_heavy && (x.capacityKg != null || x.volumeM3 != null))
                     Text([if (x.capacityKg != null) '${x.capacityKg} kg', if (x.volumeM3 != null) '${x.volumeM3!.toStringAsFixed(0)} m³'].join(' · '), style: const TextStyle(fontSize: 11.5)),
                   if (x.extrasTotal > 0) Text('dont ${formatMoney(x.extrasTotal, x.currency)} de suppléments', style: const TextStyle(fontSize: 11.5)),

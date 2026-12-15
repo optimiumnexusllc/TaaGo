@@ -169,6 +169,10 @@ export interface TenantFeatures {
   catalog: boolean;
   /** Validation d'un chauffeur seulement quand son dossier est complet (pièces, assurance, numéro de retrait) */
   strictOnboarding: boolean;
+  /** Commandes en chaîne : une course proposée au chauffeur qui termine la sienne tout près */
+  chainOrders: boolean;
+  /** Attente payante au point de départ, après les minutes gratuites de la catégorie */
+  paidWaiting: boolean;
 }
 
 /** Services proposés par la plateforme */
@@ -242,6 +246,8 @@ export const DEFAULT_FEATURES: TenantFeatures = {
   freightExchange: true,
   catalog: true,
   strictOnboarding: true,
+  chainOrders: true,
+  paidWaiting: true,
 };
 
 export interface PaymentProviderConfig {
@@ -361,6 +367,10 @@ export class VehicleClass {
   @Column({ type: 'int', default: 0 }) insuranceRateBps!: number;
   /** Catégories de permis acceptées (ex. {C,CE}) ; vide = toutes */
   @Column('text', { array: true, default: '{}' }) licenseCategories!: string[];
+  /** Minutes d'attente gratuites au point de départ */
+  @Column({ type: 'int', default: 3 }) freeWaitMinutes!: number;
+  /** Prix d'une minute d'attente au-delà (0 : prix à la minute de la catégorie) */
+  @Column({ type: 'int', default: 0 }) waitPerMinute!: number;
 }
 
 /** Majoration (heures de pointe, pluie, évènement) par ville et catégorie */
@@ -593,6 +603,10 @@ export class Ride {
   @Column({ type: 'int', nullable: true }) driverRating?: number; // note donnée AU passager
   @Column({ nullable: true }) cancelReason?: string;
   @Column({ type: 'int', default: 0 }) cancellationFeeCharged!: number;
+  /** Attente payante facturée au départ (au-delà des minutes gratuites) */
+  @Column({ type: 'int', default: 0 }) waitingFee!: number;
+  /** Heure d'arrivée au client annoncée à l'acceptation */
+  @Column({ type: 'timestamptz', nullable: true }) pickupEtaAt?: Date | null;
 
   @Column({ type: 'timestamptz', nullable: true }) acceptedAt?: Date;
   @Column({ type: 'timestamptz', nullable: true }) arrivedAt?: Date;

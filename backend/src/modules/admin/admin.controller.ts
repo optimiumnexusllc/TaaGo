@@ -72,6 +72,19 @@ const TENANT_SUPERADMIN_FIELDS = [
   'advanceFeeBps', 'advanceMaxBps', 'freightCommissionBps', 'seatCommissionBps', 'active',
 ];
 
+/** Attente au départ : 0 à 30 minutes gratuites, prix de la minute positif */
+const FREE_WAIT_MAX_MINUTES = 30;
+/** Plafond du prix d'une minute d'attente (monnaie de la marque) */
+const WAIT_PER_MINUTE_MAX = 1000;
+const waitingTermsCheck = (b: Partial<VehicleClass>): void => {
+  if (b.freeWaitMinutes !== undefined && !(Number.isInteger(b.freeWaitMinutes) && b.freeWaitMinutes >= 0 && b.freeWaitMinutes <= FREE_WAIT_MAX_MINUTES)) {
+    throw new BadRequestException({ message: 'Attente gratuite : entre 0 et 30 minutes', code: 'WAIT_TERMS' });
+  }
+  if (b.waitPerMinute !== undefined && !(Number.isInteger(b.waitPerMinute) && b.waitPerMinute >= 0 && b.waitPerMinute <= WAIT_PER_MINUTE_MAX)) {
+    throw new BadRequestException({ message: `Prix de la minute d’attente : un entier entre 0 et ${WAIT_PER_MINUTE_MAX}`, code: 'WAIT_TERMS' });
+  }
+};
+
 /** Part maximale d'un parc sur le net d'une course (50 %), comme pour un parc créé depuis une candidature */
 const FLEET_SHARE_MAX_BPS = 5000;
 
@@ -272,6 +285,7 @@ export class AdminController {
   async createClass(@CurrentUser() u: AuthUser, @Body() body: Partial<VehicleClass>) {
     this.writeAccess(u);
     if (!body.cityId) throw new BadRequestException('cityId requis');
+    waitingTermsCheck(body);
     const city = await this.cities.findOneByOrFail({ id: body.cityId });
     assertTenantAccess(u, city.tenantId);
     const vc = await this.classes.save(this.classes.create({ ...fresh(body), tenantId: city.tenantId }));
@@ -285,6 +299,7 @@ export class AdminController {
     const vc = await this.classes.findOneByOrFail({ id });
     assertTenantAccess(u, vc.tenantId);
     const { id: _i, tenantId: _t, cityId: _c, ...patch } = body as any;
+    waitingTermsCheck(patch);
     await this.classes.update({ id }, patch);
     await this.log(u, 'pricing.update', 'vehicle_class', id, patch, vc.tenantId);
     this.tenants.invalidate();

@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AuthUser, CurrentUser, Public, Roles } from '../../common/auth';
 import { UserRole } from '../../database/entities';
@@ -18,6 +19,11 @@ export class RidesController {
   }
   @Post() create(@CurrentUser() u: AuthUser, @Body() dto: CreateRideDto) {
     return this.rides.create(u, dto);
+  }
+  /** Voitures libres autour du passager et délai par catégorie, avant la commande */
+  @Roles(UserRole.PASSENGER) @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Get('nearby') nearby(@CurrentUser() u: AuthUser, @Query('lat') lat: string, @Query('lng') lng: string) {
+    return this.rides.nearbyCars(u, Number(lat), Number(lng));
   }
   @Get('current') current(@CurrentUser() u: AuthUser) {
     return this.rides.current(u);
