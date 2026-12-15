@@ -51,7 +51,7 @@ class _GridPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final p = Paint()
-      ..color = Colors.white.withValues(alpha: .035)
+      ..color = Palette.deep.withValues(alpha: .035)
       ..strokeWidth = 1;
     for (double x = 0; x < size.width; x += 44) canvas.drawLine(Offset(x, 0), Offset(x, size.height * .6), p);
     for (double y = 0; y < size.height * .6; y += 44) canvas.drawLine(Offset(0, y), Offset(size.width, y), p);
@@ -109,7 +109,7 @@ class _GradientButtonState extends State<GradientButton> with SingleTickerProvid
   @override
   Widget build(BuildContext context) {
     final enabled = widget.onPressed != null && !widget.busy;
-    final fg = widget.branding.primary.computeLuminance() > 0.45 ? Palette.night : Colors.white;
+    final fg = widget.branding.primary.computeLuminance() > 0.45 ? Palette.deep : Colors.white;
     return GestureDetector(
       onTapDown: enabled ? (_) => setState(() => _down = true) : null,
       onTapCancel: () => setState(() => _down = false),
@@ -254,7 +254,7 @@ class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
             gradient: LinearGradient(
               begin: Alignment(-1 + _c.value * 3, 0),
               end: Alignment(_c.value * 3, 0),
-              colors: const [Color(0x14FFFFFF), Color(0x2EFFFFFF), Color(0x14FFFFFF)],
+              colors: const [Color(0x0A0B1220), Color(0x170B1220), Color(0x0A0B1220)],
             ),
           ),
         ),
@@ -291,7 +291,7 @@ class _PulsingDotState extends State<PulsingDot> with SingleTickerProviderStateM
             width: widget.icon == null ? 16 : 32,
             height: widget.icon == null ? 16 : 32,
             decoration: BoxDecoration(shape: BoxShape.circle, color: widget.color, border: Border.all(color: Colors.white, width: 2.5), boxShadow: [BoxShadow(color: widget.color, blurRadius: 14)]),
-            child: widget.icon == null ? null : Icon(widget.icon, size: 18, color: Palette.night),
+            child: widget.icon == null ? null : Icon(widget.icon, size: 18, color: Palette.deep),
           ),
         ]),
       );
@@ -317,7 +317,8 @@ class _AnimatedSplashState extends State<AnimatedSplash> with SingleTickerProvid
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        backgroundColor: Palette.night,
+        // écran de démarrage : fond foncé, moment de marque (logo clair)
+        backgroundColor: Palette.deep,
         body: Center(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             AnimatedBuilder(
