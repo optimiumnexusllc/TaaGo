@@ -1,6 +1,6 @@
 ---
 name: donnees-personnelles-mali-niger
-description: À lire avant de collecter, afficher, notifier, exporter ou conserver une donnée personnelle dans TaaGo (Mali) ou Sonda (Niger) — numéros, positions, pièces d'identité, selfies, enfants, adresses mémorisées — et avant de rédiger une politique de confidentialité ou une déclaration à l'autorité.
+description: À lire avant de collecter, afficher, notifier, exporter ou conserver une donnée personnelle dans TaaGo (Mali) ou Sondaa (Niger) — numéros, positions, pièces d'identité, selfies, enfants, adresses mémorisées — et avant de rédiger une politique de confidentialité ou une déclaration à l'autorité.
 ---
 
 # Données personnelles (Mali, Niger)

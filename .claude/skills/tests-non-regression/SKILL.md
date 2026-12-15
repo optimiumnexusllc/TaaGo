@@ -1,6 +1,6 @@
 ---
 name: tests-non-regression
-description: À lire avant d'écrire ou de lancer des tests dans TaaGo / Sonda (backend/test/e2e-*.js, backend/test/unit/*.test.js, scripts/test-all.sh, CI) ou avant d'annoncer qu'un changement est vérifié.
+description: À lire avant d'écrire ou de lancer des tests dans TaaGo / Sondaa (backend/test/e2e-*.js, backend/test/unit/*.test.js, scripts/test-all.sh, CI) ou avant d'annoncer qu'un changement est vérifié.
 ---
 
 # Tests de non-régression
@@ -16,7 +16,7 @@ set -a && . ./.env && set +a && npm run test:e2e # unitaires + toutes les suites
 
 ## Écrire une suite e2e
 
-- Fichier `backend/test/e2e-<sujet>.js` autonome : helpers `call`, `ok`, `fails`, `login` ; marque par défaut `SMOKE_TENANT || 'taago-ml'` (Sonda : `'sonda-ne'`).
+- Fichier `backend/test/e2e-<sujet>.js` autonome : helpers `call`, `ok`, `fails`, `login` ; marque par défaut `SMOKE_TENANT || 'taago-ml'` (Sondaa : `'sondaa-ne'`).
 - **Numéros uniques** par exécution (`sfx = Date.now()`), et un numéro différent par scénario : le délai entre deux codes SMS (45 s) bloque sinon.
 - Tester le **refus** autant que le succès : autre marque → 403, champ protégé ignoré, montant hors bornes → 400.
 - Concurrence : `Promise.all` de 5 requêtes identiques.
