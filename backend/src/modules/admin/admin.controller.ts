@@ -72,6 +72,32 @@ const TENANT_SUPERADMIN_FIELDS = [
   'advanceFeeBps', 'advanceMaxBps', 'freightCommissionBps', 'seatCommissionBps', 'active',
 ];
 
+/** Longueur maximale d'un lien de la marque */
+const BRAND_LINK_MAX = 500;
+/**
+ * Liens de la marque ouverts par les apps (site, CGU, confidentialité, logo, app chauffeur) :
+ * https seulement, sans identifiant caché (https://play.google.com@autre-site…), longueur bornée.
+ */
+const brandingLinksCheck = (branding: unknown): void => {
+  const links = (branding ?? {}) as Record<string, unknown>;
+  for (const k of ['website', 'termsUrl', 'privacyUrl', 'logoUrl', 'driverAppUrl']) {
+    const v = links[k];
+    if (v === undefined || v === null || v === '') continue;
+    let ok = typeof v === 'string' && v.length <= BRAND_LINK_MAX;
+    if (ok) {
+      try {
+        const u = new URL(v as string);
+        // http toléré seulement en développement local (logo servi par l'API sur localhost)
+        const local = u.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(u.hostname);
+        ok = (u.protocol === 'https:' || local) && !u.username && !u.password;
+      } catch {
+        ok = false;
+      }
+    }
+    if (!ok) throw new BadRequestException({ message: `Lien « ${k} » : une adresse https:// valide est requise`, code: 'HTTPS_REQUIRED' });
+  }
+};
+
 /** Attente au départ : 0 à 30 minutes gratuites, prix de la minute positif */
 const FREE_WAIT_MAX_MINUTES = 30;
 /** Plafond du prix d'une minute d'attente (monnaie de la marque) */
@@ -223,6 +249,7 @@ export class AdminController {
     if (!body.slug || !body.name || !body.countryCode || !body.currency || !body.branding) {
       throw new BadRequestException('slug, name, countryCode, currency et branding sont requis');
     }
+    brandingLinksCheck(body.branding);
     const t = await this.tenantsRepo.save(this.tenantsRepo.create(body));
     await this.log(u, 'tenant.create', 'tenant', t.id, { slug: t.slug }, t.id);
     return t;
@@ -240,6 +267,7 @@ export class AdminController {
     if ('fuelSurchargePct' in patch && !(Number.isInteger(patch.fuelSurchargePct) && (patch.fuelSurchargePct as number) >= 0 && (patch.fuelSurchargePct as number) <= 30)) {
       throw new BadRequestException('Supplément carburant : un pourcentage entier entre 0 et 30');
     }
+    brandingLinksCheck(patch.branding);
     await this.tenantsRepo.update({ id }, patch);
     this.tenants.invalidate();
     await this.log(u, 'tenant.update', 'tenant', id, patch, id);

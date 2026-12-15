@@ -226,7 +226,10 @@ export class DriversService implements OnModuleInit {
       e.earnings += r.driverEarning ?? 0;
       byDay.set(day, e);
     }
+    const today = byDay.get(dayOf.format(new Date())) ?? { rides: 0, fares: 0, earnings: 0 };
     return {
+      // jour en cours dans le fuseau de la marque (bandeau de l'app chauffeur)
+      today,
       totalRides: rides.length,
       totalFares: rides.reduce((s, r) => s + (r.finalFare ?? 0), 0),
       totalEarnings: rides.reduce((s, r) => s + (r.driverEarning ?? 0), 0),

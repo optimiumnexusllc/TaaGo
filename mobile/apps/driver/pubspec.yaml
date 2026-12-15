@@ -26,6 +26,8 @@ flutter:
 # Icônes et écran de démarrage générés depuis la charte (voir brand/) :
 #   dart run flutter_launcher_icons && dart run flutter_native_splash:create
 dev_dependencies:
+  flutter_test:
+    sdk: flutter
   flutter_launcher_icons: ^0.14.1
   flutter_native_splash: ^2.4.1
 

@@ -82,7 +82,11 @@ export class AuthController {
   @ApiBearerAuth()
   @Patch('me')
   async update(@CurrentUser() u: AuthUser, @Body() dto: UpdateProfileDto) {
-    await this.users.update({ id: u.sub }, dto);
+    const { pushToken, ...rest } = dto;
+    const me = await this.users.findOneByOrFail({ id: u.sub });
+    // chauffeur dans l'app client : son jeton de notification client ne remplace pas celui de l'app chauffeur
+    const field = me.role === UserRole.DRIVER && u.role === UserRole.PASSENGER ? 'passengerPushToken' : 'pushToken';
+    await this.users.update({ id: u.sub }, { ...rest, ...(pushToken !== undefined && { [field]: pushToken }) });
     return this.users.findOneByOrFail({ id: u.sub });
   }
 }

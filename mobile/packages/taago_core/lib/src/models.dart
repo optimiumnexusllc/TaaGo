@@ -16,7 +16,9 @@ class Branding {
   final String? logoUrl;
   final String? termsUrl;
   final String? privacyUrl;
-  Branding({required this.appName, required this.primary, required this.secondary, this.logoUrl, this.termsUrl, this.privacyUrl});
+  /// Téléchargement de l'app chauffeur, ouvert depuis « Travaillez comme chauffeur »
+  final String? driverAppUrl;
+  Branding({required this.appName, required this.primary, required this.secondary, this.logoUrl, this.termsUrl, this.privacyUrl, this.driverAppUrl});
   factory Branding.fromJson(Map<String, dynamic> j) => Branding(
         appName: j['appName'] ?? 'Taago',
         primary: _hex(j['primaryColor'], const Color(0xFF0E7C66)),
@@ -24,6 +26,7 @@ class Branding {
         logoUrl: j['logoUrl'],
         termsUrl: j['termsUrl'],
         privacyUrl: j['privacyUrl'],
+        driverAppUrl: j['driverAppUrl'],
       );
 }
 

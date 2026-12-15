@@ -48,11 +48,14 @@ export class TrustService {
 
   // ------------------------------------------------------------ contestations
   async openDispute(user: AuthUser, dto: { rideId?: string; walletTransactionId?: string; category: Dispute['category']; message: string }) {
-    const role: Dispute['role'] = user.driverId ? 'driver' : 'passenger';
+    // rôle tiré de la course (et non de l'app utilisée) : un chauffeur qui a commandé comme client conteste
+    // en client, et son remboursement va en crédit de course, pas dans son portefeuille retirable
+    let role: Dispute['role'] = user.driverId ? 'driver' : 'passenger';
     if (dto.rideId) {
       const ride = await this.rides.findOneBy({ id: dto.rideId });
-      const mine = ride && (ride.passengerId === user.sub || (user.driverId && ride.driverId === user.driverId));
-      if (!mine) throw new ForbiddenException('Course inconnue');
+      if (ride && ride.passengerId === user.sub) role = 'passenger';
+      else if (ride && user.driverId && ride.driverId === user.driverId) role = 'driver';
+      else throw new ForbiddenException('Course inconnue');
     }
     if (dto.walletTransactionId) {
       if (!user.driverId) throw new ForbiddenException();
@@ -61,7 +64,8 @@ export class TrustService {
     }
     const open = await this.disputes.count({ where: { userId: user.sub, status: 'open' } });
     if (open >= 5) throw new BadRequestException('5 contestations en cours maximum');
-    const dup = dto.rideId && (await this.disputes.findOneBy({ userId: user.sub, rideId: dto.rideId, category: dto.category, status: 'open' }));
+    // une seule contestation ouverte par course, quelle que soit la catégorie ou l'app utilisée
+    const dup = dto.rideId && (await this.disputes.findOneBy({ userId: user.sub, rideId: dto.rideId, status: 'open' }));
     if (dup) throw new BadRequestException('Contestation déjà ouverte pour cette course');
     const d = await this.disputes.save(this.disputes.create({ ...dto, tenantId: user.tenantId!, userId: user.sub, role }));
     this.rt.toAdmins(user.tenantId!, 'dispute:new', { disputeId: d.id });

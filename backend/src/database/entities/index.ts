@@ -121,6 +121,8 @@ export interface Branding {
   legalName?: string;
   termsUrl?: string;
   privacyUrl?: string;
+  /** Téléchargement de l'app chauffeur (Play Store ou page de la marque), ouvert depuis l'app client */
+  driverAppUrl?: string;
 }
 
 /** Fonctionnalités activables par marque */
@@ -405,6 +407,8 @@ export class User {
   @Column({ type: 'int', default: 0 }) ratingCount!: number;
   @Column({ nullable: true }) avatarUrl?: string;
   @Column({ nullable: true }) pushToken?: string;
+  /** Chauffeur qui utilise aussi l'app client : jeton de notification de cette app (les offres restent dans l'app chauffeur) */
+  @Column({ type: 'varchar', nullable: true }) passengerPushToken?: string | null;
   @Column({ nullable: true }) emergencyContactPhone?: string;
   @Column({ default: false }) blocked!: boolean;
   /** Incrémentée à chaque déconnexion globale, blocage ou suppression : invalide tous les jetons émis avant */

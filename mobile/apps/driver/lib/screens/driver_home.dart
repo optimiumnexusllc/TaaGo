@@ -13,6 +13,7 @@ import 'growth_screen.dart';
 import 'more_screen.dart';
 import '../freight_tracker.dart';
 import 'wallet_screen.dart';
+import '../widgets/dashboard.dart';
 
 /// Écran principal chauffeur : en ligne / hors ligne, réception des offres,
 /// déroulé de la course (arrivé → code → terminé → encaissement).
@@ -34,6 +35,10 @@ class _DriverHomeState extends State<DriverHome> {
   Map<String, dynamic>? _offer;
   /// Course suivante acceptée pendant la course en cours (commande en chaîne)
   String? _nextRideId;
+  /// Bandeau du haut : priorité, gains et courses du jour
+  int? _priority;
+  int _todayEarnings = 0;
+  int _todayRides = 0;
   int _offerLeft = 0;
   Timer? _offerTimer;
   Timer? _demandTimer;
@@ -63,7 +68,31 @@ class _DriverHomeState extends State<DriverHome> {
     if (c.features.freightExchange) FreightTracker.I.resume();
     // zones où des passagers attendent : rafraîchies chaque minute
     _loadDemand();
-    _demandTimer = Timer.periodic(const Duration(seconds: 60), (_) => _loadDemand());
+    _demandTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      _loadDemand();
+      if (_ride == null) _loadDashboard(); // gains du jour à jour, y compris après minuit
+    });
+    _loadDashboard();
+  }
+
+  /// Priorité et gains du jour (jour local du téléphone)
+  Future<void> _loadDashboard() async {
+    // deux appels indépendants : l'un peut échouer sans bloquer l'autre
+    try {
+      final p = Map<String, dynamic>.from(await Api.I.get('/driver/me/priority'));
+      if (mounted) setState(() => _priority = (p['points'] as num?)?.toInt());
+    } catch (_) {/* on garde la dernière valeur */}
+    try {
+      // « aujourd'hui » calculé par le serveur dans le fuseau de la marque
+      final e = Map<String, dynamic>.from(await Api.I.get('/driver/earnings?days=1'));
+      final today = Map<String, dynamic>.from((e['today'] as Map?) ?? const {});
+      if (mounted) {
+        setState(() {
+          _todayEarnings = (today['earnings'] as num?)?.toInt() ?? 0;
+          _todayRides = (today['rides'] as num?)?.toInt() ?? 0;
+        });
+      }
+    } catch (_) {/* on garde la dernière valeur */}
   }
 
   Future<void> _loadDemand() async {
@@ -487,6 +516,23 @@ class _DriverHomeState extends State<DriverHome> {
           ],
         ),
         Align(alignment: Alignment.bottomCenter, child: _bottom()),
+        // priorité, gains et courses du jour, comme dans les apps chauffeur des grands services
+        if (_ride == null && _offer == null && _requests.isEmpty)
+          Positioned(
+            top: 10,
+            left: 12,
+            right: 12,
+            child: DriverDashboard(
+              branding: c.branding,
+              online: _online,
+              priorityPoints: _priority,
+              todayEarnings: _todayEarnings,
+              todayRides: _todayRides,
+              currency: c.currency,
+              onPriority: _showPriority,
+              onEarnings: () => Navigator.push(context, MaterialPageRoute(builder: (_) => WalletScreen(config: c))).then((_) => _loadDashboard()),
+            ),
+          ),
         if (_offer != null) _offerCard(),
         if (_offer == null && _ride == null && _requests.isNotEmpty) _requestsList(),
       ]),
@@ -606,6 +652,7 @@ class _DriverHomeState extends State<DriverHome> {
             onPressed: () async {
               try { await Api.I.post('/rides/${r.id}/rate', {'rating': 5}); } catch (_) {}
               setState(() => _ride = null);
+              _loadDashboard();
               if (_nextRideId != null) await _openNext();
             },
             child: const Text('Course suivante'),

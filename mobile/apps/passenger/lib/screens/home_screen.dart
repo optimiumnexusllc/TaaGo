@@ -1,15 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../widgets/home_widgets.dart';
+import 'account_screen.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:taago_core/taago_core.dart';
-import 'history_screen.dart';
-import 'profile_screen.dart';
-import 'merchant_screen.dart';
 import 'services_screen.dart';
-import 'partner_screen.dart';
-import 'referral_screen.dart';
 import 'ride_screen.dart';
 
 /// Accueil passager : course ou colis, départ / arrêts / destination sur la carte,
@@ -34,6 +31,8 @@ class _HomeScreenState extends State<HomeScreen> {
   List<Map<String, dynamic>> _frequent = [];
   Timer? _carsTimer;
   bool _rideOpen = false;
+  /// Délai de la voiture libre la plus proche (toutes catégories), pour la tuile « Course »
+  int? _etaMin;
   String? _selected;
   late String _payment = widget.config.paymentMethods.isEmpty ? 'cash' : widget.config.paymentMethods.first.method;
   String? _promo;
@@ -80,9 +79,20 @@ class _HomeScreenState extends State<HomeScreen> {
     final p = _pickup?.point;
     if (p == null || _rideOpen) return;
     try {
-      final r = await Api.I.get('/rides/nearby?lat=${p.latitude}&lng=${p.longitude}');
-      if (mounted) setState(() => _cars = ((r['cars'] as List?) ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList());
-    } catch (_) {/* réseau : on garde la dernière carte */}
+      // délai et voitures du service choisi (pas de camion pour la tuile « Course »)
+      final service = _service == 'delivery' || _service == 'moving' || _service == 'freight' ? _service : 'ride';
+      final r = await Api.I.get('/rides/nearby?lat=${p.latitude}&lng=${p.longitude}&service=$service');
+      final etas = ((r['classes'] as List?) ?? const []).map((e) => (e as Map)['etaMin']).whereType<num>().map((e) => e.toInt()).toList()..sort();
+      if (mounted) {
+        setState(() {
+          _cars = ((r['cars'] as List?) ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+          _etaMin = etas.isEmpty ? null : etas.first;
+        });
+      }
+    } catch (_) {
+      // hors zone ou réseau : pas de délai affiché plutôt qu'un délai faux
+      if (mounted) setState(() { _cars = []; _etaMin = null; });
+    }
   }
 
   Future<void> _loadOffers() async {
@@ -162,6 +172,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _setPoint(Place p) {
+    final pickupChanged = _tapMode == _Tap.pickup;
     setState(() {
       switch (_tapMode) {
         case _Tap.pickup:
@@ -174,6 +185,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _tapMode = _Tap.dropoff;
       _quotes = null;
     });
+    if (pickupChanged) _loadCars();
     if (_pickup != null && _dropoff != null) _quote();
   }
 
@@ -208,6 +220,7 @@ class _HomeScreenState extends State<HomeScreen> {
     } else {
       setState(() { _service = s; _cargo = null; });
     }
+    _loadCars(); // voitures et délai du service choisi
     if (_pickup != null && _dropoff != null) _quote();
   }
 
@@ -301,7 +314,10 @@ class _HomeScreenState extends State<HomeScreen> {
     _rideOpen = true;
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => RideScreen(config: c, initial: r)));
     _rideOpen = false;
-    if (mounted) _reset();
+    if (mounted) {
+      _reset();
+      _loadCars();
+    }
   }
 
   // ---------------------------------------------------------------- options
@@ -399,22 +415,6 @@ class _HomeScreenState extends State<HomeScreen> {
     final b = c.branding;
     final center = _pickup?.point ?? c.cities.first.center;
     return Scaffold(
-      drawer: Drawer(
-        child: ListView(children: [
-          DrawerHeader(
-            decoration: BoxDecoration(gradient: LinearGradient(colors: [b.primary.withValues(alpha: .25), Palette.violet.withValues(alpha: .2)])),
-            child: Align(alignment: Alignment.bottomLeft, child: BrandLogo(branding: b, height: 40)),
-          ),
-          ListTile(leading: const Icon(Icons.history), title: Text(tr('history')), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => HistoryScreen(config: c)))),
-          ListTile(leading: const Icon(Icons.apps), title: const Text('Services'), subtitle: const Text('Cars, gaz et eau, fret, école, convois…'), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ServicesScreen(config: c)))),
-          if (f.cashOnDelivery) ListTile(leading: const Icon(Icons.storefront), title: const Text('Paiement à la livraison'), subtitle: const Text('Mon solde commerçant'), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MerchantScreen(config: c)))),
-          ListTile(leading: const Icon(Icons.handshake), title: const Text('Devenir partenaire'), subtitle: const Text('Point relais, vendeur, parc, ligne, école…'), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PartnerScreen(config: c)))),
-          ListTile(leading: const Icon(Icons.card_giftcard), title: const Text('Parrainer un ami'), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ReferralScreen(config: c)))),
-          ListTile(leading: const Icon(Icons.person), title: Text(tr('profile')), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen()))),
-          ListTile(leading: const Icon(Icons.support_agent), title: Text(tr('support')), onTap: () => openWhatsapp(c.supportWhatsapp ?? c.supportPhone)),
-          ListTile(leading: const Icon(Icons.logout), title: Text(tr('logout')), onTap: () { Realtime.I.disconnect(); Api.I.logout(); }),
-        ]),
-      ),
       body: Stack(children: [
         BrandMap(
           controller: _map,
@@ -440,14 +440,20 @@ class _HomeScreenState extends State<HomeScreen> {
               ? [Polyline(points: [_pickup!.point, ..._stops.map((s) => s.point), _dropoff!.point], color: b.primary, strokeWidth: 4)]
               : [],
         ),
+        // panneau d'abord, rangée du haut ensuite : le bouton « Mon compte » reste toujours au-dessus
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: ConstrainedBox(constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .62), child: _sheet()),
+        ),
         SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Row(children: [
-              Builder(builder: (ctx) => FloatingActionButton.small(heroTag: 'menu', backgroundColor: Palette.surface, onPressed: () => Scaffold.of(ctx).openDrawer(), child: const Icon(Icons.menu))),
+              FloatingActionButton.small(heroTag: 'menu', tooltip: 'Mon compte', backgroundColor: Palette.surface, onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AccountScreen(config: c))).then((_) => _loadPlaces()), child: const Icon(Icons.person)),
               const SizedBox(width: 8),
               Expanded(
-                child: SingleChildScrollView(
+                // les services se choisissent dans le panneau d'accueil ; ici, seulement une fois la destination posée
+                child: _dropoff == null ? const SizedBox.shrink() : SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(children: [
                     for (final s in ['ride', if (f.delivery) 'delivery', if (f.moving) 'moving', if (f.freight) 'freight'])
@@ -470,7 +476,6 @@ class _HomeScreenState extends State<HomeScreen> {
             ]),
           ),
         ),
-        Align(alignment: Alignment.bottomCenter, child: _sheet()),
       ]),
     );
   }
@@ -489,6 +494,28 @@ class _HomeScreenState extends State<HomeScreen> {
         top: false,
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (_dropoff == null) ...[
+              ServiceTiles(
+                accent: b.primary,
+                selected: _service,
+                tiles: [
+                  ServiceTileData('ride', 'Course', Icons.local_taxi, subtitle: _etaMin == null || _service != 'ride' ? 'Commander' : 'à partir de $_etaMin min'),
+                  if (f.delivery) const ServiceTileData('delivery', 'Livraison', Icons.inventory_2, subtitle: 'Colis en ville'),
+                  if (f.moving) const ServiceTileData('moving', 'Déménagement', Icons.chair_alt),
+                  if (f.freight) const ServiceTileData('freight', 'Fret', Icons.local_shipping),
+                  const ServiceTileData('more', 'Plus', Icons.apps),
+                ],
+                onTap: (k) => k == 'more' ? Navigator.push(context, MaterialPageRoute(builder: (_) => ServicesScreen(config: c))) : _pickService(k),
+              ),
+              const SizedBox(height: 12),
+              WhereToBar(
+                accent: b.primary,
+                icon: serviceInfo[_service]?.$2 ?? Icons.local_taxi,
+                label: _service == 'delivery' ? 'Où livrer le colis ?' : 'Où allons-nous ?',
+                onTap: () { setState(() => _tapMode = _Tap.dropoff); toast(context, 'Touchez la carte à l’endroit voulu, ou choisissez un lieu ci-dessous'); },
+              ),
+              const SizedBox(height: 4),
+            ],
             ListTile(
               dense: true,
               leading: Icon(Icons.circle, color: b.primary, size: 14),
@@ -497,7 +524,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             for (var i = 0; i < _stops.length; i++)
               ListTile(dense: true, leading: Icon(Icons.adjust, color: Colors.orange.shade800, size: 16), title: Text(_stops[i].label), trailing: IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () => setState(() { _stops.removeAt(i); if (_dropoff != null) _quote(); }))),
-            ListTile(
+            if (_dropoff != null) ListTile(
               dense: true,
               leading: Icon(Icons.location_on, color: Colors.red.shade700),
               title: Text(_dropoff?.label ?? (_service == 'delivery' ? 'Où livrer le colis ?' : tr('where_to')), style: TextStyle(fontWeight: _dropoff == null ? FontWeight.w800 : FontWeight.normal, fontSize: _dropoff == null ? 18 : 14)),
@@ -509,35 +536,32 @@ class _HomeScreenState extends State<HomeScreen> {
                     ])
                   : null,
             ),
-            if (_dropoff == null && (_places.isNotEmpty || _frequent.isNotEmpty))
-              SizedBox(
-                height: 40,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: [
-                    ..._places.map((p) => Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ActionChip(
-                          avatar: Icon(p['kind'] == 'home' ? Icons.home : p['kind'] == 'work' ? Icons.work : Icons.star, size: 18),
-                          label: Text(p['label']),
-                          onPressed: () { _tapMode = _Tap.dropoff; _setPoint(Place(p['label'], LatLng((p['lat'] as num).toDouble(), (p['lng'] as num).toDouble()))); },
+            // favoris puis destinations fréquentes à cette heure-ci, comme une liste de lieux récents ;
+            // au-delà (petit écran : 2 lignes, sinon 3), les autres lieux en rangée défilante
+            if (_dropoff == null) ...(() {
+              final all = [..._places, ..._frequent];
+              final rows = MediaQuery.sizeOf(context).height < 700 ? 2 : 3;
+              Place placeOf(Map<String, dynamic> p) => Place(
+                    p.containsKey('score') ? '${p['address'] ?? ''}'.split(',').first : '${p['label']}',
+                    LatLng((p['lat'] as num).toDouble(), (p['lng'] as num).toDouble()),
+                  );
+              IconData iconOf(Map<String, dynamic> p) => p['kind'] == 'home' ? Icons.home : p['kind'] == 'work' ? Icons.work : p.containsKey('score') ? Icons.history : Icons.star;
+              void go(Map<String, dynamic> p) { _tapMode = _Tap.dropoff; _setPoint(placeOf(p)); }
+              return <Widget>[
+                for (final p in all.take(rows)) PlaceRow(icon: iconOf(p), title: placeOf(p).label, subtitle: '${p['address'] ?? ''}', onTap: () => go(p)),
+                if (all.length > rows)
+                  SizedBox(
+                    height: 40,
+                    child: ListView(scrollDirection: Axis.horizontal, children: [
+                      for (final p in all.skip(rows))
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ActionChip(avatar: Icon(iconOf(p), size: 18), label: Text(placeOf(p).label, overflow: TextOverflow.ellipsis), onPressed: () => go(p)),
                         ),
-                      )),
-                    // destinations fréquentes à cette heure-ci
-                    ..._frequent.map((p) {
-                      final label = (p['address'] as String? ?? '').split(',').first;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ActionChip(
-                          avatar: const Icon(Icons.history, size: 18),
-                          label: Text(label.length > 24 ? '${label.substring(0, 24)}…' : label),
-                          onPressed: () { _tapMode = _Tap.dropoff; _setPoint(Place(label, LatLng((p['lat'] as num).toDouble(), (p['lng'] as num).toDouble()))); },
-                        ),
-                      );
-                    }),
-                  ],
-                ),
-              ),
+                    ]),
+                  ),
+              ];
+            })(),
             if (_busy && _quotes == null) const Padding(padding: EdgeInsets.all(12), child: Column(children: [Shimmer(height: 84), SizedBox(height: 10), Shimmer(height: 52)])),
             AnimatedSize(
               duration: const Duration(milliseconds: 400),
