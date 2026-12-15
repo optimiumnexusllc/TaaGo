@@ -1,6 +1,6 @@
 ---
 name: integrite-argent
-description: À lire avant de toucher un portefeuille, une cagnotte (tontine), une avance, un crédit, une prime, un abonnement, une commission ou toute opération qui fait bouger un solde dans TaaGo / Hanyago. Évite la création d'argent, les doubles débits et les courses entre requêtes simultanées.
+description: À lire avant de toucher un portefeuille, une cagnotte (tontine), une avance, un crédit, une prime, un abonnement, une commission ou toute opération qui fait bouger un solde dans TaaGo / Sonda. Évite la création d'argent, les doubles débits et les courses entre requêtes simultanées.
 ---
 
 # Intégrité de l'argent

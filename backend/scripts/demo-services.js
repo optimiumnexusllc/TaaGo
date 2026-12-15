@@ -68,7 +68,7 @@ const NAMES = {
   console.log(`Démonstration des services : ${tenant.name}`);
   // création accélérée des chauffeurs de démo (contrôles de permis et selfie remis à la fin)
   const features = tenant.features;
-  await call('PATCH', `/admin/tenants/${tenant.id}`, { features: { ...features, driverSelfie: false, licenseCheck: false } }, admin);
+  await call('PATCH', `/admin/tenants/${tenant.id}`, { features: { ...features, driverSelfie: false, licenseCheck: false, strictOnboarding: false } }, admin);
   const restore = () => call('PATCH', `/admin/tenants/${tenant.id}`, { features }, admin);
   process.on('exit', () => undefined);
 

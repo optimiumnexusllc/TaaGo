@@ -1,6 +1,6 @@
 ---
 name: paiements-mobile-money
-description: À lire avant d'ajouter ou modifier un fournisseur de paiement (Orange Money, Moov, Wave, Airtel, CinetPay, Moneroo, FedaPay, PayDunya, iPayMoney, code marchand), un webhook, un envoi d'argent (retraits, versements marchands, rachats) ou l'écran « Moyens de paiement » de TaaGo / Hanyago.
+description: À lire avant d'ajouter ou modifier un fournisseur de paiement (Orange Money, Moov, Wave, Airtel, CinetPay, Moneroo, FedaPay, PayDunya, iPayMoney, code marchand), un webhook, un envoi d'argent (retraits, versements marchands, rachats) ou l'écran « Moyens de paiement » de TaaGo / Sonda.
 ---
 
 # Paiements mobile money

@@ -1,13 +1,13 @@
 ---
 name: conventions-plateforme
-description: À lire avant toute modification de TaaGo (Mali) ou de Hanyago (Niger) — API NestJS, back-office React, apps Flutter, déploiement, captures, README. Donne l'organisation des dépôts jumeaux, l'identité de publication, les commandes de test et le portage d'un dépôt à l'autre.
+description: À lire avant toute modification de TaaGo (Mali) ou de Sonda (Niger) — API NestJS, back-office React, apps Flutter, déploiement, captures, README. Donne l'organisation des dépôts jumeaux, l'identité de publication, les commandes de test et le portage d'un dépôt à l'autre.
 ---
 
-# Conventions TaaGo / Hanyago
+# Conventions TaaGo / Sonda
 
 Deux dépôts jumeaux, même code, marques différentes :
 - `optimiumnexusllc/TaaGo` : Mali, marque par défaut `taago-ml`, indicatif +223, XOF, APDP.
-- `optimiumnexusllc/Hanyago` : Niger, marque par défaut `hanyago-ne`, indicatif +227, XOF, HAPDP.
+- `optimiumnexusllc/Hanyago` : Niger, marque par défaut `sonda-ne`, indicatif +227, XOF, HAPDP.
 
 Toute correction faite dans l'un se porte dans l'autre (voir « Portage »). Tout est rédigé en **français** : code commenté, messages d'erreur, textes d'interface, documentation.
 
@@ -49,7 +49,7 @@ Quand le nombre de vérifications change, mettre à jour : `README.md` (section 
 cd TaaGo && git format-patch -1 HEAD --stdout -- . ':!README.md' ':!docs/images' > /tmp/x.patch
 cd ../Hanyago && git apply --reject --whitespace=nowarn /tmp/x.patch
 ```
-Résoudre chaque `.rej` à la main, puis remplacer les éléments de marque : `taago-ml`→`hanyago-ne`, `admin@taago.local`→`admin@hanyago.local`, « Mali »→« Niger », APDP→HAPDP, `TAAG-`→`HNYG-`. Les fichiers de verrouillage (`package-lock.json`) se recopient en changeant seulement le nom du paquet. Relancer toute la batterie de Hanyago avant la PR.
+Résoudre chaque `.rej` à la main, puis remplacer les éléments de marque : `taago-ml`→`sonda-ne`, `admin@taago.local`→`admin@sonda.local`, « Mali »→« Niger », APDP→HAPDP, `TAAG-`→`HNYG-`. Les fichiers de verrouillage (`package-lock.json`) se recopient en changeant seulement le nom du paquet. Relancer toute la batterie de Sonda avant la PR.
 
 ## Migrations
 
