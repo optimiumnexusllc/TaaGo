@@ -43,6 +43,7 @@ import {
 import { FilesService } from '../files/files.service';
 import { licenseCategoryProblem, onboardingChecklist } from '../drivers/onboarding';
 import { NotificationsService } from '../notifications/notifications.service';
+import { PartnerToolsService } from '../partners/partner-tools.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { DriverLocationsService } from '../geo/driver-locations.service';
 import { RidesService } from '../rides/rides.service';
@@ -75,12 +76,12 @@ const TENANT_SUPERADMIN_FIELDS = [
 /** Longueur maximale d'un lien de la marque */
 const BRAND_LINK_MAX = 500;
 /**
- * Liens de la marque ouverts par les apps (site, CGU, confidentialité, logo, app chauffeur) :
+ * Liens de la marque ouverts par les apps ou envoyés par SMS (site, CGU, confidentialité, logo, apps chauffeur et client) :
  * https seulement, sans identifiant caché (https://play.google.com@autre-site…), longueur bornée.
  */
 const brandingLinksCheck = (branding: unknown): void => {
   const links = (branding ?? {}) as Record<string, unknown>;
-  for (const k of ['website', 'termsUrl', 'privacyUrl', 'logoUrl', 'driverAppUrl']) {
+  for (const k of ['website', 'termsUrl', 'privacyUrl', 'logoUrl', 'driverAppUrl', 'passengerAppUrl']) {
     const v = links[k];
     if (v === undefined || v === null || v === '') continue;
     let ok = typeof v === 'string' && v.length <= BRAND_LINK_MAX;
@@ -160,6 +161,7 @@ export class AdminController {
     private readonly files: FilesService,
     private readonly notifications: NotificationsService,
     private readonly rt: RealtimeGateway,
+    private readonly partnerTools: PartnerToolsService,
   ) {}
 
   private log(u: AuthUser, action: string, entity: string, entityId: string, data: Record<string, unknown> = {}, tenantId?: string | null) {
@@ -551,9 +553,11 @@ export class AdminController {
 
   // ------------------------------------------------------------ parcs / flottes
   @Get('fleets')
-  listFleets(@CurrentUser() u: AuthUser, @Query('tenantId') tid?: string) {
+  async listFleets(@CurrentUser() u: AuthUser, @Query('tenantId') tid?: string) {
     const tenantId = scopeTenant(u, tid);
-    return this.fleets.find({ where: tenantId ? { tenantId } : {}, order: { name: 'ASC' } });
+    const list = await this.fleets.find({ where: tenantId ? { tenantId } : {}, order: { name: 'ASC' } });
+    // le code d'invitation vaut une clé d'entrée dans le parc : pas pour le support (lecture seule)
+    return u.role === UserRole.SUPPORT ? list.map(({ inviteCode: _code, ...f }) => f) : list;
   }
 
   @Post('fleets')
@@ -562,7 +566,10 @@ export class AdminController {
     const tenantId = scopeTenant(u, body.tenantId) ?? body.tenantId;
     if (!tenantId || !body.name) throw new BadRequestException('tenantId et name requis');
     const managerUserId = await this.fleetManagerId(tenantId, (body as { managerEmail?: string }).managerEmail);
-    return this.fleets.save(this.fleets.create({ ...fleetFields(body), name: body.name, tenantId, ...(managerUserId && { managerUserId }) }));
+    const fleet = await this.fleets.save(this.fleets.create({ ...fleetFields(body), name: body.name, tenantId, ...(managerUserId && { managerUserId }) }));
+    // code que les chauffeurs saisissent pour rejoindre le parc
+    await this.partnerTools.assignCode(this.fleets.manager, fleet);
+    return this.fleets.findOneByOrFail({ id: fleet.id });
   }
 
   /** Gestionnaire du parc désigné par l'e-mail de son compte du back-office (rôle « gestionnaire de parc », même marque) */

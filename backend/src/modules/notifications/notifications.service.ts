@@ -48,7 +48,8 @@ export class NotificationsService {
           this.log.warn(`SMS non envoyé vers ${to.slice(0, -4)}**** : SMS_PROVIDER non configuré`);
       }
     } catch (e) {
-      this.log.error(`Échec SMS vers ${to} : ${(e as Error).message}`);
+      // numéro masqué dans les journaux : seuls les 2 derniers chiffres
+      this.log.error(`Échec SMS vers …${String(to).slice(-2)} : ${(e as Error).message}`);
       throw e;
     }
   }

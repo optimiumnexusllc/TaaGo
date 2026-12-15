@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, NotFoundException, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { IsInt, IsString, MaxLength, Min, MinLength } from 'class-validator';
@@ -6,6 +6,7 @@ import { DataSource, MoreThanOrEqual } from 'typeorm';
 import { assertTenantAccess, AuthUser, CurrentUser, Roles } from '../../common/auth';
 import { AuditLog, Driver, Fleet, Ride, RideStatus, User, UserRole } from '../../database/entities';
 import { NotificationsService } from '../notifications/notifications.service';
+import { PartnerToolsService } from './partner-tools.service';
 
 const ONE_WEEK_MS = 604_800_000;
 const REF_MIN = 3;
@@ -31,14 +32,38 @@ export class FleetPayoutDto {
 
 /**
  * Espace du gestionnaire de parc (rôle fleet_manager) : ses chauffeurs et la part qui lui revient.
- * Lecture seule ; les reversements de cette part sont faits par l'équipe de la marque.
+ * Il gère le code d'invitation de son parc et peut en retirer un chauffeur ;
+ * les reversements de sa part sont faits par l'équipe de la marque.
  */
 @ApiTags('fleet')
 @ApiBearerAuth()
 @Roles(UserRole.FLEET_MANAGER)
 @Controller('fleet')
 export class FleetPortalController {
-  constructor(@InjectDataSource() private readonly ds: DataSource) {}
+  constructor(
+    @InjectDataSource() private readonly ds: DataSource,
+    private readonly tools: PartnerToolsService,
+  ) {}
+
+  /** Parc confié à ce gérant, dans sa marque */
+  private async ownFleet(u: AuthUser, id: string): Promise<Fleet> {
+    const fleet = await this.ds.getRepository(Fleet).findOneBy({ id, managerUserId: u.sub, ...(u.tenantId && { tenantId: u.tenantId }) });
+    if (!fleet) throw new NotFoundException();
+    return fleet;
+  }
+
+  /** Nouveau code d'invitation : l'ancien ne marche plus */
+  @Post(':id/invite-code')
+  async newCode(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string): Promise<{ inviteCode: string }> {
+    await this.ownFleet(u, id);
+    return this.tools.regenerateCode(id, () => undefined);
+  }
+
+  /** Retirer un chauffeur du parc (il pourra en rejoindre un autre) */
+  @Delete(':id/drivers/:driverId')
+  async removeDriver(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Param('driverId', ParseUUIDPipe) driverId: string): Promise<{ removed: boolean }> {
+    return this.tools.removeDriver(u, await this.ownFleet(u, id), driverId);
+  }
 
   @Get('me')
   async me(@CurrentUser() u: AuthUser): Promise<(Fleet & { drivers: FleetDriverView[] })[]> {
@@ -61,7 +86,7 @@ export class FleetPortalController {
             rating: d.user?.rating ?? null,
           })),
         );
-        return { ...f, drivers: views };
+        return { ...f, inviteCode: await this.tools.ensureCode(f), drivers: views };
       }),
     );
   }
@@ -76,7 +101,17 @@ export class FleetPayoutController {
   constructor(
     @InjectDataSource() private readonly ds: DataSource,
     private readonly notifications: NotificationsService,
+    private readonly tools: PartnerToolsService,
   ) {}
+
+  /** Nouveau code d'invitation du parc (l'ancien ne marche plus) */
+  @Post(':id/invite-code')
+  async inviteCode(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string): Promise<{ inviteCode: string }> {
+    return this.tools.regenerateCode(id, (f) => {
+      assertTenantAccess(u, f.tenantId);
+      if (u.role === UserRole.SUPPORT) throw new ForbiddenException();
+    });
+  }
 
   @Post(':id/payout')
   async payout(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: FleetPayoutDto): Promise<Fleet> {

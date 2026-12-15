@@ -27,6 +27,8 @@ import Trust from './pages/Trust';
 import Staff from './pages/Staff';
 import Users from './pages/Users';
 import Partners from './pages/Partners';
+import Prospects from './pages/Prospects';
+import VehicleOffers from './pages/VehicleOffers';
 import FleetPortal from './pages/FleetPortal';
 import { AppProvider, useApp } from './store';
 import './styles.css';
@@ -43,7 +45,9 @@ const NAV: [string, IconName, string, string?][] = [
   ['/payments', 'card', 'Paiements', 'Business'],
   ['/payment-settings', 'plug', 'Moyens de paiement'],
   ['/merchant-payouts', 'coin', 'Reversements commerçants'],
+  ['/prospects', 'users', 'Prospects partenaires'],
   ['/partners', 'check', 'Candidatures partenaires'],
+  ['/vehicle-offers', 'tag', 'Location-vente'],
   ['/services', 'bolt', 'Services de proximité'],
   ['/pricing', 'tag', 'Villes & tarifs'],
   ['/promos', 'gift', 'Codes promo'],
@@ -154,6 +158,8 @@ function Shell() {
                 <Route path="/payment-settings" element={<PaymentSettings />} />
                 <Route path="/merchant-payouts" element={<MerchantPayouts />} />
                 <Route path="/partners" element={<Partners />} />
+                <Route path="/prospects" element={<Prospects />} />
+                <Route path="/vehicle-offers" element={<VehicleOffers />} />
                 <Route path="/services" element={<Services />} />
                 <Route path="/pricing" element={<Pricing />} />
                 <Route path="/promos" element={<Promos />} />

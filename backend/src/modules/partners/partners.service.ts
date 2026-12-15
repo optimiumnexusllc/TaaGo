@@ -25,6 +25,7 @@ import { InjectRedis } from '../geo/redis.provider';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { TenantsService } from '../tenants/tenants.service';
+import { PartnerToolsService } from './partner-tools.service';
 import { deliverWebhook, webhookUrlProblem } from './webhook-delivery';
 
 export const PARTNER_LABELS: Record<PartnerKind, string> = {
@@ -35,6 +36,7 @@ export const PARTNER_LABELS: Record<PartnerKind, string> = {
   school_transport: 'Transport scolaire',
   carrier_company: 'Société de transport (camions)',
   merchant: 'Commerçant (livraisons)',
+  vehicle_dealer: 'Vendeur de véhicules (location-vente)',
 };
 
 export interface ApplyInput {
@@ -96,6 +98,7 @@ export class PartnersService {
     private readonly tenants: TenantsService,
     private readonly notifications: NotificationsService,
     private readonly rt: RealtimeGateway,
+    private readonly tools: PartnerToolsService,
   ) {}
 
   // ------------------------------------------------------------------ candidatures
@@ -134,6 +137,9 @@ export class PartnersService {
       }),
     );
     this.rt.toAdmins(user.tenantId, 'partner:application', { id: saved.id, kind: saved.kind, businessName: saved.businessName });
+    // entreprise démarchée par l'équipe : son prospect passe à « inscrit »
+    const me = await this.ds.getRepository(User).findOne({ where: { id: user.sub }, select: ['id', 'phone'] });
+    await this.tools.onApplication(saved, me?.phone).catch((e: Error) => this.log.warn(`Prospect de ${saved.id} : ${e.message}`));
     return saved;
   }
 
@@ -164,6 +170,7 @@ export class PartnersService {
       if (app.status !== 'pending') throw new BadRequestException({ message: 'Candidature déjà traitée', code: 'ALREADY_DECIDED' });
       const user = await m.findOneByOrFail(User, { id: app.userId });
       let resource: { type: string; id: string } | null = null;
+      let inviteCode: string | null = null;
       if (input.decision === 'approved' && app.kind === 'relay_point') {
         const rp = await m.save(m.create(RelayPoint, {
           tenantId: app.tenantId, cityId: app.cityId ?? null, ownerUserId: app.userId, name: app.businessName, address: app.address ?? null,
@@ -173,30 +180,43 @@ export class PartnersService {
         }));
         resource = { type: 'relay-point', id: rp.id };
       }
-      if (input.decision === 'approved' && app.kind === 'fleet') {
+      // parc de taxis-motos ou société de transport : un parc avec son code d'invitation des chauffeurs
+      if (input.decision === 'approved' && (app.kind === 'fleet' || app.kind === 'carrier_company')) {
         const fleet = await m.save(m.create(Fleet, { tenantId: app.tenantId, name: app.businessName, phone: user.phone, shareBps: input.shareBps ?? 0, active: true }));
+        inviteCode = await this.tools.assignCode(m, fleet);
         resource = { type: 'fleet', id: fleet.id };
+      }
+      // opérateur de ligne et vendeur : brouillon inactif à compléter puis activer par l'équipe
+      if (input.decision === 'approved' && app.kind === 'line_operator') {
+        const lineId = await this.tools.draftLine(m, app);
+        if (lineId) resource = { type: 'line', id: lineId };
+      }
+      if (input.decision === 'approved' && app.kind === 'vendor') {
+        const itemId = await this.tools.draftCatalogItem(m, app);
+        if (itemId) resource = { type: 'catalog-item', id: itemId };
       }
       await m.update(PartnerApplication, { id }, {
         status: input.decision, reviewNote: input.note?.trim() || null, reviewedBy: admin.sub, reviewedAt: new Date(),
         resourceType: resource?.type ?? null, resourceId: resource?.id ?? null,
       });
       await m.save(m.create(AuditLog, { tenantId: app.tenantId, actorId: admin.sub, action: `partner.${input.decision}`, entity: 'partner_application', entityId: id, data: { kind: app.kind, resource } }));
-      return { app: await m.findOneByOrFail(PartnerApplication, { id }), user };
+      return { app: await m.findOneByOrFail(PartnerApplication, { id }), user, inviteCode };
     });
+    if (result.app.status === 'approved') await this.tools.onApproval(result.app).catch((e: Error) => this.log.warn(`Prospect de ${result.app.id} : ${e.message}`));
     // la décision est enregistrée : un échec d'envoi de l'avis ne doit pas renvoyer une erreur à l'équipe
-    await this.notifyDecision(result.app, result.user).catch((e: Error) => this.log.warn(`Avis de décision ${result.app.id} : ${e.message}`));
+    await this.notifyDecision(result.app, result.user, result.inviteCode).catch((e: Error) => this.log.warn(`Avis de décision ${result.app.id} : ${e.message}`));
     return result.app;
   }
 
-  private async notifyDecision(app: PartnerApplication, user: User): Promise<void> {
+  private async notifyDecision(app: PartnerApplication, user: User, inviteCode: string | null): Promise<void> {
     const tenant = await this.tenants.byId(app.tenantId);
     const what = PARTNER_LABELS[app.kind];
     const msg = app.status === 'approved'
-      ? `${tenant.branding.appName} : votre candidature « ${what} » (${app.businessName}) est acceptée.${app.reviewNote ? ` ${app.reviewNote}` : ''} Notre équipe vous contacte pour la mise en route.`
+      ? `${tenant.branding.appName} : votre candidature « ${what} » (${app.businessName}) est acceptée.${app.reviewNote ? ` ${app.reviewNote}` : ''} Notre équipe vous contacte pour la mise en route.${inviteCode ? ` Code de votre parc à donner à vos chauffeurs : ${inviteCode} (app chauffeur > Mon parc).` : ''}${app.kind === 'vehicle_dealer' ? ' Publiez vos offres dans l’app : Mon compte > Mes offres de véhicules.' : ''}`
       : `${tenant.branding.appName} : votre candidature « ${what} » n’a pas été retenue. Motif : ${app.reviewNote}. Vous pouvez en déposer une nouvelle dans l’app.`;
     this.rt.toUser(user.id, 'partner:decision', { id: app.id, status: app.status });
-    await this.notifications.push(user.pushToken, app.status === 'approved' ? 'Candidature acceptée' : 'Votre candidature', msg, { type: 'partner_decision', id: app.id });
+    // push neutre (il transite par Google et s'affiche sur l'écran verrouillé) : le code du parc et le motif partent par SMS
+    await this.notifications.push(user.pushToken, app.status === 'approved' ? 'Candidature acceptée' : 'Votre candidature', 'La réponse à votre candidature est arrivée : ouvrez l’app ou lisez notre SMS.', { type: 'partner_decision', id: app.id });
     if (user.phone) await this.notifications.sendSms(user.phone, msg).catch(() => undefined);
   }
 

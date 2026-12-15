@@ -2,25 +2,17 @@ import { useState } from 'react';
 import { api, dt } from '../api';
 import { Page, Status, useLoad } from '../components/ui';
 import { useApp } from '../store';
-
-const KIND: Record<string, string> = {
-  relay_point: 'Point relais',
-  vendor: 'Vendeur du catalogue',
-  fleet: 'Gestionnaire de parc',
-  line_operator: 'Opérateur de ligne',
-  school_transport: 'Transport scolaire',
-  carrier_company: 'Société de transport',
-  merchant: 'Commerçant',
-};
+import { PARTNER_KIND_LABELS as KIND } from './Prospects';
 
 /** Ce que crée une validation : le reste se configure ensuite dans « Services de proximité » ou « Équipe » */
 const ON_APPROVE: Record<string, string> = {
   relay_point: 'crée le point relais (visible dans l’app du candidat)',
-  fleet: 'crée le parc ; créez ensuite son compte « Gestionnaire de parc » dans Équipe, puis renseignez son e-mail dans le parc',
-  vendor: 'ajoutez ensuite ses articles dans Services > Catalogue',
-  line_operator: 'créez ensuite ses lignes et départs dans Services',
+  fleet: 'crée le parc et son code d’invitation, envoyé par SMS au gérant pour ses chauffeurs ; pour son espace web, créez son compte « Gestionnaire de parc » dans Équipe',
+  vendor: 'crée son produit en brouillon dans Services > Catalogue (si produit, prix et emplacement sont indiqués) : vérifiez-le puis activez-le',
+  line_operator: 'crée sa ligne en brouillon dans Services > Lignes (si départ, arrivée et prix de la place sont indiqués) : ajoutez arrêts et départs puis activez-la',
   school_transport: 'créez ensuite ses circuits dans Services > Scolaire',
-  carrier_company: 'ses chauffeurs s’inscrivent ensuite dans l’app chauffeur',
+  carrier_company: 'crée son parc et son code d’invitation : ses chauffeurs le saisissent dans l’app chauffeur',
+  vehicle_dealer: 'il publie ses offres de location-vente depuis l’app ; les demandes des chauffeurs arrivent dans Location-vente',
   merchant: 'il crée ensuite ses liens de vente depuis l’app',
 };
 
@@ -63,7 +55,7 @@ export default function Partners() {
         body.feePerParcel = n;
       }
     }
-    if (decision === 'approved' && a.kind === 'fleet') {
+    if (decision === 'approved' && (a.kind === 'fleet' || a.kind === 'carrier_company')) {
       const pct = prompt('Part du revenu des chauffeurs reversée au parc, en % (0 à 50) ?', '0');
       if (pct && pct.trim()) {
         const n = Number(pct.replace(',', '.'));
@@ -77,7 +69,7 @@ export default function Partners() {
   return (
     <Page
       title="Candidatures partenaires"
-      sub="Points relais, vendeurs, parcs, opérateurs de ligne, transport scolaire, transporteurs et commerçants candidatent depuis l’app. Le candidat est prévenu de la décision par notification et SMS."
+      sub="Points relais, vendeurs, parcs, opérateurs de ligne, transport scolaire, transporteurs, commerçants et vendeurs de véhicules candidatent depuis l’app. Le candidat est prévenu de la décision par notification et SMS."
       actions={
         <select value={status} onChange={(e) => setStatus(e.target.value)} style={{ width: SELECT_WIDTH }}>
           <option value="pending">À examiner</option><option value="approved">Acceptées</option><option value="rejected">Refusées</option><option value="">Toutes</option>

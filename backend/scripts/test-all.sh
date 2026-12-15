@@ -16,7 +16,7 @@ console.log("export FCM_TEST_PUBLIC_KEY=" + q(publicKey));
 ')"
 # isolation : aucun chauffeur d'une suite précédente ne reste en ligne (base de TEST uniquement)
 reset() {
-  for pat in 'geo:*' 'online:*' 'busy:*' 'drv:*' 'drvride:*' 'drvnext:*' 'chainlock:*' 'offerchain:*' 'drvdest:*' 'throttle:*' 'adminfail:*' 'otpcool:*' 'otphour:*' 'comp:*' 'codefail:*'; do
+  for pat in 'geo:*' 'online:*' 'busy:*' 'drv:*' 'drvride:*' 'drvnext:*' 'chainlock:*' 'offerchain:*' 'drvdest:*' 'throttle:*' 'adminfail:*' 'otpcool:*' 'otphour:*' 'comp:*' 'codefail:*' 'fleetjoin:*' 'fleetchg:*' 'fleetsms:*' 'prospinv:*' 'prospinvday:*'; do
     redis-cli --scan --pattern "$pat" | xargs -r redis-cli del >/dev/null
   done
   psql "$DATABASE_URL" -qc 'update drivers set online = false' >/dev/null 2>&1 || true
@@ -40,4 +40,5 @@ reset && bash scripts/restart-api.sh && node test/e2e-payments.js
 reset && bash scripts/restart-api.sh && node test/e2e-audit.js
 reset && bash scripts/restart-api.sh && node test/e2e-mali.js
 reset && bash scripts/restart-api.sh && node test/e2e-workflows.js
+reset && bash scripts/restart-api.sh && node test/e2e-partner-tools.js
 reset && bash scripts/restart-api.sh && node test/e2e-rides.js

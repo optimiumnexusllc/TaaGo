@@ -123,6 +123,8 @@ export interface Branding {
   privacyUrl?: string;
   /** Téléchargement de l'app chauffeur (Play Store ou page de la marque), ouvert depuis l'app client */
   driverAppUrl?: string;
+  /** Lien de téléchargement de l'app client (invitations des partenaires) */
+  passengerAppUrl?: string;
 }
 
 /** Fonctionnalités activables par marque */
@@ -456,6 +458,8 @@ export class Fleet {
   @Column({ type: 'int', default: 0 }) shareBps!: number;
   @Column({ type: 'int', default: 0 }) walletBalance!: number;
   @Column({ default: true }) active!: boolean;
+  /** Code que les chauffeurs du parc saisissent dans l'app pour s'y rattacher (unique dans la marque) */
+  @Column({ type: 'varchar', length: 12, nullable: true }) inviteCode?: string | null;
   @CreateDateColumn() createdAt!: Date;
 }
 
@@ -912,12 +916,16 @@ export class PaymentConnection {
 export * from './v9';
 import { V9_ENTITIES } from './v9';
 export * from './partners';
-import { PartnerApplication, PartnerWebhook } from './partners';
+import { PartnerApplication, PartnerWebhook, Prospect, ProspectOptOut, VehicleOffer, VehicleOfferRequest } from './partners';
 
 export const ALL_ENTITIES = [
   PaymentConnection,
   PartnerApplication,
   PartnerWebhook,
+  Prospect,
+  ProspectOptOut,
+  VehicleOffer,
+  VehicleOfferRequest,
   ...V9_ENTITIES,
   MerchantTransaction,
   MerchantPayout,

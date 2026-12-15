@@ -99,6 +99,15 @@ La promesse juste est donc : « **vos données sont hébergées au Mali, et les 
 - il existe aussi des opérateurs privés locaux, comme Afribone Mali ;
 - compromis à mesurer : un hébergement local réduit la latence, mais il est plus exposé aux coupures électriques et aux coupures de liaison internationale. Prévoyez un onduleur ou une alimentation redondante, des sauvegardes hors site chiffrées et un plan de reprise testé.
 
+**Prospects démarchés par l'équipe (console > Prospects partenaires) :** nom de l'entreprise, numéro de téléphone (parfois celui d'une personne), quartier, secteur et notes de visite. Base légale à déclarer : intérêt légitime de prospection commerciale B2B.
+- minimisation : pas de date de naissance, pas de pièce d'identité, notes limitées à 1 000 caractères (n'y écrivez que ce qui sert au partenariat) ;
+- chaque SMS d'invitation dit « Répondez STOP » ; une réponse STOP coupe toute invitation sans créer de compte, et l'équipe peut aussi cocher « Ne plus contacter » ;
+- une invitation au plus par jour et par entreprise, plafond quotidien par marque (`PROSPECT_INVITES_PER_DAY`, 300 par défaut) ;
+- suppression d'un prospect à la demande : bouton « Supprimer » de sa fiche ;
+- le contenu des SMS n'est jamais écrit dans les journaux de production.
+
+**Vendeurs de véhicules :** ils voient le prénom du chauffeur qui demande une offre, jamais son numéro ; l'équipe fait le lien et signe le contrat.
+
 ---
 
 ## 7. Ancrage local
