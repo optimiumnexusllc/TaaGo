@@ -104,6 +104,21 @@ jobs:
             (cd "$d" && flutter test --update-goldens test_captures --reporter expanded) || rc=1
           done
           exit $rc
+      - name: Aperçu des captures dans le journal (JPEG réduit, base64)
+        if: always()
+        run: |
+          python3 -m pip install -q pillow
+          python3 - <<'PY'
+          import base64, glob, io, textwrap
+          from PIL import Image
+          for f in sorted(glob.glob('mobile/apps/*/test_captures/captures/*.png')):
+              im = Image.open(f).convert('RGB')
+              im.thumbnail((540, 1170))
+              buf = io.BytesIO(); im.save(buf, 'JPEG', quality=70)
+              print(f'=====CAPTURE {f.split("/")[-1]}=====')
+              print('\n'.join(textwrap.wrap(base64.b64encode(buf.getvalue()).decode(), 4000)))
+              print('=====FIN=====')
+          PY
       - uses: actions/upload-artifact@v7
         if: always()
         with:
