@@ -240,6 +240,14 @@ export class AdminController {
     if ('fuelSurchargePct' in patch && !(Number.isInteger(patch.fuelSurchargePct) && (patch.fuelSurchargePct as number) >= 0 && (patch.fuelSurchargePct as number) <= 30)) {
       throw new BadRequestException('Supplément carburant : un pourcentage entier entre 0 et 30');
     }
+    // liens ouverts par les apps (CGU, confidentialité, app chauffeur) : https seulement
+    const links = (patch.branding ?? {}) as Record<string, unknown>;
+    for (const k of ['website', 'termsUrl', 'privacyUrl', 'driverAppUrl']) {
+      const v = links[k];
+      if (v !== undefined && v !== null && v !== '' && !(typeof v === 'string' && v.startsWith('https://'))) {
+        throw new BadRequestException({ message: `Lien « ${k} » : une adresse https:// est requise`, code: 'HTTPS_REQUIRED' });
+      }
+    }
     await this.tenantsRepo.update({ id }, patch);
     this.tenants.invalidate();
     await this.log(u, 'tenant.update', 'tenant', id, patch, id);

@@ -166,6 +166,33 @@ const roundTo = (v, step) => (!step || step <= 1 ? Math.round(v) : Math.ceil(v /
   const dests = await call('GET', '/me/destinations', null, pax.accessToken);
   ok(Array.isArray(dests.saved) && Array.isArray(dests.frequent), 'destinations proposées : favoris et lieux fréquents');
 
+  // ================================================================ fiabilité du client
+  const rel = await call('GET', '/rides/reliability', null, pax2.accessToken);
+  ok(rel.considered === 1 && rel.cancelPct === 100 && rel.level === 'new', 'fiabilité : l’annulation gratuite (chauffeur en retard) ne compte pas, l’annulation après l’arrivée compte');
+  const e3 = await fails(() => call('GET', '/rides/reliability', null, A.accessToken));
+  ok(e3 && e3.status === 403, 'fiabilité : réservée au client');
+
+  // ================================================================ un même compte, client et chauffeur
+  const E = await newDriver('7', 'Emile');
+  await online(E, at(0, -0.02));
+  // délai anti-répétition des codes SMS : levé ici, la même personne se connecte aussitôt à l'autre app
+  execSync(`redis-cli -u "${process.env.REDIS_URL || 'redis://localhost:6379'}" --scan --pattern 'otpcool:*' | xargs -r redis-cli -u "${process.env.REDIS_URL || 'redis://localhost:6379'}" del`);
+  sql(`update otp_codes set "createdAt" = now() - interval '2 minutes' where phone like '%${local('7')}'`);
+  const Epax = await login(local('7'), 'passenger');
+  ok(Epax.user.id === E.user.id, 'même numéro, même compte dans l’app client et l’app chauffeur');
+  const nearE = await call('GET', `/rides/nearby?lat=${at(0, -0.02).lat}&lng=${at(0, -0.02).lng}`, null, Epax.accessToken);
+  ok(Array.isArray(nearE.classes), 'le chauffeur commande comme un client depuis l’app client');
+  const e4 = await fails(() => call('GET', `/rides/nearby?lat=${base.lat}&lng=${base.lng}`, null, E.accessToken));
+  ok(e4 && e4.status === 403, 'le jeton de l’app chauffeur reste un jeton chauffeur');
+  const refreshed = await call('POST', '/auth/refresh', { refreshToken: Epax.refreshToken });
+  const nearE2 = await call('GET', `/rides/nearby?lat=${at(0, -0.021).lat}&lng=${at(0, -0.021).lng}`, null, refreshed.accessToken);
+  ok(Array.isArray(nearE2.classes), 'le renouvellement de connexion garde le rôle client');
+  const selfOffer = waitFor(E.s, 'ride:offer', () => true, 3000).then(() => true, () => false);
+  const own = await order(Epax, at(0, -0.02), at(0.006, -0.02));
+  ok(!(await selfOffer), 'un chauffeur ne reçoit jamais sa propre commande');
+  await call('POST', `/rides/${own.id}/cancel`, { reason: 'test' }, Epax.accessToken);
+  E.s.close();
+
   // ================================================================ réglages de la console
   const e2 = await fails(() => call('PATCH', `/admin/vehicle-classes/${eco.id}`, { freeWaitMinutes: 90 }, admin));
   ok(e2 && code(e2) === 'WAIT_TERMS', 'console : attente gratuite bornée (0 à 30 minutes)');

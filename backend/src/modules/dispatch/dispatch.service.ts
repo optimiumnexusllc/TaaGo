@@ -116,9 +116,13 @@ export class DispatchService implements OnModuleDestroy {
     this.timers.forEach((t) => clearTimeout(t));
   }
 
-  async start(rideId: string) {
+  /** delayMs : client qui annule souvent, la première offre part un peu plus tard */
+  async start(rideId: string, delayMs = 0) {
     await this.redis.del(`tried:${rideId}`, `offer:${rideId}`, `retries:${rideId}`);
-    await this.offerNext(rideId);
+    if (delayMs <= 0) return this.offerNext(rideId);
+    // marqueur « recherche en cours » : la course n'est pas prise pour orpheline pendant l'attente
+    await this.redis.set(`dispatching:${rideId}`, '1', 'EX', Math.ceil(delayMs / 1000) + 30);
+    this.schedule(rideId, delayMs, () => this.offerNext(rideId));
   }
 
   /** Nouvelle recherche après annulation d'un chauffeur : il est exclu des offres */
@@ -247,7 +251,8 @@ export class DispatchService implements OnModuleDestroy {
     const drivers = await this.drivers.find({ where: { id: In(list.map((c) => c.driverId)) }, relations: { user: true } });
     const byId = new Map(drivers.map((d) => [d.id, d]));
     return list
-      .filter((c) => byId.has(c.driverId))
+      // un chauffeur qui commande pour lui-même (même compte) ne reçoit pas sa propre course
+      .filter((c) => byId.has(c.driverId) && byId.get(c.driverId)!.userId !== ride.passengerId)
       .map((c) => {
         const driver = byId.get(c.driverId)!;
         const points = priorityPoints({ ...driver, rating: driver.user?.rating ?? 5, ratingCount: driver.user?.ratingCount ?? 0 });
@@ -337,7 +342,7 @@ export class DispatchService implements OnModuleDestroy {
     for (const c of candidates) {
       if (sent >= 15) break;
       const d = await this.drivers.findOne({ where: { id: c.driverId } });
-      if (!d || !d.online || d.status !== 'approved') continue;
+      if (!d || !d.online || d.status !== 'approved' || d.userId === ride.passengerId) continue;
       if (d.walletBalance < (await this.minBalance(ride.tenantId))) continue;
       if (!(await this.matchesDestination(d.id, ride))) continue;
       if (!(await this.engineAllowed(d, ride))) continue;

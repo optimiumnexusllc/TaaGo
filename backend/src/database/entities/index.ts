@@ -121,6 +121,8 @@ export interface Branding {
   legalName?: string;
   termsUrl?: string;
   privacyUrl?: string;
+  /** Téléchargement de l'app chauffeur (Play Store ou page de la marque), ouvert depuis l'app client */
+  driverAppUrl?: string;
 }
 
 /** Fonctionnalités activables par marque */

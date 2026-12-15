@@ -97,3 +97,16 @@ jobs:
             echo "::endgroup::"
           done
           exit $rc
+      - name: Captures d'écran des apps (tests de widgets)
+        run: |
+          rc=0
+          for d in mobile/apps/passenger mobile/apps/driver; do
+            (cd "$d" && flutter test --update-goldens test_captures --reporter expanded) || rc=1
+          done
+          exit $rc
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: captures-apps
+          path: mobile/apps/*/test_captures/captures/*.png
+          if-no-files-found: warn

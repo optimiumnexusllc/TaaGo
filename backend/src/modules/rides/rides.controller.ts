@@ -21,6 +21,10 @@ export class RidesController {
     return this.rides.create(u, dto);
   }
   /** Voitures libres autour du passager et délai par catégorie, avant la commande */
+  /** Ma fiabilité (« Top ! Peu d'annulations ») : effet sur la vitesse de recherche */
+  @Roles(UserRole.PASSENGER) @Get('reliability') reliability(@CurrentUser() u: AuthUser) {
+    return this.rides.reliability(u.sub);
+  }
   @Roles(UserRole.PASSENGER) @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Get('nearby') nearby(@CurrentUser() u: AuthUser, @Query('lat') lat: string, @Query('lng') lng: string) {
     return this.rides.nearbyCars(u, Number(lat), Number(lng));

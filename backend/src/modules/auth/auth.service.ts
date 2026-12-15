@@ -117,7 +117,9 @@ export class AuthService implements OnModuleInit {
       driver = await this.drivers.findOne({ where: { userId: user.id } });
       if (!driver) driver = await this.drivers.save(this.drivers.create({ userId: user.id, tenantId: tenant.id }));
     }
-    return { ...(await this.issueTokensRotating(user, driver?.id)), user, driver, isNew };
+    // chauffeur qui ouvre l'app client : même compte, jeton « client » (il commande comme tout le monde)
+    const actAs = app === 'passenger' && user.role === UserRole.DRIVER ? UserRole.PASSENGER : undefined;
+    return { ...(await this.issueTokensRotating(user, driver?.id, actAs)), user, driver, isNew };
   }
 
   async adminLogin(email: string, password: string, totp?: string, ip = '') {
@@ -179,15 +181,17 @@ export class AuthService implements OnModuleInit {
       throw new UnauthorizedException({ message: 'Session compromise : reconnectez-vous', code: 'TOKEN_REUSE' });
     }
     await this.redis.set(`rtused:${jti}`, '1', 'EX', 30);
-    return this.issueTokensRotating(user, payload.driverId);
+    // le renouvellement garde le rôle de l'app qui l'a demandé (client ou chauffeur)
+    const actAs = payload.role === UserRole.PASSENGER && user.role === UserRole.DRIVER ? UserRole.PASSENGER : undefined;
+    return this.issueTokensRotating(user, actAs ? undefined : payload.driverId, actAs);
   }
 
   /** Émet une paire de jetons dont le jeton de renouvellement est à usage unique */
-  async issueTokensRotating(user: User, driverId?: string) {
+  async issueTokensRotating(user: User, driverId?: string, actAs?: UserRole) {
     const jti = randomUUID();
     const ttlS = 60 * 86400;
     await this.redis.set(`rt:${jti}`, user.id, 'EX', ttlS);
-    return this.issueTokens(user, driverId, jti);
+    return this.issueTokens(user, driverId, jti, actAs);
   }
 
   // ---------------------------------------------------------------- 2FA
@@ -215,8 +219,9 @@ export class AuthService implements OnModuleInit {
     return process.env.ADMIN_2FA_REQUIRED === 'true' && !user.totpEnabled && [UserRole.SUPERADMIN, UserRole.ADMIN].includes(user.role);
   }
 
-  issueTokens(user: User, driverId?: string, jti?: string) {
-    const base: AuthUser = { sub: user.id, role: user.role, tenantId: user.tenantId ?? null, driverId, tv: user.tokenVersion ?? 0, ...(AuthService.mustEnroll(user) && { enr: true }) };
+  /** actAs : rôle porté par le jeton quand il diffère du compte (chauffeur dans l'app client) */
+  issueTokens(user: User, driverId?: string, jti?: string, actAs?: UserRole) {
+    const base: AuthUser = { sub: user.id, role: actAs ?? user.role, tenantId: user.tenantId ?? null, driverId, tv: user.tokenVersion ?? 0, ...(AuthService.mustEnroll(user) && { enr: true }) };
     return {
       accessToken: this.jwt.sign({ ...base, typ: 'access' }, { expiresIn: this.cfg.get('jwt.accessTtl') }),
       refreshToken: this.jwt.sign({ ...base, typ: 'refresh', ...(jti && { jti }) }, { expiresIn: this.cfg.get('jwt.refreshTtl') }),

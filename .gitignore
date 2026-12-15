@@ -12,3 +12,5 @@ dump.rdb
 .dart_tool/
 build/
 .claude/claude-security-guidance.local.md
+# captures produites par la CI (flutter test --update-goldens test_captures)
+mobile/apps/*/test_captures/captures/

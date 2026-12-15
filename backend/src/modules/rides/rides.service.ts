@@ -39,6 +39,7 @@ import { GrowthService } from '../growth/growth.service';
 import { normalizePhone } from '../../common/util';
 import { CreateRideDto, QuoteDto } from './rides.dto';
 import { etaSeconds } from '../dispatch/ranking';
+import { reliabilityOf } from './reliability';
 
 /** Chauffeur en retard de plus de 3 minutes sur l'heure annoncée : le passager annule sans frais */
 const DRIVER_LATE_GRACE_MS = 3 * 60_000;
@@ -326,7 +327,33 @@ export class RidesService {
   /** Démarre la recherche (immédiatement, ou à l'approche d'une réservation) */
   async launchSearch(ride: Ride) {
     if (ride.pricingMode === 'offer') await this.dispatch.broadcast(ride.id);
-    else await this.dispatch.start(ride.id);
+    // un client qui annule souvent après l'acceptation voit sa recherche démarrer un peu plus tard
+    else await this.dispatch.start(ride.id, (await this.reliability(ride.passengerId)).searchDelayMs);
+  }
+
+  /**
+   * Fiabilité du client sur ses 30 dernières courses (90 jours) : annulations après l'acceptation
+   * d'un chauffeur et absences au départ. Une annulation gratuite pour retard du chauffeur ne compte pas.
+   * Gardée 10 minutes en cache.
+   */
+  async reliability(userId: string) {
+    const key = `prel:${userId}`;
+    const cached = await this.redis.get(key);
+    if (cached) return reliabilityOf(JSON.parse(cached));
+    const [row] = await this.rides.query(
+      `SELECT count(*) FILTER (WHERE status = 'completed')::int AS completed,
+              count(*) FILTER (WHERE status = 'cancelled_by_passenger' AND "acceptedAt" IS NOT NULL
+                                 AND NOT ("pickupEtaAt" IS NOT NULL AND "cancelledAt" > "pickupEtaAt" + interval '3 minutes'))::int AS "lateCancels",
+              count(*) FILTER (WHERE status = 'cancelled_by_driver' AND "cancelReason" = 'passenger_no_show')::int AS "noShows"
+         FROM (SELECT status, "acceptedAt", "pickupEtaAt", "cancelledAt", "cancelReason" FROM rides
+                WHERE "passengerId" = $1 AND "createdAt" > now() - interval '90 days'
+                  AND status IN ('completed', 'cancelled_by_passenger', 'cancelled_by_driver')
+                ORDER BY "createdAt" DESC LIMIT 30) r`,
+      [userId],
+    );
+    const stats = { completed: row?.completed ?? 0, lateCancels: row?.lateCancels ?? 0, noShows: row?.noShows ?? 0 };
+    await this.redis.set(key, JSON.stringify(stats), 'EX', 600);
+    return reliabilityOf(stats);
   }
 
   /** Appelé par le planificateur pour les réservations dont l'heure approche */
@@ -1111,6 +1138,8 @@ export class RidesService {
     const res = await this.rides.update({ id: ride.id, status: ride.status }, { ...patch, status: to } as any);
     if (!res.affected) throw new ConflictException('La course a changé entre-temps, réessayez');
     Object.assign(ride, patch, { status: to });
+    // course terminée ou annulée : la fiabilité du client est recalculée à sa prochaine commande
+    if (to.startsWith('cancelled') || to === RideStatus.COMPLETED) await this.redis.del(`prel:${ride.passengerId}`);
     if (to.startsWith('cancelled')) {
       ride.cancelledAt = new Date();
       await this.rides.update({ id: ride.id }, { cancelledAt: ride.cancelledAt });
