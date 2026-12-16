@@ -617,6 +617,8 @@ curl -fsSL https://raw.githubusercontent.com/optimiumnexusllc/TaaGo/main/deploy/
 sudo bash install.sh
 ```
 
+Serveur déjà occupé par d'autres sites ? `sudo bash install.sh --proxy-partage` (choisi d'office si les ports 80/443 sont pris) : un Caddy frontal commun sert toutes les plateformes du serveur, chacune par son domaine. Voir [DEPLOIEMENT.md](DEPLOIEMENT.md#proxy-partagé--plusieurs-plateformes-sur-un-même-serveur).
+
 ### 🔁 Livraison continue
 
 Ensuite, tout est automatique : tests → images Docker → analyse de sécurité → test de démarrage → **préproduction** à chaque push sur `main`, **production** à chaque tag `vX.Y.Z` après votre approbation. Un échec déclenche le retour automatique à la version précédente, et la plateforme est surveillée toutes les 15 minutes.

@@ -23,7 +23,8 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
 apt-get -yq upgrade
 apt-get -yq install ca-certificates curl gnupg ufw fail2ban unattended-upgrades jq rclone cron
-timedatectl set-timezone "$TZ_NAME" || true
+# serveur partagé avec d'autres sites (KEEP_TZ=yes) : on ne change pas son fuseau horaire
+[[ ${KEEP_TZ:-no} == yes ]] || timedatectl set-timezone "$TZ_NAME" || true
 # mises à jour de sécurité automatiques
 dpkg-reconfigure -f noninteractive unattended-upgrades
 
@@ -56,7 +57,9 @@ fi
 step "SSH : connexion par clé uniquement"
 # on ne coupe les mots de passe que si une clé permet déjà d'entrer (évite de s'enfermer dehors)
 if [[ -s /root/.ssh/authorized_keys || -s /home/$DEPLOY_USER/.ssh/authorized_keys ]]; then
-  cat > /etc/ssh/sshd_config.d/60-taago.conf <<'CONF'
+  # « 00- » : sshd garde la première valeur lue, et le 50-cloud-init.conf d'Ubuntu réactive les mots de passe
+  rm -f /etc/ssh/sshd_config.d/60-taago.conf
+  cat > /etc/ssh/sshd_config.d/00-taago.conf <<'CONF'
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitRootLogin prohibit-password

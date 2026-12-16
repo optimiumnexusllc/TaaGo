@@ -177,6 +177,7 @@ jobs:
         run: |
           scp -q deploy/docker-compose.prod.yml cible:/opt/taago/docker-compose.yml
           scp -q deploy/Caddyfile cible:/opt/taago/Caddyfile
+          scp -q deploy/docker-compose.proxy-partage.yml cible:/opt/taago/docker-compose.proxy-partage.yml
           scp -q deploy/scripts/*.sh cible:/opt/taago/scripts/
           ssh cible 'chmod 750 /opt/taago/scripts/*.sh'
       - name: Connexion du serveur au registre (jeton éphémère de ce job)

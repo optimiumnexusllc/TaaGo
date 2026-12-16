@@ -1,0 +1,20 @@
+# Caddy frontal partagé. Chaque site a son fichier dans sites/ (taago.caddy, taago.caddy…).
+# Après une modification : docker exec edge-caddy caddy reload --config /etc/caddy/Caddyfile
+{
+	email {$ACME_EMAIL}
+}
+
+(securite) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+	encode zstd gzip
+	log {
+		output stdout
+		format json
+	}
+}
+
+import sites/*.caddy

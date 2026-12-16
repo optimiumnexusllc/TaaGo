@@ -233,6 +233,67 @@ Testez une restauration complète sur la préproduction au moins une fois par tr
 
 Pendant un déploiement, l'API redémarre en **10 à 20 secondes**, le temps de remplacer le conteneur. Caddy **retient les requêtes** pendant ce temps (jusqu'à 30 s, `lb_try_duration`) au lieu de renvoyer une erreur 502 : pour l'usager, l'appli est juste un peu lente, sans message d'erreur. Les connexions temps réel se rétablissent seules. Pour descendre à zéro, il faudra plusieurs instances de l'API derrière Caddy, ce qui suppose de déplacer les minuteurs d'offres dans une file (voir « Montée en charge » dans le README).
 
+## Proxy partagé : plusieurs plateformes sur un même serveur
+
+Un seul programme peut ouvrir les ports 80 et 443. Pour héberger TaaGo à côté d'autres sites (Sondaa, un autre SaaS…), on place devant eux un **Caddy frontal commun** (`/opt/edge`, sources dans `deploy/proxy-partage/`). Il obtient les certificats HTTPS de tous les domaines et envoie chaque domaine à la bonne plateforme par le réseau Docker `edge`. TaaGo n'ouvre alors aucun port et son Caddy intégré n'est pas lancé.
+
+```
+Internet ──80/443──► edge-caddy (/opt/edge)
+                       ├─ api.taago.ml, admin.taago.ml ─► taago-api, taago-admin (réseau edge)
+                       └─ site-existant.com ─────────────────► nginx du site (son propre réseau Docker)
+```
+
+### Installer TaaGo en mode partagé
+
+```bash
+sudo bash install.sh --proxy-partage
+```
+
+Le mode est choisi d'office quand les ports 80/443 sont déjà pris par un autre programme. Le script :
+- écrit `PROXY_PARTAGE=oui` et `COMPOSE_FILE=docker-compose.yml:docker-compose.proxy-partage.yml` dans `/opt/taago/.env`, si bien que toutes les commandes `docker compose --env-file .env …` du dossier suivent ce mode ;
+- prépare `/opt/edge`, crée le réseau `edge` et y installe le site `taago.caddy` (domaines de l'API et de la console) ;
+- démarre le Caddy frontal si les ports 80/443 sont libres. Sinon, TaaGo est installé mais pas encore joignable de l'extérieur : faites passer le site existant derrière le Caddy frontal (section suivante) ;
+- ne change pas le fuseau horaire du serveur : les tâches planifiées des autres sites en dépendent.
+
+Commandes du Caddy frontal (`sudo bash /opt/edge/edge.sh …`) :
+
+| Commande | Effet |
+|---|---|
+| `etat` | sites installés, réseaux, état du conteneur, qui tient les ports 80/443 |
+| `site <fichier>.caddy` | ajoute ou remplace un site ; la configuration est vérifiée avant, l'ancienne est gardée en cas d'erreur, rechargement sans coupure |
+| `reseau <réseau>` | relie le Caddy frontal au réseau Docker d'un site existant |
+| `demarrer` | démarre le Caddy frontal, seulement si les ports 80/443 sont libres |
+| `verifier` · `recharger` | contrôle de la configuration · rechargement sans coupure |
+
+Les en-têtes de sécurité de TaaGo vivent alors dans `/opt/edge/sites/taago.caddy` : un changement de `deploy/Caddyfile` se reporte dans ce fichier.
+
+### Faire passer un site existant derrière le Caddy frontal
+
+Cas type : un site servi par son propre nginx en conteneur, qui tient les ports 80/443 avec un certificat certbot. Sa configuration nginx ne change pas : Caddy lui transmet le trafic en HTTPS sur le réseau Docker du site. Coupure attendue : moins d'une minute, à faire en heure creuse.
+
+1. **Préparer, sans coupure.** Relevez le réseau et le conteneur du site (`docker network ls`, `docker ps`), puis :
+   ```bash
+   sudo bash /opt/edge/edge.sh reseau <reseau_du_site>
+   sed 's/exemple_nginx/<conteneur_nginx>/; s/exemple.com/<domaine>/g' /opt/edge/modeles/site-existant-https.caddy > /tmp/<site>.caddy
+   sudo bash /opt/edge/edge.sh site /tmp/<site>.caddy
+   ```
+2. **Sauvegarder la configuration du site** : `cp <dossier_du_site>/docker-compose.yml <dossier_du_site>/docker-compose.yml.avant-edge`.
+3. **Bascule.** Dans le `docker-compose.yml` du site, retirez le bloc `ports` (`80:80`, `443:443`) du nginx, puis enchaînez :
+   ```bash
+   cd <dossier_du_site> && docker compose up -d nginx && sudo bash /opt/edge/edge.sh demarrer
+   ```
+4. **Vérifier** : `curl -sI https://<domaine> | head -n 1` doit répondre `200` (ou la redirection habituelle du site), de même pour `https://api.taago.ml/health`.
+5. **Retour arrière** si quelque chose ne va pas :
+   ```bash
+   cd /opt/edge && docker compose down
+   cd <dossier_du_site> && cp docker-compose.yml.avant-edge docker-compose.yml && docker compose up -d nginx
+   ```
+
+Après la bascule :
+- le certificat public du site est géré par Caddy ; le renouvellement certbot du site ne sert plus et peut être retiré de sa crontab ;
+- le nginx du site voit l'adresse de Caddy : pour journaliser l'adresse des visiteurs, ajoutez dans son bloc `server` `set_real_ip_from 172.16.0.0/12;` et `real_ip_header X-Real-IP;` ;
+- si le site est redéployé par son propre outil, vérifiez que celui-ci ne remet pas les `ports` 80/443.
+
 ## Ce qui a été vérifié, et ce qui reste à valider
 
 - **Vérifié ici :**
