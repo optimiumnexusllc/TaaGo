@@ -4,9 +4,20 @@
 
 __SITE_DOMAIN__ {
 	import securite
-	@page not path /vitrine/* /config.js
-	rewrite @page /vitrine{path}
-	reverse_proxy taago-admin:80
+	# configuration publique de la marque (liens des apps, contacts, villes) relayée sur ce domaine :
+	# l'API n'accepte en CORS que la console, et seule cette lecture est ouverte ici
+	@config {
+		method GET HEAD
+		path_regexp ^/api/v1/public/tenants/[a-z0-9-]+/config$
+	}
+	handle @config {
+		reverse_proxy taago-api:3000
+	}
+	handle {
+		@page not path /vitrine/* /config.js
+		rewrite @page /vitrine{path}
+		reverse_proxy taago-admin:80
+	}
 }
 
 www.__SITE_DOMAIN__ {

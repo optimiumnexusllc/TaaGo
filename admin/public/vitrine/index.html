@@ -1,120 +1,195 @@
 <!doctype html>
-<html lang="fr">
+<html lang="fr" class="no-js">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>TaaGo — courses, colis, repas et boutiques à Bamako</title>
-<meta name="description" content="TaaGo : commandez une course en moto, taxi ou tricycle, faites livrer un colis, un repas ou les courses de la boutique du quartier. Paiement Orange Money, Moov Money, Wave.">
+<meta name="description" content="TaaGo : une course en moto, taxi ou tricycle, un colis, un repas ou les courses de la boutique du quartier, livrés à Bamako. Paiement Orange Money, Moov Money, Wave.">
 <meta name="theme-color" content="#00b884">
 <meta property="og:title" content="TaaGo — la ville à portée de main">
 <meta property="og:description" content="Courses, colis, repas et boutiques livrés à Bamako.">
 <meta property="og:image" content="/vitrine/img/og-image.png">
 <link rel="icon" href="/vitrine/img/mark.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/vitrine/vitrine.css">
+<link rel="stylesheet" href="/vitrine/vitrine.css?v=20261217">
 <script src="/config.js" defer></script>
-<script src="/vitrine/vitrine.js" defer></script>
+<script src="/vitrine/vitrine.js?v=20261217" defer></script>
 </head>
 <body data-slug="taago-ml" data-brand="TaaGo">
 
-<header class="top">
-  <a href="/" class="logo"><img src="/vitrine/img/wordmark.svg" alt="TaaGo" width="150" height="42"></a>
-  <nav>
+<a class="skip" href="#contenu">Aller au contenu</a>
+<header class="top" data-top>
+  <a href="#accueil" class="logo"><img src="/vitrine/img/wordmark.svg" alt="TaaGo" width="140" height="40"></a>
+  <nav id="menu" data-menu>
     <a href="#services">Services</a>
+    <a href="#fonctionnement">Comment ça marche</a>
     <a href="#chauffeurs">Chauffeurs</a>
     <a href="#commerces">Commerces</a>
-    <a href="#confiance">Confiance</a>
+    <a href="#questions">Questions</a>
+    <a href="#contact">Contact</a>
   </nav>
-  <a class="btn small" data-app="passenger" href="#telecharger">Télécharger</a>
+  <a class="btn small" href="#telecharger">Télécharger</a>
+  <button class="burger" type="button" aria-controls="menu" aria-expanded="false" aria-label="Ouvrir le menu" data-burger><span></span><span></span><span></span></button>
 </header>
 
-<main>
-<section class="hero">
+<main id="contenu">
+<section class="hero" id="accueil">
+  <div class="blobs" aria-hidden="true"><i></i><i></i><i></i></div>
   <div class="hero-text">
-    <p class="eyebrow">Bamako · Mali</p>
-    <h1>La ville <span>à portée de main</span>.</h1>
-    <p class="lead">Une course en moto, en taxi ou en tricycle, un colis à envoyer, un repas ou les courses de la boutique du quartier : tout se commande dans une seule app, avec un prix affiché avant de partir.</p>
-    <div class="cta" id="telecharger">
-      <a class="btn" data-app="passenger" href="#" aria-disabled="true">Télécharger l'app client</a>
-      <a class="btn ghost" data-app="driver" href="#chauffeurs">Devenir chauffeur</a>
+    <p class="eyebrow"><span class="dot"></span>Bamako · Mali</p>
+    <h1>La ville <span class="grad">à portée de main</span>.</h1>
+    <p class="rotator">Aujourd'hui, j'ai besoin d'<b data-rotate="une course|un colis livré|un repas chaud|la boutique du quartier|un déménagement">une course</b></p>
+    <p class="lead">Moto, taxi ou tricycle, colis, repas ou courses du quotidien : tout se commande dans une seule app, avec un prix affiché avant de partir.</p>
+    <div class="cta">
+      <a class="btn" href="#telecharger">Télécharger l'app client</a>
+      <a class="btn ghost" href="#chauffeurs">Devenir chauffeur</a>
     </div>
-    <p class="hint" data-hint>Disponible sur Android. Fonctionne aussi sans smartphone, par SMS et USSD.</p>
+    <ul class="badges">
+      <li>Prix connu d'avance</li><li>Suivi en direct</li><li>Sans smartphone : SMS et USSD</li>
+    </ul>
   </div>
-  <div class="phones">
-    <img src="/vitrine/img/accueil.jpg" alt="Accueil de l'app : course, livraison, repas, boutiques" width="270" height="385">
-    <img src="/vitrine/img/repas.jpg" alt="Restaurants ouverts près de chez vous" width="270" height="550" class="back">
+  <div class="hero-visual" data-reveal>
+    <img class="map" src="/vitrine/img/anim/ville.svg?v=20261217" alt="" width="520" height="420">
+    <div class="phone front"><img src="/vitrine/img/accueil.jpg" alt="Accueil de l'app : course, livraison, repas, boutiques" width="270" height="385"></div>
+    <div class="phone back"><img src="/vitrine/img/repas.jpg" alt="Restaurants ouverts près de chez vous" width="270" height="550"></div>
+    <div class="chip c1"><span class="live"></span>Chauffeur en route</div>
+    <div class="chip c2">Prix affiché avant de partir</div>
   </div>
 </section>
+
+<div class="marquee" aria-hidden="true"><div>
+  <span>Course</span><span>Colis</span><span>Repas</span><span>Boutiques</span><span>Déménagement</span><span>Fret</span><span>Trajet partagé</span><span>Paiement mobile money</span>
+  <span>Course</span><span>Colis</span><span>Repas</span><span>Boutiques</span><span>Déménagement</span><span>Fret</span><span>Trajet partagé</span><span>Paiement mobile money</span>
+</div></div>
 
 <section id="services" class="services">
+  <p class="eyebrow">Services</p>
   <h2>Tout ce qui bouge en ville</h2>
   <div class="grid">
-    <article data-feature="always"><span class="ico">🏍️</span><h3>Course</h3><p>Moto, taxi, tricycle ou voiture : le prix est connu avant de partir, le chauffeur arrive en quelques minutes.</p></article>
-    <article data-feature="delivery"><span class="ico">📦</span><h3>Colis</h3><p>Un document, un sac, un carton : livré en ville avec un code de remise. Paiement à la livraison possible.</p></article>
-    <article data-feature="restaurants"><span class="ico">🍲</span><h3>Repas</h3><p>Les restaurants du quartier préparent votre plat ; le livreur arrive quand c'est prêt, encore chaud.</p></article>
-    <article data-feature="shops"><span class="ico">🛒</span><h3>Boutiques</h3><p>Riz, huile, sucre, produits du quotidien : la boutique emballe, le livreur vous l'apporte.</p></article>
-    <article data-feature="moving"><span class="ico">🚚</span><h3>Déménagement et fret</h3><p>Camionnette ou camion, avec ou sans porteurs, pour un déménagement ou une marchandise.</p></article>
-    <article data-feature="always"><span class="ico">👨‍👩‍👧</span><h3>Famille et sécurité</h3><p>Trajet partagé en direct avec un proche, bouton d'urgence, chauffeurs vérifiés et notés.</p></article>
+    <article data-feature="always" data-reveal><img src="/vitrine/img/anim/course.svg?v=20261217" alt="" width="240" height="150"><h3>Course</h3><p>Moto, taxi, tricycle ou voiture : le prix est connu avant de partir, le chauffeur arrive en quelques minutes.</p></article>
+    <article data-feature="delivery" data-reveal><img src="/vitrine/img/anim/colis.svg?v=20261217" alt="" width="240" height="150"><h3>Colis</h3><p>Un document, un sac, un carton : livré en ville avec un code de remise. Paiement à la livraison possible.</p></article>
+    <article data-feature="restaurants" data-reveal><img src="/vitrine/img/anim/repas.svg?v=20261217" alt="" width="240" height="150"><h3>Repas</h3><p>Les restaurants du quartier préparent votre plat ; le livreur passe quand c'est prêt et vous l'apporte encore chaud.</p></article>
+    <article data-feature="shops" data-reveal><img src="/vitrine/img/anim/boutique.svg?v=20261217" alt="" width="240" height="150"><h3>Boutiques</h3><p>Riz, huile, sucre, produits du quotidien : la boutique emballe, le livreur vous l'apporte.</p></article>
+    <article data-feature="moving" data-reveal><img src="/vitrine/img/anim/fret.svg?v=20261217" alt="" width="240" height="150"><h3>Déménagement et fret</h3><p>Camionnette ou camion, avec ou sans porteurs, pour un déménagement ou une marchandise.</p></article>
+    <article data-feature="always" data-reveal><img src="/vitrine/img/anim/famille.svg?v=20261217" alt="" width="240" height="150"><h3>Famille et sécurité</h3><p>Trajet partagé en direct avec un proche, bouton d'urgence, chauffeurs vérifiés et notés.</p></article>
   </div>
 </section>
 
-<section class="steps">
-  <h2>Comment ça marche</h2>
+<section id="fonctionnement" class="steps">
+  <p class="eyebrow">Comment ça marche</p>
+  <h2>Quatre gestes, pas de surprise</h2>
   <ol>
-    <li><b>Choisissez</b> une course, un colis, un repas ou une boutique.</li>
-    <li><b>Voyez le prix</b> avant de confirmer : pas de surprise à l'arrivée.</li>
-    <li><b>Suivez</b> le chauffeur ou le livreur sur la carte, en direct.</li>
-    <li><b>Payez</b> comme vous voulez : <span data-payments>Orange Money, Moov Money, Wave, carte</span>.</li>
+    <li data-reveal><b>Choisissez</b> une course, un colis, un repas ou une boutique.</li>
+    <li data-reveal><b>Voyez le prix</b> avant de confirmer : pas de surprise à l'arrivée.</li>
+    <li data-reveal><b>Suivez</b> le chauffeur ou le livreur sur la carte, en direct.</li>
+    <li data-reveal><b>Payez</b> comme vous voulez : <span data-payments>Orange Money, Moov Money, Wave, carte</span>.</li>
   </ol>
+  <div class="ussd" data-reveal>
+    <img src="/vitrine/img/anim/ussd.svg?v=20261217" alt="" width="240" height="150">
+    <div><h3>Pas de smartphone ? Pas de problème.</h3><p>TaaGo fonctionne aussi depuis un téléphone simple, par SMS et USSD : vous commandez sans internet et recevez la confirmation par SMS.</p></div>
+  </div>
 </section>
 
-<section id="chauffeurs" class="split">
-  <div>
+<section id="chauffeurs" class="split dark">
+  <div data-reveal>
     <p class="eyebrow">Chauffeurs et livreurs</p>
     <h2>Gagnez plus, avec des règles claires</h2>
     <ul class="checks">
       <li>Commission annoncée à l'avance, ou forfait sans commission</li>
       <li>Gains versés sur votre mobile money</li>
-      <li>Courses, colis, repas : plus de demandes toute la journée</li>
+      <li>Courses, colis, repas : des demandes toute la journée</li>
       <li>Assistance locale et frais d'annulation quand le client ne vient pas</li>
+      <li>Bourse de fret, tontine entre chauffeurs, location-vente</li>
     </ul>
-    <a class="btn" data-app="driver" href="#" aria-disabled="true">Télécharger l'app chauffeur</a>
+    <div class="cta"><a class="btn" href="#telecharger">Télécharger l'app chauffeur</a><a class="btn ghost light" href="#contact">Parler à l'équipe</a></div>
   </div>
-  <img src="/vitrine/img/chauffeur-services.jpg" alt="Travaillez comme chauffeur avec TaaGo" width="270" height="450">
+  <div class="visual" data-reveal>
+    <img class="illu" src="/vitrine/img/anim/gains.svg?v=20261217" alt="" width="240" height="150">
+    <div class="phone"><img src="/vitrine/img/chauffeur-services.jpg" alt="Travaillez comme chauffeur avec TaaGo" width="270" height="450"></div>
+  </div>
 </section>
 
 <section id="commerces" class="split reverse">
-  <img src="/vitrine/img/plat-options.jpg" alt="Choix des options d'un plat" width="270" height="360">
-  <div>
+  <div class="visual" data-reveal>
+    <img class="illu" src="/vitrine/img/anim/commerce.svg?v=20261217" alt="" width="240" height="150">
+    <div class="phone"><img src="/vitrine/img/plat-options.jpg" alt="Choix des options d'un plat" width="270" height="360"></div>
+  </div>
+  <div data-reveal>
     <p class="eyebrow">Restaurants, boutiques, flottes</p>
     <h2>Vendez plus, sans livreur à gérer</h2>
     <ul class="checks">
       <li>Votre menu ou vos articles dans l'app, avec photos et options</li>
       <li>Vous acceptez chaque commande avec votre temps de préparation</li>
-      <li>Le livreur vient au comptoir quand c'est prêt, encaisse pour vous</li>
+      <li>Le livreur vient au comptoir quand c'est prêt et encaisse pour vous</li>
       <li>L'argent arrive sur votre solde, frais connus d'avance</li>
     </ul>
-    <p>Dans l'app client : <b>Mon compte › Devenir partenaire</b> (restaurant, boutique, flotte de motos, point relais).</p>
+    <p>Dans l'app client : <b>Mon compte › Devenir partenaire</b> (restaurant, boutique, flotte de motos, point relais). L'équipe valide votre fiche avant l'ouverture.</p>
+    <div class="cta"><a class="btn" href="#telecharger">Devenir partenaire</a><a class="btn ghost" href="#contact">Nous écrire</a></div>
   </div>
 </section>
 
 <section id="confiance" class="trust">
+  <p class="eyebrow">Confiance</p>
   <h2>Confiance et données</h2>
   <div class="grid three">
-    <article><h3>Prix honnêtes</h3><p>Le prix est calculé avant le départ ; une attente ou un détour sont expliqués sur le reçu.</p></article>
-    <article><h3>Vos données protégées</h3><p>Votre numéro n'est jamais montré aux commerces ; appels masqués avec le chauffeur.</p></article>
-    <article><h3>Assistance locale</h3><p data-support>Une équipe à Bamako répond par téléphone et WhatsApp.</p></article>
+    <article data-reveal><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></span><h3>Prix honnêtes</h3><p>Le prix est calculé avant le départ ; une attente ou un détour sont expliqués sur le reçu.</p></article>
+    <article data-reveal><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span><h3>Vos données protégées</h3><p>Votre numéro n'est jamais montré aux commerces ; appels masqués avec le chauffeur. <a href="/confidentialite" data-link="privacy">En savoir plus</a></p></article>
+    <article data-reveal><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-5A8 8 0 1 1 21 12z"/></svg></span><h3>Assistance locale</h3><p>Une équipe à Bamako vous répond. <a href="#contact">Nous contacter</a></p></article>
   </div>
 </section>
 
-<section class="cities">
-  <p>Disponible à <b data-cities>Bamako</b>. D'autres villes arrivent bientôt.</p>
+<section id="telecharger" class="download">
+  <div class="download-in" data-reveal>
+    <p class="eyebrow">Télécharger</p>
+    <h2>Prêt à démarrer ?</h2>
+    <p class="lead">Deux apps Android, légères et pensées pour les réseaux mobiles.</p>
+    <div class="apps">
+      <div class="app-card">
+        <img src="/vitrine/img/mark.svg" alt="" width="48" height="48">
+        <div><h3>TaaGo</h3><p>Commander une course, un colis, un repas, faire ses courses. Pour les commerces : Mon compte › Devenir partenaire.</p></div>
+        <a class="store soon" data-store="passenger" href="#contact"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.5v17l14-8.5z"/></svg><span>Bientôt sur Google Play · être prévenu</span></a>
+      </div>
+      <div class="app-card">
+        <img src="/vitrine/img/mark.svg" alt="" width="48" height="48">
+        <div><h3>TaaGo Chauffeur</h3><p>Recevoir des courses et des livraisons, suivre ses gains, rejoindre un parc ou une tontine.</p></div>
+        <a class="store soon" data-store="driver" href="#contact"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.5v17l14-8.5z"/></svg><span>Bientôt sur Google Play · être prévenu</span></a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="questions" class="faq">
+  <p class="eyebrow">Questions fréquentes</p>
+  <h2>Vous vous demandez…</h2>
+  <details data-reveal><summary>Comment est calculé le prix ?</summary><p>Selon la distance et le type de véhicule, avant que vous confirmiez. Une attente ou un détour demandé en route sont détaillés sur le reçu.</p></details>
+  <details data-reveal><summary>Comment payer ?</summary><p>Avec les moyens proposés dans l'app : <span data-payments>Orange Money, Moov Money, Wave, carte</span>. Pour un colis ou une commande, le paiement à la livraison est possible.</p></details>
+  <details data-reveal><summary>Je n'ai pas de smartphone, puis-je commander ?</summary><p>Oui : TaaGo fonctionne aussi par SMS et USSD, depuis n'importe quel téléphone.</p></details>
+  <details data-reveal><summary>Comment devenir chauffeur ou livreur ?</summary><p>Installez l'app chauffeur et créez votre compte avec votre pièce d'identité. L'équipe vérifie votre dossier avant votre première course.</p></details>
+  <details data-reveal><summary>J'ai un restaurant ou une boutique : comment vendre sur TaaGo ?</summary><p>Dans l'app client, ouvrez <b>Mon compte › Devenir partenaire</b>. Après validation, vous ajoutez votre menu ou vos articles et vous recevez les commandes.</p></details>
+  <details data-reveal><summary>Que faites-vous de mes données ?</summary><p>Seulement ce qui sert à vos courses et livraisons. Le détail est dans notre <a href="/confidentialite" data-link="privacy">politique de confidentialité</a>.</p></details>
+</section>
+
+<section id="contact" class="contact">
+  <div class="contact-in" data-reveal>
+    <p class="eyebrow">Contact</p>
+    <h2>Une question ? Parlons-en.</h2>
+    <p class="lead">Disponible à <b data-cities>Bamako</b>. D'autres villes arrivent bientôt.</p>
+    <div class="channels">
+      <a class="channel" data-channel="whatsapp" href="#contact" hidden><span>WhatsApp</span><b data-value></b></a>
+      <a class="channel" data-channel="phone" href="#contact" hidden><span>Téléphone</span><b data-value></b></a>
+      <a class="channel" data-channel="email" href="#contact" hidden><span>E-mail</span><b data-value></b></a>
+    </div>
+    <p class="muted" data-no-channel>Les coordonnées de l'équipe TaaGo s'afficheront ici très bientôt.</p>
+  </div>
 </section>
 </main>
 
 <footer>
-  <img src="/vitrine/img/mark.svg" alt="" width="36" height="36">
-  <p>© <span data-year>2026</span> TaaGo · <span data-legal>OPTIMIUM NEXUS LLC</span></p>
-  <p class="links"><a data-link="terms" href="#">Conditions d'utilisation</a> · <a data-link="privacy" href="#">Confidentialité</a> · <a data-link="contact" href="#confiance">Contact</a></p>
+  <div class="foot">
+    <img src="/vitrine/img/wordmark.svg" alt="TaaGo" width="120" height="34">
+    <nav><a href="#services">Services</a><a href="#chauffeurs">Chauffeurs</a><a href="#commerces">Commerces</a><a href="#telecharger">Télécharger</a></nav>
+  </div>
+  <p class="legal">© <span data-year>2026</span> TaaGo · OPTIMIUM NEXUS LLC</p>
+  <p class="links"><a data-link="terms" href="/conditions">Conditions d'utilisation</a> · <a data-link="privacy" href="/confidentialite">Confidentialité</a> · <a href="#contact">Contact</a></p>
 </footer>
 </body>
 </html>

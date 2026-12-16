@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 150" width="240" height="150" role="img">
+<style>
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+.float { animation: float 4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.pulse { animation: pulse 2.2s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+.dash { stroke-dasharray: 10 10; animation: dash 1.2s linear infinite; }
+.blink { animation: blink 2s ease-in-out infinite; }
+@keyframes float { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-6px) } }
+@keyframes pulse { 0% { transform: scale(.6); opacity: .9 } 100% { transform: scale(2.2); opacity: 0 } }
+@keyframes dash { to { stroke-dashoffset: -20 } }
+@keyframes blink { 0%,100% { opacity: .25 } 50% { opacity: 1 } }
+.drop { animation: drop 3s ease-in infinite; opacity: 0; }@keyframes drop { 0% { transform: translateY(-30px); opacity: 0 } 20% { opacity: 1 } 45%,100% { transform: translateY(34px); opacity: 0 } }.ride { animation: ride 3s ease-in-out infinite; }@keyframes ride { 0%,100% { transform: translateX(0) } 50% { transform: translateX(-10px) } }
+</style>
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#00b884" stop-opacity=".14"/><stop offset="1" stop-color="#7c5cff" stop-opacity=".12"/></linearGradient></defs><rect width="240" height="150" rx="22" fill="url(#bg)"/><rect x="18" y="56" width="70" height="70" rx="8" fill="#fff"/><path d="M14 56 h78 l-6 -18 h-66 z" fill="#00b884"/><path d="M24 38 v18 M40 38 v18 M56 38 v18 M72 38 v18" stroke="#fff" stroke-opacity=".6" stroke-width="5"/><rect x="40" y="90" width="26" height="36" rx="4" fill="#22d3ee"/><rect class="drop" style="animation-delay:0.0s" x="102" y="40" width="14" height="22" rx="4" fill="#7c5cff"/><rect class="drop" style="animation-delay:0.5s" x="120" y="40" width="16" height="18" rx="4" fill="#22d3ee"/><rect class="drop" style="animation-delay:1.0s" x="138" y="40" width="12" height="24" rx="4" fill="#fff"/><path d="M96 70 h60 l-6 58 h-48 z" fill="#00b884"/><path d="M112 70 v-8 a14 14 0 0 1 28 0 v8" fill="none" stroke="#0f172a" stroke-width="4"/><g class="ride"><g transform="translate(200,112)"><g transform="scale(0.8)"><circle cx="-14" cy="8" r="8" fill="none" stroke="#0f172a" stroke-width="3.5"/><circle cx="16" cy="8" r="8" fill="none" stroke="#0f172a" stroke-width="3.5"/><path d="M-14 8 L-2 -4 L10 -4 L16 8" fill="none" stroke="#00b884" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M-4 -4 L2 -14 L8 -14" fill="none" stroke="#0f172a" stroke-width="3" stroke-linecap="round"/><circle cx="0" cy="-22" r="6" fill="#22d3ee"/><path d="M-3 -16 L3 -6" stroke="#0f172a" stroke-width="4" stroke-linecap="round"/></g></g></g></svg>
