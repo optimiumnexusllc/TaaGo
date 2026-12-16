@@ -46,7 +46,8 @@ fi
 [[ $(val NODE_ENV) == production || -z $(val NODE_ENV) ]] && ok "mode production" || block "NODE_ENV doit valoir production"
 [[ $(val PAYMENTS_MOCK) != true ]] && ok "paiements simulés désactivés" || block "PAYMENTS_MOCK=true : les paiements seraient simulés"
 [[ -s secrets/files-encryption.key ]] && ok "clé de chiffrement des documents présente" || block "secrets/files-encryption.key absente"
-command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q active && ok "pare-feu actif" || advise "pare-feu (ufw) inactif"
+# lu dans ufw.conf (lisible par tous) : « ufw status » exige root et le bilan tourne sous « deploy »
+grep -qs '^ENABLED=yes' /etc/ufw/ufw.conf && ok "pare-feu actif" || advise "pare-feu (ufw) inactif"
 
 section "2. Connexion des usagers (SMS)"
 sms=$(val SMS_PROVIDER)
