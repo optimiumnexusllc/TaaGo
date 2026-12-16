@@ -22,7 +22,10 @@ if [[ ${1:-} == --local ]]; then
   check "API en bonne santé (base + Redis)" grep -q '"status":"ok"' <<<"$health"
   if [[ -n $VERSION ]]; then check "API en version $VERSION" grep -q "\"version\":\"$VERSION\"" <<<"$health"; fi
   check "configuration publique de la marque $TENANT" in_api "/api/v1/public/tenants/$TENANT/config"
-  check "page de suivi publique (404 sur un faux lien)" status_404 /t/inexistant
+  # la page /t/… est servie pour tout lien (elle interroge l'API ensuite) : c'est l'API de suivi qui répond 404
+  track_page() { in_api /t/inexistant | grep -q '<html'; }
+  check "page de suivi publique servie" track_page
+  check "suivi public : 404 sur un faux lien" status_404 /api/v1/public/track/inexistant
   v9_cfg() { in_api "/api/v1/public/tenants/$TENANT/config" | grep -q '"saleLinks"'; }
   check "services de proximité publiés dans la configuration" v9_cfg
   sale_page() { in_api /s/inexistant | grep -q 'plus actif'; }
@@ -50,7 +53,9 @@ health=$("${CURL[@]}" "$API/health/ready" || true)
 check "API en bonne santé (base + Redis)" grep -q '"status":"ok"' <<<"$health"
 if [[ -n $VERSION ]]; then check "API en version $VERSION" grep -q "\"version\":\"$VERSION\"" <<<"$health"; fi
 check "configuration publique de la marque $TENANT" "${CURL[@]}" "$API/api/v1/public/tenants/$TENANT/config"
-check "page de suivi publique (404 sur un faux lien)" status_is 404 "$API/t/inexistant"
+track_page() { "${CURL[@]}" "$API/t/inexistant" | grep -q '<html'; }
+check "page de suivi publique servie" track_page
+check "suivi public : 404 sur un faux lien" status_is 404 "$API/api/v1/public/track/inexistant"
 v9_cfg() { "${CURL[@]}" "$API/api/v1/public/tenants/$TENANT/config" | grep -q '"saleLinks"'; }
 check "services de proximité publiés dans la configuration" v9_cfg
 sale_page() { "${CURL[@]}" "$API/s/inexistant" | grep -q 'plus actif'; }
