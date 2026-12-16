@@ -183,7 +183,7 @@ taago/
 ├── Makefile   Raccourcis (make aide)
 ```
 
-> 🌍 **Marque sœur** : [Sondaa](https://github.com/optimiumnexusllc/Hanyago), la même plateforme adaptée au Niger.
+> 🌍 **Marque sœur** : [Sondaa](https://github.com/optimiumnexusllc/Sondaa), la même plateforme adaptée au Niger.
 
 ## Fonctionnalités
 
@@ -276,7 +276,7 @@ Le client paie dans l'application, sur la page de suivi ou depuis un lien WhatsA
 | Sama Money | | | code marchand |
 | Carte bancaire | | CinetPay, Moneroo, FedaPay, PayDunya | |
 
-Au Niger, [Sondaa](https://github.com/optimiumnexusllc/Hanyago) propose Airtel Money en direct, Moov Money (Flooz), Zamani Cash et la carte via iPayMoney, Moneroo ou FedaPay. Le même code sert les deux pays : la liste des fournisseurs s'adapte au pays de la marque.
+Au Niger, [Sondaa](https://github.com/optimiumnexusllc/Sondaa) propose Airtel Money en direct, Moov Money (Flooz), Zamani Cash et la carte via iPayMoney, Moneroo ou FedaPay. Le même code sert les deux pays : la liste des fournisseurs s'adapte au pays de la marque.
 
 | | Comment ça marche |
 |---|---|
