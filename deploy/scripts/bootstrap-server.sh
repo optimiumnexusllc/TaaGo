@@ -123,6 +123,8 @@ ENV
   chmod 600 "$APP_DIR/backend.env"
 fi
 chown -R "$DEPLOY_USER:$DEPLOY_USER" "$APP_DIR"
+# clé lisible par le groupe 1000 (« node », utilisateur du conteneur de l'API) : sinon erreur 500 au chiffrement
+chgrp 1000 "$APP_DIR/secrets/files-encryption.key" && chmod 640 "$APP_DIR/secrets/files-encryption.key"
 
 step "Copie hors serveur des sauvegardes (chaque nuit à 3 h 30)"
 echo "30 3 * * * $DEPLOY_USER $APP_DIR/scripts/backup-offsite.sh >> $APP_DIR/backup-offsite.log 2>&1" > /etc/cron.d/taago-backup

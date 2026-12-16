@@ -1,0 +1,15 @@
+# Site vitrine de TaaGo sur le domaine principal (ex. taago.ml), servi par le conteneur de la console :
+# toutes les adresses sont préfixées par /vitrine, sauf /config.js (adresse de l'API, lue par la page).
+# www redirige vers le domaine principal. Complété par install.sh (SITE_DOMAIN=taago.ml).
+
+__SITE_DOMAIN__ {
+	import securite
+	@page not path /vitrine/* /config.js
+	rewrite @page /vitrine{path}
+	reverse_proxy taago-admin:80
+}
+
+www.__SITE_DOMAIN__ {
+	import securite
+	redir https://__SITE_DOMAIN__{uri} permanent
+}

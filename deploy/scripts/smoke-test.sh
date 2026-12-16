@@ -22,6 +22,9 @@ if [[ ${1:-} == --local ]]; then
   check "API en bonne santé (base + Redis)" grep -q '"status":"ok"' <<<"$health"
   if [[ -n $VERSION ]]; then check "API en version $VERSION" grep -q "\"version\":\"$VERSION\"" <<<"$health"; fi
   check "configuration publique de la marque $TENANT" in_api "/api/v1/public/tenants/$TENANT/config"
+  # double authentification, documents des chauffeurs : la clé de chiffrement doit être lisible par l'API
+  key_readable() { docker compose --env-file .env exec -T api sh -c 'test -r /run/secrets/files_key'; }
+  check "clé de chiffrement lisible par l'API" key_readable
   # la page /t/… est servie pour tout lien (elle interroge l'API ensuite) : c'est l'API de suivi qui répond 404
   track_page() { in_api /t/inexistant | grep -q '<html'; }
   check "page de suivi publique servie" track_page

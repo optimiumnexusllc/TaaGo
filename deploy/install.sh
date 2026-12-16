@@ -101,7 +101,8 @@ for f in deploy/docker-compose.prod.yml deploy/Caddyfile deploy/server.env.examp
          deploy/scripts/bootstrap-server.sh deploy/scripts/deploy.sh deploy/scripts/smoke-test.sh \
          deploy/scripts/rollback.sh deploy/scripts/restore.sh deploy/scripts/backup-offsite.sh backend/.env.example \
          deploy/docker-compose.proxy-partage.yml deploy/proxy-partage/docker-compose.yml deploy/proxy-partage/Caddyfile \
-         deploy/proxy-partage/edge.sh deploy/proxy-partage/modeles/taago.caddy deploy/proxy-partage/modeles/site-existant-https.caddy; do
+         deploy/proxy-partage/edge.sh deploy/proxy-partage/modeles/taago.caddy deploy/proxy-partage/modeles/taago-site.caddy \
+         deploy/proxy-partage/modeles/site-existant-https.caddy deploy/scripts/mise-en-service.sh; do
   mkdir -p "$TMP/$(dirname "$f")"
   curl -fsSL --retry 3 "$RAW/$f" -o "$TMP/$f" || die "Téléchargement impossible : $RAW/$f"
 done
@@ -136,6 +137,12 @@ if [[ $SHARED == yes ]]; then
   setkv "$ENVF" COMPOSE_FILE docker-compose.yml:docker-compose.proxy-partage.yml
   ACME_EMAIL=$ACME_EMAIL bash "$TMP/deploy/proxy-partage/edge.sh" installer
   sed -e "s/__API_DOMAIN__/$API_DOMAIN/g; s/__ADMIN_DOMAIN__/$ADMIN_DOMAIN/g" "$TMP/deploy/proxy-partage/modeles/taago.caddy" > "$TMP/taago.caddy"
+  # site vitrine facultatif sur le domaine principal (SITE_DOMAIN=taago.ml ; www y redirige)
+  if [[ -n ${SITE_DOMAIN:-} ]]; then
+    valid_domain "$SITE_DOMAIN" || die "Domaine du site vitrine invalide : $SITE_DOMAIN"
+    printf '\n' >> "$TMP/taago.caddy"
+    sed -e "s/__SITE_DOMAIN__/$SITE_DOMAIN/g" "$TMP/deploy/proxy-partage/modeles/taago-site.caddy" >> "$TMP/taago.caddy"
+  fi
 else
   sed -i '/^PROXY_PARTAGE=/d; /^COMPOSE_FILE=/d' "$ENVF"
 fi
@@ -163,6 +170,9 @@ elif [[ ! -f $SA ]]; then
   install -m 600 -o deploy -g deploy /dev/null "$SA"
   warn "Pas de clé Firebase : notifications push désactivées (à ajouter plus tard, voir SECURITY.md)"
 fi
+# secrets montés dans le conteneur de l'API, qui tourne sous l'utilisateur « node » (gid 1000) :
+# lecture par ce groupe, sinon la double authentification et les documents chiffrés échouent (erreur 500)
+chgrp 1000 "$APP_DIR/secrets/files-encryption.key" "$SA" && chmod 640 "$APP_DIR/secrets/files-encryption.key" "$SA"
 echo "✓ configuration écrite dans $APP_DIR"
 
 # ─────────────────────────────────────────────────────────── 5. registre d'images
