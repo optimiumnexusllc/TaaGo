@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 150" width="240" height="150" role="img">
+<style>
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+.float { animation: float 4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.pulse { animation: pulse 2.2s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+.dash { stroke-dasharray: 10 10; animation: dash 1.2s linear infinite; }
+.blink { animation: blink 2s ease-in-out infinite; }
+@keyframes float { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-6px) } }
+@keyframes pulse { 0% { transform: scale(.6); opacity: .9 } 100% { transform: scale(2.2); opacity: 0 } }
+@keyframes dash { to { stroke-dashoffset: -20 } }
+@keyframes blink { 0%,100% { opacity: .25 } 50% { opacity: 1 } }
+.truck { animation: bump .6s ease-in-out infinite; }@keyframes bump { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-2px) } }.wheel { animation: spin .6s linear infinite; transform-box: fill-box; transform-origin: center; }@keyframes spin { to { transform: rotate(360deg) } }.lines { animation: lines .6s linear infinite; }@keyframes lines { to { transform: translateX(-70px) } }
+</style>
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#00b884" stop-opacity=".14"/><stop offset="1" stop-color="#7c5cff" stop-opacity=".12"/></linearGradient></defs><rect width="240" height="150" rx="22" fill="url(#bg)"/><g class="lines" stroke="#fff" stroke-width="5" stroke-linecap="round"><path d="M0 132 h40 M70 132 h40 M140 132 h40 M210 132 h40 M280 132 h40"/></g><g class="truck"><rect x="40" y="46" width="104" height="64" rx="8" fill="#00b884"/><rect x="52" y="58" width="22" height="18" rx="3" fill="#fff" opacity=".35"/><rect x="80" y="58" width="22" height="18" rx="3" fill="#fff" opacity=".35"/><path d="M144 66 h30 l20 22 v22 h-50 z" fill="#22d3ee"/><path d="M152 72 h18 l12 14 h-30 z" fill="#fff" opacity=".8"/><g transform="translate(68,112)"><circle r="12" fill="#0f172a"/><g class="wheel"><path d="M-7 0 h14 M0 -7 v14" stroke="#fff" stroke-width="3"/></g></g><g transform="translate(120,112)"><circle r="12" fill="#0f172a"/><g class="wheel"><path d="M-7 0 h14 M0 -7 v14" stroke="#fff" stroke-width="3"/></g></g><g transform="translate(172,112)"><circle r="12" fill="#0f172a"/><g class="wheel"><path d="M-7 0 h14 M0 -7 v14" stroke="#fff" stroke-width="3"/></g></g></g></svg>

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 150" width="240" height="150" role="img">
+<style>
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+.float { animation: float 4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.pulse { animation: pulse 2.2s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+.dash { stroke-dasharray: 10 10; animation: dash 1.2s linear infinite; }
+.blink { animation: blink 2s ease-in-out infinite; }
+@keyframes float { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-6px) } }
+@keyframes pulse { 0% { transform: scale(.6); opacity: .9 } 100% { transform: scale(2.2); opacity: 0 } }
+@keyframes dash { to { stroke-dashoffset: -20 } }
+@keyframes blink { 0%,100% { opacity: .25 } 50% { opacity: 1 } }
+
+</style>
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#00b884" stop-opacity=".14"/><stop offset="1" stop-color="#7c5cff" stop-opacity=".12"/></linearGradient></defs><rect width="240" height="150" rx="22" fill="url(#bg)"/><path d="M10 118 C 60 100, 90 70, 140 72 S 210 50, 232 36" fill="none" stroke="#fff" stroke-width="16" stroke-linecap="round"/><path class="dash" d="M10 118 C 60 100, 90 70, 140 72 S 210 50, 232 36" fill="none" stroke="#00b884" stroke-width="3"/><circle cx="214" cy="42" r="10" fill="#00b884" class="pulse"/><path d="M214 22 c-9 0-15 6-15 14 0 11 15 22 15 22 s15-11 15-22 c0-8-6-14-15-14z" fill="#00b884"/><circle cx="214" cy="36" r="5" fill="#fff"/><g><g transform="translate(0,-12)"><g transform="scale(0.9)"><circle cx="-14" cy="8" r="8" fill="none" stroke="#0f172a" stroke-width="3.5"/><circle cx="16" cy="8" r="8" fill="none" stroke="#0f172a" stroke-width="3.5"/><path d="M-14 8 L-2 -4 L10 -4 L16 8" fill="none" stroke="#00b884" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M-4 -4 L2 -14 L8 -14" fill="none" stroke="#0f172a" stroke-width="3" stroke-linecap="round"/><circle cx="0" cy="-22" r="6" fill="#22d3ee"/><path d="M-3 -16 L3 -6" stroke="#0f172a" stroke-width="4" stroke-linecap="round"/></g></g><animateMotion dur="4.5s" repeatCount="indefinite" path="M10 118 C 60 100, 90 70, 140 72 S 210 50, 232 36" keyPoints="0;.92;.92" keyTimes="0;.8;1" calcMode="linear"/></g></svg>
