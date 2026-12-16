@@ -33,7 +33,12 @@ REQUESTED=$VERSION
 
 # 1. images d'abord : si le téléchargement échoue, rien n'a changé
 TAAGO_VERSION=$VERSION compose pull --quiet api admin
-compose pull --quiet postgres redis caddy backup || true
+# services d'infrastructure présents dans ce mode (en proxy partagé, le Caddy intégré n'existe pas)
+mapfile -t SERVICES < <(compose config --services)
+has() { local s; for s in "${SERVICES[@]}"; do [[ $s == "$1" ]] && return 0; done; return 1; }
+INFRA=(postgres redis backup); has caddy && INFRA+=(caddy)
+FRONT=(api admin); has caddy && FRONT+=(caddy)
+compose pull --quiet "${INFRA[@]}" || true
 
 # une étiquette mobile (main, latest, 1.4) est résolue en version exacte (sha-… ou vX.Y.Z) lue dans
 # l'image : c'est elle qui est enregistrée, vérifiée et utilisée pour un éventuel retour arrière
@@ -76,7 +81,7 @@ rollback() {
   compose logs --no-color --tail 80 api >> "$APP_DIR/deploy.log" 2>&1 || true
   if [[ -n $PREVIOUS && $PREVIOUS != "$VERSION" ]]; then
     set_version "$PREVIOUS"
-    compose up -d --remove-orphans api admin caddy
+    compose up -d --remove-orphans "${FRONT[@]}"
     if wait_healthy "$PREVIOUS"; then log "Retour arrière réussi : $PREVIOUS est en ligne"; else log "RETOUR ARRIÈRE EN ÉCHEC : intervention manuelle (scripts/restore.sh $DUMP)"; fi
   fi
   exit 1

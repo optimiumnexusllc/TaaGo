@@ -72,12 +72,23 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - run: shellcheck -S warning deploy/*.sh deploy/scripts/*.sh mobile/scripts/*.sh admin/docker-entrypoint.d/*.sh
+      - run: shellcheck -S warning deploy/*.sh deploy/scripts/*.sh deploy/proxy-partage/*.sh mobile/scripts/*.sh admin/docker-entrypoint.d/*.sh
       - name: Fichier compose de production valide
         run: |
           cp deploy/server.env.example /tmp/prod.env && sed -i 's/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=x/' /tmp/prod.env
           cd deploy && touch backend.env && mkdir -p secrets && touch secrets/firebase-service-account.json secrets/files-encryption.key
           docker compose -f docker-compose.prod.yml --env-file /tmp/prod.env config -q
+      - name: Mode proxy partagé valide (compose et Caddy frontal)
+        run: |
+          cd deploy
+          docker compose -f docker-compose.prod.yml -f docker-compose.proxy-partage.yml --env-file /tmp/prod.env config --services | tee /tmp/services
+          ! grep -qx caddy /tmp/services
+          docker compose -f proxy-partage/docker-compose.yml config -q
+          mkdir -p /tmp/edge/sites
+          sed 's/__API_DOMAIN__/api.exemple.ne/g; s/__ADMIN_DOMAIN__/admin.exemple.ne/g' proxy-partage/modeles/taago.caddy > /tmp/edge/sites/taago.caddy
+          cp proxy-partage/modeles/site-existant-https.caddy /tmp/edge/sites/
+          docker run --rm -e ACME_EMAIL=tech@exemple.ne -v "$PWD/proxy-partage/Caddyfile:/etc/caddy/Caddyfile:ro" -v /tmp/edge/sites:/etc/caddy/sites:ro \
+            caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 
   mobile:
     name: Apps mobiles (analyse)

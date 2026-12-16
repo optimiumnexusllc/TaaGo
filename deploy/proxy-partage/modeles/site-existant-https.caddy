@@ -1,0 +1,17 @@
+# Exemple : un site déjà servi par son propre nginx (qui gardait les ports 80/443) passe derrière
+# le Caddy frontal SANS toucher à sa configuration. Caddy reçoit le HTTPS public avec son propre
+# certificat, puis transmet au nginx du site en HTTPS sur le réseau Docker du site.
+# Remplacez exemple.com et le nom du conteneur, ajoutez le réseau du site au Caddy frontal
+# (installer.sh --reseau <réseau-du-site>), puis copiez ce fichier dans sites/.
+exemple.com, www.exemple.com {
+	import securite
+	reverse_proxy https://exemple_nginx:443 {
+		transport http {
+			# le certificat du nginx n'est plus vu du public : son nom suffit, sa date d'expiration n'importe plus
+			tls_server_name exemple.com
+			tls_insecure_skip_verify
+		}
+		header_up Host {host}
+		header_up X-Real-IP {remote_host}
+	}
+}

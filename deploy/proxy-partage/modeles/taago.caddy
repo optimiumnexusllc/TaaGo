@@ -1,0 +1,32 @@
+# TaaGo : modèle complété par install.sh --proxy-partage (domaines réels à la place de __API_DOMAIN__ et __ADMIN_DOMAIN__).
+# L'API et la console sont jointes par le réseau « edge » (noms taago-api et taago-admin).
+
+__API_DOMAIN__ {
+	import securite
+	header {
+		# pages publiques (suivi, lien de vente, paiement) : pas d'intégration dans un site tiers,
+		# géolocalisation pour « Partager ma position », ni caméra ni micro
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=()"
+	}
+	reverse_proxy taago-api:3000 {
+		health_uri /health
+		health_interval 10s
+		# mise à jour sans coupure visible : pendant le redémarrage de l'API, Caddy retient
+		# les requêtes (jusqu'à 30 s) au lieu de renvoyer une erreur 502
+		lb_try_duration 30s
+		lb_try_interval 250ms
+	}
+}
+
+__ADMIN_DOMAIN__ {
+	import securite
+	header {
+		# back-office : scripts du seul domaine, appels uniquement vers l'API, aucune intégration en cadre
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://__API_DOMAIN__ wss://__API_DOMAIN__; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "geolocation=(), camera=(), microphone=(), payment=()"
+	}
+	reverse_proxy taago-admin:80
+}

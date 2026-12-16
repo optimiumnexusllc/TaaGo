@@ -7,7 +7,7 @@ description: À lire avant toute modification de TaaGo (Mali) ou de Sondaa (Nige
 
 Deux dépôts jumeaux, même code, marques différentes :
 - `optimiumnexusllc/TaaGo` : Mali, marque par défaut `taago-ml`, indicatif +223, XOF, APDP.
-- `optimiumnexusllc/Hanyago` : Niger, marque par défaut `sondaa-ne`, indicatif +227, XOF, HAPDP.
+- `optimiumnexusllc/Sondaa` : Niger, marque par défaut `sondaa-ne`, indicatif +227, XOF, HAPDP.
 
 Toute correction faite dans l'un se porte dans l'autre (voir « Portage »). Tout est rédigé en **français** : code commenté, messages d'erreur, textes d'interface, documentation.
 

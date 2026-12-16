@@ -1,0 +1,28 @@
+# Mode « proxy partagé » : un seul Caddy frontal sert plusieurs plateformes sur le même serveur
+# (dossier deploy/proxy-partage). TaaGo n'ouvre alors aucun port : l'API et la console rejoignent
+# le réseau Docker « edge » sous les noms taago-api et taago-admin, et le Caddy intégré n'est pas lancé.
+#
+# Activé par install.sh --proxy-partage, qui écrit dans /opt/taago/.env :
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.proxy-partage.yml
+# Toutes les commandes « docker compose --env-file .env … » de ce dossier en tiennent compte.
+services:
+  caddy:
+    # jamais démarré dans ce mode : le profil n'est pas activé
+    profiles: ["caddy-integre"]
+
+  api:
+    networks:
+      default: {}
+      edge:
+        aliases: [taago-api]
+
+  admin:
+    networks:
+      default: {}
+      edge:
+        aliases: [taago-admin]
+
+networks:
+  edge:
+    external: true
+    name: edge

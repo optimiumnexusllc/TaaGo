@@ -15,6 +15,9 @@
 #
 # Options : --yes (aucune question) · --version v1.2.0 (défaut : main) · --ref <branche du dépôt>
 #           --firebase /chemin/cle.json · --sans-ci (ne prépare pas le déploiement continu GitHub)
+#           --proxy-partage : serveur partagé avec d'autres plateformes ; TaaGo n'ouvre aucun port et passe
+#             par le Caddy frontal commun /opt/edge (deploy/proxy-partage). Choisi d'office si 80/443 sont déjà pris
+#             par un autre programme ; le fuseau horaire du serveur n'est alors pas modifié.
 # Relancer le script met à jour la configuration et la version sans toucher aux données ni aux secrets.
 set -Eeuo pipefail
 
@@ -24,6 +27,7 @@ APP_DIR=${APP_DIR:-/opt/taago}
 VERSION=${VERSION:-main}
 ASSUME_YES=no
 WITH_CI=yes
+SHARED=${PROXY_PARTAGE:-no}
 FIREBASE_FILE=${FIREBASE_FILE:-}
 while (($#)); do
   case $1 in
@@ -32,6 +36,7 @@ while (($#)); do
     --ref) REF=$2; shift ;;
     --firebase) FIREBASE_FILE=$2; shift ;;
     --sans-ci) WITH_CI=no ;;
+    --proxy-partage) SHARED=yes ;;
     -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) echo "Option inconnue : $1" >&2; exit 2 ;;
   esac; shift
@@ -78,6 +83,14 @@ valid_domain "$API_DOMAIN" || die "Domaine invalide : $API_DOMAIN"
 valid_domain "$ADMIN_DOMAIN" || die "Domaine invalide : $ADMIN_DOMAIN"
 PUBLIC_IP=$(curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')
 echo "Adresse IP publique : $PUBLIC_IP"
+# serveur déjà occupé (autre site sur 80/443, hors Caddy de TaaGo) : mode proxy partagé obligatoire
+grep -q '^PROXY_PARTAGE=oui' "$EXISTING_ENV" 2>/dev/null && SHARED=yes
+if [[ $SHARED != yes ]] && ss -Htln '( sport = :80 or sport = :443 )' 2>/dev/null | grep -q . \
+   && ! docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'taago-caddy-1'; then
+  warn "Les ports 80/443 sont déjà utilisés par un autre programme : passage en mode proxy partagé"
+  SHARED=yes
+fi
+[[ $SHARED == yes ]] && echo "Mode : proxy partagé (Caddy frontal commun dans /opt/edge)"
 
 # ─────────────────────────────────────────────────────────── 2. fichiers du dépôt
 step "2/8 Téléchargement de la configuration ($REPO@$REF)"
@@ -85,7 +98,9 @@ RAW="https://raw.githubusercontent.com/$REPO/$REF"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 for f in deploy/docker-compose.prod.yml deploy/Caddyfile deploy/server.env.example \
          deploy/scripts/bootstrap-server.sh deploy/scripts/deploy.sh deploy/scripts/smoke-test.sh \
-         deploy/scripts/rollback.sh deploy/scripts/restore.sh deploy/scripts/backup-offsite.sh backend/.env.example; do
+         deploy/scripts/rollback.sh deploy/scripts/restore.sh deploy/scripts/backup-offsite.sh backend/.env.example \
+         deploy/docker-compose.proxy-partage.yml deploy/proxy-partage/docker-compose.yml deploy/proxy-partage/Caddyfile \
+         deploy/proxy-partage/edge.sh deploy/proxy-partage/modeles/taago.caddy deploy/proxy-partage/modeles/site-existant-https.caddy; do
   mkdir -p "$TMP/$(dirname "$f")"
   curl -fsSL --retry 3 "$RAW/$f" -o "$TMP/$f" || die "Téléchargement impossible : $RAW/$f"
 done
@@ -94,7 +109,9 @@ echo "✓ $(find "$TMP" -type f | wc -l) fichiers"
 # ─────────────────────────────────────────────────────────── 3. serveur
 step "3/8 Sécurisation du serveur (Docker, pare-feu, SSH, mises à jour automatiques)"
 BOOT_LOG=/var/log/taago-bootstrap.log
-if ! API_DOMAIN=$API_DOMAIN ADMIN_DOMAIN=$ADMIN_DOMAIN ACME_EMAIL=$ACME_EMAIL APP_DIR=$APP_DIR DEPLOY_PUBKEY=${DEPLOY_PUBKEY:-} \
+# serveur partagé : on garde son fuseau horaire (les tâches planifiées des autres sites en dépendent)
+KEEP_TZ=$([[ $SHARED == yes ]] && echo yes || echo no)
+if ! API_DOMAIN=$API_DOMAIN ADMIN_DOMAIN=$ADMIN_DOMAIN ACME_EMAIL=$ACME_EMAIL APP_DIR=$APP_DIR DEPLOY_PUBKEY=${DEPLOY_PUBKEY:-} KEEP_TZ=$KEEP_TZ \
      bash "$TMP/deploy/scripts/bootstrap-server.sh" > "$BOOT_LOG" 2>&1; then
   tail -n 25 "$BOOT_LOG" >&2; die "Préparation du serveur en échec (journal complet : $BOOT_LOG)"
 fi
@@ -111,6 +128,16 @@ setkv "$ENVF" IMAGE_PREFIX "ghcr.io/${REPO%%/*}"
 setkv "$ENVF" API_DOMAIN "$API_DOMAIN"
 setkv "$ENVF" ADMIN_DOMAIN "$ADMIN_DOMAIN"
 setkv "$ENVF" ACME_EMAIL "$ACME_EMAIL"
+if [[ $SHARED == yes ]]; then
+  # TaaGo sans port ouvert : le Caddy frontal /opt/edge le joint par le réseau Docker « edge »
+  install -m 640 -o deploy -g deploy "$TMP/deploy/docker-compose.proxy-partage.yml" "$APP_DIR/docker-compose.proxy-partage.yml"
+  setkv "$ENVF" PROXY_PARTAGE oui
+  setkv "$ENVF" COMPOSE_FILE docker-compose.yml:docker-compose.proxy-partage.yml
+  ACME_EMAIL=$ACME_EMAIL bash "$TMP/deploy/proxy-partage/edge.sh" installer
+  sed -e "s/__API_DOMAIN__/$API_DOMAIN/g; s/__ADMIN_DOMAIN__/$ADMIN_DOMAIN/g" "$TMP/deploy/proxy-partage/modeles/taago.caddy" > "$TMP/taago.caddy"
+else
+  sed -i '/^PROXY_PARTAGE=/d; /^COMPOSE_FILE=/d' "$ENVF"
+fi
 
 BE="$APP_DIR/backend.env"
 # valeurs sûres par défaut : rien de simulé en production, chaque service s'active une fois ses clés renseignées
@@ -150,6 +177,12 @@ fi
 # ─────────────────────────────────────────────────────────── 6. déploiement
 step "6/8 Déploiement de la version $VERSION (sauvegarde, bascule, contrôles)"
 sudo -u deploy APP_DIR="$APP_DIR" "$APP_DIR/scripts/deploy.sh" "$VERSION"
+EDGE_STARTED=yes
+if [[ $SHARED == yes ]]; then
+  # le site TaaGo n'est ajouté qu'une fois l'API et la console en ligne sur le réseau « edge »
+  bash /opt/edge/edge.sh site "$TMP/taago.caddy"
+  bash /opt/edge/edge.sh demarrer || { EDGE_STARTED=no; warn "Caddy frontal non démarré : ports 80/443 encore pris (voir le résumé)"; }
+fi
 
 # ─────────────────────────────────────────────────────────── 7. données initiales
 step "7/8 Données initiales (marque TaaGo Mali, Bamako, super-administrateur)"
@@ -200,6 +233,7 @@ cat <<FIN
 
 ${bold}À faire${off}
 FIN
+[[ ${EDGE_STARTED:-yes} == yes ]] || echo "  • Proxy partagé : libérez les ports 80/443 puis lancez  sudo bash /opt/edge/edge.sh demarrer  (DEPLOIEMENT.md, « Proxy partagé »)"
 [[ $DNS_OK == yes ]] || echo "  • DNS : créez deux enregistrements A → $PUBLIC_IP pour $API_DOMAIN et $ADMIN_DOMAIN (HTTPS automatique ensuite)"
 cat <<FIN
   • SMS : renseignez SMS_PROVIDER et ses clés dans $APP_DIR/backend.env (modèle : backend.env.reference),
