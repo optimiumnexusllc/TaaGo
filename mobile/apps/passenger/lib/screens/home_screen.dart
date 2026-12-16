@@ -7,6 +7,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:taago_core/taago_core.dart';
 import 'services_screen.dart';
+import 'vitrine_screen.dart';
 import 'ride_screen.dart';
 
 /// Accueil passager : course ou colis, départ / arrêts / destination sur la carte,
@@ -210,6 +211,17 @@ class _HomeScreenState extends State<HomeScreen> {
       };
 
   Quote? get _q => _quotes?.firstWhere((q) => q.code == _selected, orElse: () => _quotes!.first);
+
+  /// Tuiles de l'accueil : un service de course, la vitrine (repas, boutiques) ou tous les services
+  void _onTile(String k, TenantConfig c) {
+    if (k == 'more') {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => ServicesScreen(config: c)));
+    } else if (k == 'food' || k == 'shops') {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => VitrineScreen(config: c, kind: k == 'food' ? 'restaurant' : 'boutique')));
+    } else {
+      _pickService(k);
+    }
+  }
 
   /// Choix du service : déménagement et fret demandent d'abord la description du chargement
   Future<void> _pickService(String s) async {
@@ -501,11 +513,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 tiles: [
                   ServiceTileData('ride', 'Course', Icons.local_taxi, subtitle: _etaMin == null || _service != 'ride' ? 'Commander' : 'à partir de $_etaMin min'),
                   if (f.delivery) const ServiceTileData('delivery', 'Livraison', Icons.inventory_2, subtitle: 'Colis en ville'),
+                  if (f.restaurants && f.delivery && f.cashOnDelivery) const ServiceTileData('food', 'Repas', Icons.restaurant, subtitle: 'Livrés chez vous'),
+                  if (f.shops && f.delivery && f.cashOnDelivery) const ServiceTileData('shops', 'Boutiques', Icons.storefront, subtitle: 'Du quartier'),
                   if (f.moving) const ServiceTileData('moving', 'Déménagement', Icons.chair_alt),
                   if (f.freight) const ServiceTileData('freight', 'Fret', Icons.local_shipping),
                   const ServiceTileData('more', 'Plus', Icons.apps),
                 ],
-                onTap: (k) => k == 'more' ? Navigator.push(context, MaterialPageRoute(builder: (_) => ServicesScreen(config: c))) : _pickService(k),
+                onTap: (k) => _onTile(k, c),
               ),
               const SizedBox(height: 12),
               WhereToBar(

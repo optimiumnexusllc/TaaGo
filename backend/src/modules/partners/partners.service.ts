@@ -37,6 +37,8 @@ export const PARTNER_LABELS: Record<PartnerKind, string> = {
   carrier_company: 'Société de transport (camions)',
   merchant: 'Commerçant (livraisons)',
   vehicle_dealer: 'Vendeur de véhicules (location-vente)',
+  restaurant: 'Restaurant (repas livrés)',
+  boutique: 'Boutique de quartier (vitrine de l’app)',
 };
 
 export interface ApplyInput {
@@ -111,6 +113,10 @@ export class PartnersService {
     if (pending.length >= MAX_PENDING) throw new BadRequestException({ message: 'Trop de candidatures en attente', code: 'TOO_MANY' });
     if (input.kind === 'relay_point' && (input.lat == null || input.lng == null)) {
       throw new BadRequestException({ message: 'Point relais : indiquez son emplacement sur la carte', code: 'LOCATION_REQUIRED' });
+    }
+    // restaurant et boutique : le livreur vient y chercher les commandes
+    if ((input.kind === 'restaurant' || input.kind === 'boutique') && (input.lat == null || input.lng == null)) {
+      throw new BadRequestException({ message: 'Indiquez l’emplacement de votre commerce sur la carte : le livreur vient y chercher les commandes', code: 'LOCATION_REQUIRED' });
     }
     // la ville doit appartenir à la marque du candidat (elle est recopiée telle quelle à la validation)
     if (input.cityId && !(await this.ds.getRepository(City).exists({ where: { id: input.cityId, tenantId: user.tenantId } }))) {
@@ -191,6 +197,11 @@ export class PartnersService {
         const lineId = await this.tools.draftLine(m, app);
         if (lineId) resource = { type: 'line', id: lineId };
       }
+      // restaurant et boutique : fiche en brouillon, le commerce ajoute son menu puis l'équipe l'active
+      if (input.decision === 'approved' && (app.kind === 'restaurant' || app.kind === 'boutique')) {
+        const shopId = await this.tools.draftShop(m, app);
+        if (shopId) resource = { type: 'shop', id: shopId };
+      }
       if (input.decision === 'approved' && app.kind === 'vendor') {
         const itemId = await this.tools.draftCatalogItem(m, app);
         if (itemId) resource = { type: 'catalog-item', id: itemId };
@@ -212,7 +223,7 @@ export class PartnersService {
     const tenant = await this.tenants.byId(app.tenantId);
     const what = PARTNER_LABELS[app.kind];
     const msg = app.status === 'approved'
-      ? `${tenant.branding.appName} : votre candidature « ${what} » (${app.businessName}) est acceptée.${app.reviewNote ? ` ${app.reviewNote}` : ''} Notre équipe vous contacte pour la mise en route.${inviteCode ? ` Code de votre parc à donner à vos chauffeurs : ${inviteCode} (app chauffeur > Mon parc).` : ''}${app.kind === 'vehicle_dealer' ? ' Publiez vos offres dans l’app : Mon compte > Mes offres de véhicules.' : ''}`
+      ? `${tenant.branding.appName} : votre candidature « ${what} » (${app.businessName}) est acceptée.${app.reviewNote ? ` ${app.reviewNote}` : ''} Notre équipe vous contacte pour la mise en route.${inviteCode ? ` Code de votre parc à donner à vos chauffeurs : ${inviteCode} (app chauffeur > Mon parc).` : ''}${app.kind === 'vehicle_dealer' ? ' Publiez vos offres dans l’app : Mon compte > Mes offres de véhicules.' : ''}${app.kind === 'restaurant' || app.kind === 'boutique' ? ' Ajoutez votre menu dans l’app : Mon compte > Mon commerce.' : ''}`
       : `${tenant.branding.appName} : votre candidature « ${what} » n’a pas été retenue. Motif : ${app.reviewNote}. Vous pouvez en déposer une nouvelle dans l’app.`;
     this.rt.toUser(user.id, 'partner:decision', { id: app.id, status: app.status });
     // push neutre (il transite par Google et s'affiche sur l'écran verrouillé) : le code du parc et le motif partent par SMS

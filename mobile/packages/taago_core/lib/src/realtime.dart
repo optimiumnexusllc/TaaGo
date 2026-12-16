@@ -30,7 +30,7 @@ class Realtime with WidgetsBindingObserver {
     // dossier, fret, commerce, école, lignes, contestations, candidatures partenaires
     'driver:status', 'freight:assigned', 'freight:cancelled', 'freight:update', 'freight:bid', 'sale:order',
     'school:event', 'parcel:update', 'seat:cancelled', 'merchant:credited', 'merchant:cod-paid',
-    'dispute:resolved', 'partner:decision', 'ride:next-active',
+    'dispute:resolved', 'partner:decision', 'ride:next-active', 'shop:order',
   ];
 
   void connect() {

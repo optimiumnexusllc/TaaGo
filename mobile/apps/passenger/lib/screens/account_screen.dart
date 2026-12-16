@@ -3,6 +3,8 @@ import 'package:taago_core/taago_core.dart';
 import 'driver_join_screen.dart';
 import 'history_screen.dart';
 import 'merchant_screen.dart';
+import 'my_shop_screen.dart';
+import 'vitrine_screen.dart';
 import 'partner_screen.dart';
 import 'profile_screen.dart';
 import 'referral_screen.dart';
@@ -24,8 +26,12 @@ class AccountView extends StatelessWidget {
   final String phone;
   final ReliabilityInfo? reliability;
   final bool cashOnDelivery;
+  /// Le compte tient un restaurant ou une boutique de la vitrine
+  final bool hasShop;
+  /// Vitrine ouverte dans la marque : « Mes commandes » de repas et de boutiques
+  final bool vitrine;
   final ValueChanged<String> onOpen;
-  const AccountView({super.key, required this.branding, required this.phone, required this.onOpen, this.name, this.reliability, this.cashOnDelivery = false});
+  const AccountView({super.key, required this.branding, required this.phone, required this.onOpen, this.name, this.reliability, this.cashOnDelivery = false, this.hasShop = false, this.vitrine = false});
 
   @override
   Widget build(BuildContext context) {
@@ -66,6 +72,8 @@ class AccountView extends StatelessWidget {
       const SizedBox(height: 16),
       _Group(children: [
         _Item(icon: Icons.card_giftcard, title: 'Réductions et parrainage', subtitle: 'Invitez un ami, gagnez du crédit', onTap: () => onOpen('referral')),
+        if (vitrine) _Item(icon: Icons.receipt_long, title: 'Mes commandes', subtitle: 'Repas et boutiques', onTap: () => onOpen('shopOrders')),
+        if (hasShop) _Item(icon: Icons.restaurant_menu, title: 'Mon commerce', subtitle: 'Commandes, menu, horaires', onTap: () => onOpen('shop')),
         if (cashOnDelivery) _Item(icon: Icons.storefront, title: 'Paiement à la livraison', subtitle: 'Mon solde commerçant', onTap: () => onOpen('merchant')),
       ]),
       const SizedBox(height: 12),
@@ -181,6 +189,7 @@ class _AccountScreenState extends State<AccountScreen> {
   String? _name;
   String _phone = '';
   ReliabilityInfo? _reliability;
+  bool _hasShop = false;
 
   @override
   void initState() {
@@ -201,6 +210,10 @@ class _AccountScreenState extends State<AccountScreen> {
       final r = Map<String, dynamic>.from(await Api.I.get('/rides/reliability'));
       if (mounted) setState(() => _reliability = ReliabilityInfo.fromJson(r));
     } catch (_) {/* indicateur facultatif */}
+    try {
+      final shops = await Api.I.get('/me/shops') as List<dynamic>;
+      if (mounted) setState(() => _hasShop = shops.isNotEmpty);
+    } catch (_) {/* rubrique facultative */}
   }
 
   void _open(String key) {
@@ -217,6 +230,10 @@ class _AccountScreenState extends State<AccountScreen> {
         page = ReferralScreen(config: c);
       case 'merchant':
         page = MerchantScreen(config: c);
+      case 'shop':
+        page = MyShopScreen(config: c);
+      case 'shopOrders':
+        page = MyShopOrdersScreen(config: c);
       case 'partner':
         page = PartnerScreen(config: c);
       case 'driver':
@@ -242,6 +259,8 @@ class _AccountScreenState extends State<AccountScreen> {
           phone: _phone,
           reliability: _reliability,
           cashOnDelivery: widget.config.features.cashOnDelivery,
+          hasShop: _hasShop,
+          vitrine: widget.config.features.restaurants || widget.config.features.shops,
           onOpen: _open,
         ),
       );

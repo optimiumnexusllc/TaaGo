@@ -67,6 +67,12 @@ const TRANSITIONS: Record<string, RideStatus[]> = {
   [RideStatus.IN_PROGRESS]: [RideStatus.COMPLETED, RideStatus.CANCELLED_BY_ADMIN],
 };
 
+/**
+ * Courses de commerce (vitrine, catalogue) : le départ est le comptoir du commerce, pas le client.
+ * Ni « passager absent », ni attente payante, ni dédommagement fondés sur l'attente au départ.
+ */
+export const COMMERCE_SOURCES: readonly string[] = ['shop', 'catalog'];
+
 @Injectable()
 export class RidesService {
   private readonly log = new Logger('Rides');
@@ -198,6 +204,8 @@ export class RidesService {
    * de 500 m du client : appuyer sur « arrivé » de loin ne fait pas payer d'attente au passager.
    */
   private async waitingCounts(ride: Ride): Promise<boolean> {
+    // le retard d'un commerce n'est pas payé par le client
+    if (COMMERCE_SOURCES.includes(ride.source)) return false;
     if (TenantsService.features(await this.tenants.byId(ride.tenantId)).paidWaiting === false) return false;
     return (await this.redis.exists(`arrivednear:${ride.id}`)) === 1;
   }
@@ -557,13 +565,18 @@ export class RidesService {
     const pos = await this.locations.position(ride.driverId!);
     if (pos && haversineMeters(pos.lat, pos.lng, ride.pickupLat, ride.pickupLng) <= 500) await this.redis.set(`arrivednear:${ride.id}`, '1', 'EX', 6 * 3600);
     const passenger = await this.users.findOneBy({ id: ride.passengerId });
-    await this.notifications.push(passenger?.passengerPushToken ?? passenger?.pushToken, 'Votre chauffeur est arrivé', 'Ouvrez l’app pour voir votre code de démarrage', { rideId });
+    if (COMMERCE_SOURCES.includes(ride.source)) {
+      await this.notifications.push(passenger?.passengerPushToken ?? passenger?.pushToken, 'Votre livreur est au commerce', 'Il récupère votre commande puis vient vers vous.', { rideId });
+    } else {
+      await this.notifications.push(passenger?.passengerPushToken ?? passenger?.pushToken, 'Votre chauffeur est arrivé', 'Ouvrez l’app pour voir votre code de démarrage', { rideId });
+    }
     return this.view(rideId, user);
   }
 
   async start(user: AuthUser, rideId: string, pin: string) {
     const ride = await this.ownRideAsDriver(user, rideId);
-    await this.checkCode(ride, 'start', pin, ride.startPin, 'Code incorrect : demandez le code au passager');
+    const who = COMMERCE_SOURCES.includes(ride.source) ? 'au commerce (écran de la commande)' : 'au passager';
+    await this.checkCode(ride, 'start', pin, ride.startPin, `Code incorrect : demandez le code ${who}`);
     if (this.needsProof(ride) && !ride.proofPhotos?.some((p) => p.stage === 'pickup')) {
       throw new BadRequestException({ message: 'Photographiez le chargement avant de partir', code: 'PROOF_REQUIRED', stage: 'pickup' });
     }
@@ -858,6 +871,8 @@ export class RidesService {
    */
   async noShow(user: AuthUser, rideId: string) {
     const ride = await this.ownRideAsDriver(user, rideId);
+    // course de commerce : le client n'est pas au départ, il n'y a pas de « passager absent »
+    if (COMMERCE_SOURCES.includes(ride.source)) throw new BadRequestException({ message: 'Commande d’un commerce : appelez le commerce ou l’équipe', code: 'NO_SHOW_COMMERCE' });
     if (ride.status !== RideStatus.ARRIVED || !ride.arrivedAt) throw new BadRequestException('Signalez d’abord votre arrivée');
     const wait = Number(process.env.NO_SHOW_WAIT_MINUTES ?? 5) * 60_000;
     const waited = Date.now() - ride.arrivedAt.getTime();
@@ -877,6 +892,7 @@ export class RidesService {
    * couple chauffeur-passager (sinon un faux passager complice suffirait à le « cultiver »).
    */
   private async compensationAllowed(ride: Ride) {
+    if (COMMERCE_SOURCES.includes(ride.source)) return false;
     if (!ride.driverId || !(await this.redis.get(`arrivednear:${ride.id}`))) return false;
     return !!(await this.redis.set(`comp:${ride.driverId}:${ride.passengerId}`, ride.id, 'EX', 86400, 'NX'));
   }

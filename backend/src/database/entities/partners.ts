@@ -4,7 +4,7 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, Unique
 const LEN = { kind: 32, name: 120, address: 200, status: 16, note: 300, resource: 40, url: 300, result: 120, phone: 20, category: 60, notes: 1000 } as const;
 
 /** Types de partenaires qui peuvent candidater depuis l'app */
-export const PARTNER_KINDS = ['relay_point', 'vendor', 'fleet', 'line_operator', 'school_transport', 'carrier_company', 'merchant', 'vehicle_dealer'] as const;
+export const PARTNER_KINDS = ['relay_point', 'vendor', 'fleet', 'line_operator', 'school_transport', 'carrier_company', 'merchant', 'vehicle_dealer', 'restaurant', 'boutique'] as const;
 export type PartnerKind = (typeof PARTNER_KINDS)[number];
 export type PartnerApplicationStatus = 'pending' | 'approved' | 'rejected';
 

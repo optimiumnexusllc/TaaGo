@@ -66,6 +66,7 @@ const STATUS: Record<string, [string, string]> = {
   succeeded: ['Payé', 'ok'], paid: ['Payé', 'ok'], failed: ['Échec', 'bad'], processing: ['En cours', 'warn'], cancelled: ['Annulé', 'bad'], refunded: ['Remboursé', 'info'],
   // services de proximité
   open: ['Ouverte', 'info'], assigned: ['Attribuée', 'info'], in_transit: ['En route', 'warn'], delivered: ['Livrée', 'ok'],
+  draft: ['Brouillon', 'warn'], placed: ['À accepter', 'warn'], expired: ['Expirée', 'bad'], dispatch_failed: ['Sans livreur', 'bad'],
   active: ['Actif', 'ok'], dispatched: ['Livreur en route', 'info'], booked: ['Réservée', 'info'], boarding: ['Embarquement', 'info'],
   departed: ['Parti', 'info'], registered: ['Enregistré', 'info'], deposited: ['Déposé en gare', 'info'], loaded: ['Chargé', 'info'],
   collected: ['Retiré', 'ok'], forming: ['En constitution', 'info'], defaulted: ['En retard', 'bad'], sent: ['Envoyé', 'ok'],

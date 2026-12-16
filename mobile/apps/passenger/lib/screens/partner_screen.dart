@@ -31,6 +31,8 @@ class _PartnerScreenState extends State<PartnerScreen> {
   final _product = TextEditingController();
   final _unitPrice = TextEditingController();
   String _category = 'autre';
+  // restaurant, boutique : spécialité affichée dans la vitrine
+  final _speciality = TextEditingController();
   double? _lat, _lng;
   bool _busy = false;
 
@@ -73,7 +75,7 @@ class _PartnerScreenState extends State<PartnerScreen> {
       toast(context, 'Choisissez le type et indiquez le nom de votre structure');
       return;
     }
-    if ((_kind == 'relay_point' || _kind == 'vendor') && _lat == null) {
+    if (_needsPlace && _lat == null) {
       toast(context, 'Placez-vous dans votre commerce et touchez « Ma position »');
       return;
     }
@@ -94,11 +96,12 @@ class _PartnerScreenState extends State<PartnerScreen> {
           if (_kind == 'vendor' && _product.text.trim().isNotEmpty) 'product': _product.text.trim(),
           if (_kind == 'vendor' && _int(_unitPrice) != null) 'unitPrice': _int(_unitPrice)!,
           if (_kind == 'vendor') 'category': _category,
+          if (_isShop && _speciality.text.trim().isNotEmpty) 'category': _speciality.text.trim(),
         },
       });
       if (!mounted) return;
       toast(context, 'Candidature envoyée : réponse par SMS');
-      for (final c in [_name, _contact, _address, _info, _origin, _destination, _seatPrice, _product, _unitPrice]) {
+      for (final c in [_name, _contact, _address, _info, _origin, _destination, _seatPrice, _product, _unitPrice, _speciality]) {
         c.clear();
       }
       setState(() { _kind = null; _lat = null; _lng = null; });
@@ -111,6 +114,12 @@ class _PartnerScreenState extends State<PartnerScreen> {
   }
 
   int? _int(TextEditingController c) => int.tryParse(c.text.replaceAll(RegExp(r'\s'), ''));
+
+  /// Restaurant ou boutique de la vitrine
+  bool get _isShop => _kind == 'restaurant' || _kind == 'boutique';
+
+  /// Le livreur ou le client vient sur place : l'emplacement est obligatoire
+  bool get _needsPlace => _kind == 'relay_point' || _kind == 'vendor' || _isShop;
 
   bool get _isDealer => _mine.any((a) => a['kind'] == 'vehicle_dealer' && a['status'] == 'approved');
 
@@ -161,9 +170,11 @@ class _PartnerScreenState extends State<PartnerScreen> {
             decoration: const InputDecoration(labelText: 'Rayon'),
           ),
         ],
+        if (_isShop)
+          TextField(controller: _speciality, maxLength: 60, decoration: InputDecoration(labelText: _kind == 'restaurant' ? 'Spécialité (grillades, fast-food, plats du jour…)' : 'Rayon (épicerie, pharmacie, quincaillerie…)')),
         TextField(controller: _info, maxLines: 3, decoration: const InputDecoration(labelText: 'Présentez votre activité (horaires, nombre de véhicules, lignes, écoles…)')),
         const SizedBox(height: 8),
-        OutlinedButton.icon(onPressed: _locate, icon: const Icon(Icons.my_location), label: Text(_lat == null ? 'Ma position (obligatoire pour un point relais ou un vendeur)' : 'Position enregistrée')),
+        OutlinedButton.icon(onPressed: _locate, icon: const Icon(Icons.my_location), label: Text(_lat == null ? 'Ma position (obligatoire pour un commerce, un point relais ou un vendeur)' : 'Position enregistrée')),
         const SizedBox(height: 12),
         FilledButton(onPressed: _busy ? null : _send, child: const Text('Envoyer ma candidature')),
       ]),

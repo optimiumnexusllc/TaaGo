@@ -1,0 +1,727 @@
+{
+ "optionGroups": {
+  "taille": {
+   "id": "taille",
+   "name": "Taille",
+   "required": true,
+   "multiple": false,
+   "choices": [
+    {
+     "id": "petit",
+     "name": "Petit",
+     "price": 0
+    },
+    {
+     "id": "grand",
+     "name": "Grand",
+     "price": 500
+    }
+   ]
+  },
+  "supplements": {
+   "id": "supplements",
+   "name": "Suppléments",
+   "required": false,
+   "multiple": true,
+   "choices": [
+    {
+     "id": "viande",
+     "name": "Viande",
+     "price": 500
+    },
+    {
+     "id": "oeuf",
+     "name": "Œuf",
+     "price": 200
+    },
+    {
+     "id": "piment",
+     "name": "Piment à part",
+     "price": 0
+    }
+   ]
+  },
+  "accompagnement": {
+   "id": "accompagnement",
+   "name": "Accompagnement",
+   "required": true,
+   "multiple": false,
+   "choices": [
+    {
+     "id": "frites",
+     "name": "Frites",
+     "price": 0
+    },
+    {
+     "id": "alloco",
+     "name": "Alloco",
+     "price": 300
+    },
+    {
+     "id": "salade",
+     "name": "Salade",
+     "price": 0
+    }
+   ]
+  }
+ },
+ "shops": {
+  "NE": [
+   {
+    "kind": "restaurant",
+    "name": "Maquis Gaweye",
+    "category": "grillades",
+    "description": "Brochettes, poulet braisé et poisson du fleuve, au feu de bois.",
+    "lat": 13.513,
+    "lng": 2.106,
+    "address": "Rond-point Gaweye",
+    "landmark": "Face à l’hôtel, portail bleu",
+    "prepMinutes": 25,
+    "hours": {
+     "0": [
+      [
+       "11:00",
+       "15:00"
+      ],
+      [
+       "18:00",
+       "01:00"
+      ]
+     ],
+     "1": [
+      [
+       "11:00",
+       "15:00"
+      ],
+      [
+       "18:00",
+       "01:00"
+      ]
+     ],
+     "2": [
+      [
+       "11:00",
+       "15:00"
+      ],
+      [
+       "18:00",
+       "01:00"
+      ]
+     ],
+     "3": [
+      [
+       "11:00",
+       "15:00"
+      ],
+      [
+       "18:00",
+       "01:00"
+      ]
+     ],
+     "4": [
+      [
+       "11:00",
+       "15:00"
+      ],
+      [
+       "18:00",
+       "01:00"
+      ]
+     ],
+     "5": [
+      [
+       "11:00",
+       "15:00"
+      ],
+      [
+       "18:00",
+       "01:00"
+      ]
+     ],
+     "6": [
+      [
+       "11:00",
+       "15:00"
+      ],
+      [
+       "18:00",
+       "01:00"
+      ]
+     ]
+    },
+    "ownerPhone": "90000101",
+    "products": [
+     {
+      "section": "Grillades",
+      "name": "Brochettes de mouton (5)",
+      "price": 2500,
+      "options": [
+       "accompagnement"
+      ]
+     },
+     {
+      "section": "Grillades",
+      "name": "Poulet braisé (demi)",
+      "price": 3500,
+      "options": [
+       "accompagnement"
+      ]
+     },
+     {
+      "section": "Grillades",
+      "name": "Capitaine braisé",
+      "price": 5000,
+      "options": [
+       "accompagnement"
+      ],
+      "description": "Poisson du fleuve, oignons et piment"
+     },
+     {
+      "section": "Boissons",
+      "name": "Jus de bissap",
+      "price": 500,
+      "stock": 40
+     },
+     {
+      "section": "Boissons",
+      "name": "Jus de gingembre",
+      "price": 500,
+      "stock": 40
+     }
+    ]
+   },
+   {
+    "kind": "restaurant",
+    "name": "Chez Mama Hadiza",
+    "category": "plats du jour",
+    "description": "Cuisine de maison : riz, dambou, sauces du jour.",
+    "lat": 13.532,
+    "lng": 2.091,
+    "address": "Yantala, rue de la pharmacie",
+    "landmark": "Derrière la mosquée de Yantala",
+    "prepMinutes": 20,
+    "hours": {
+     "0": [
+      [
+       "10:30",
+       "16:00"
+      ]
+     ],
+     "1": [
+      [
+       "10:30",
+       "16:00"
+      ]
+     ],
+     "2": [
+      [
+       "10:30",
+       "16:00"
+      ]
+     ],
+     "3": [
+      [
+       "10:30",
+       "16:00"
+      ]
+     ],
+     "4": [
+      [
+       "10:30",
+       "16:00"
+      ]
+     ],
+     "5": [
+      [
+       "10:30",
+       "16:00"
+      ]
+     ],
+     "6": [
+      [
+       "10:30",
+       "16:00"
+      ]
+     ]
+    },
+    "ownerPhone": "90000102",
+    "products": [
+     {
+      "section": "Plats",
+      "name": "Riz sauce arachide",
+      "price": 1500,
+      "options": [
+       "taille",
+       "supplements"
+      ]
+     },
+     {
+      "section": "Plats",
+      "name": "Dambou au moringa",
+      "price": 1500,
+      "options": [
+       "taille",
+       "supplements"
+      ]
+     },
+     {
+      "section": "Plats",
+      "name": "Riz gras",
+      "price": 1500,
+      "options": [
+       "taille",
+       "supplements"
+      ]
+     },
+     {
+      "section": "Boissons",
+      "name": "Fura da nono",
+      "price": 700
+     }
+    ]
+   },
+   {
+    "kind": "restaurant",
+    "name": "Le Kilishi du Fleuve",
+    "category": "kilishi",
+    "description": "Kilishi de bœuf et de mouton, en sachets.",
+    "lat": 13.506,
+    "lng": 2.134,
+    "address": "Gamkalley",
+    "landmark": "Près du marché de Gamkalley",
+    "prepMinutes": 10,
+    "hours": {
+     "0": [
+      [
+       "08:00",
+       "22:00"
+      ]
+     ],
+     "1": [
+      [
+       "08:00",
+       "22:00"
+      ]
+     ],
+     "2": [
+      [
+       "08:00",
+       "22:00"
+      ]
+     ],
+     "3": [
+      [
+       "08:00",
+       "22:00"
+      ]
+     ],
+     "4": [
+      [
+       "08:00",
+       "22:00"
+      ]
+     ],
+     "5": [
+      [
+       "08:00",
+       "22:00"
+      ]
+     ],
+     "6": [
+      [
+       "08:00",
+       "22:00"
+      ]
+     ]
+    },
+    "ownerPhone": "90000103",
+    "products": [
+     {
+      "section": "Kilishi",
+      "name": "Kilishi de bœuf 250 g",
+      "price": 4000,
+      "stock": 30
+     },
+     {
+      "section": "Kilishi",
+      "name": "Kilishi de mouton 250 g",
+      "price": 4500,
+      "stock": 20
+     }
+    ]
+   },
+   {
+    "kind": "boutique",
+    "name": "Épicerie Wadata",
+    "category": "épicerie",
+    "description": "Riz, huile, sucre, lait, produits d’entretien.",
+    "lat": 13.536,
+    "lng": 2.129,
+    "address": "Wadata, face au marché",
+    "landmark": "Boutique verte à l’angle",
+    "prepMinutes": 5,
+    "hours": {
+     "0": [
+      [
+       "07:00",
+       "22:00"
+      ]
+     ],
+     "1": [
+      [
+       "07:00",
+       "22:00"
+      ]
+     ],
+     "2": [
+      [
+       "07:00",
+       "22:00"
+      ]
+     ],
+     "3": [
+      [
+       "07:00",
+       "22:00"
+      ]
+     ],
+     "4": [
+      [
+       "07:00",
+       "22:00"
+      ]
+     ],
+     "5": [
+      [
+       "07:00",
+       "22:00"
+      ]
+     ],
+     "6": [
+      [
+       "07:00",
+       "22:00"
+      ]
+     ]
+    },
+    "ownerPhone": "90000104",
+    "products": [
+     {
+      "section": "Épicerie",
+      "name": "Sac de riz 5 kg",
+      "price": 4800,
+      "stock": 25
+     },
+     {
+      "section": "Épicerie",
+      "name": "Huile 1 L",
+      "price": 1300,
+      "stock": 40
+     },
+     {
+      "section": "Épicerie",
+      "name": "Sucre en morceaux 1 kg",
+      "price": 900,
+      "stock": 40
+     },
+     {
+      "section": "Épicerie",
+      "name": "Lait en poudre 400 g",
+      "price": 2500,
+      "stock": 20
+     }
+    ]
+   }
+  ],
+  "ML": [
+   {
+    "kind": "restaurant",
+    "name": "Maquis Badala",
+    "category": "grillades",
+    "description": "Brochettes, poulet braisé et capitaine du fleuve Niger.",
+    "lat": 12.63,
+    "lng": -7.998,
+    "address": "Badalabougou, berge du fleuve",
+    "landmark": "À côté du pont des Martyrs",
+    "prepMinutes": 25,
+    "hours": {
+     "0": [
+      [
+       "11:00",
+       "15:00"
+      ],
+      [
+       "18:00",
+       "01:00"
+      ]
+     ],
+     "1": [
+      [
+       "11:00",
+       "15:00"
+      ],
+      [
+       "18:00",
+       "01:00"
+      ]
+     ],
+     "2": [
+      [
+       "11:00",
+       "15:00"
+      ],
+      [
+       "18:00",
+       "01:00"
+      ]
+     ],
+     "3": [
+      [
+       "11:00",
+       "15:00"
+      ],
+      [
+       "18:00",
+       "01:00"
+      ]
+     ],
+     "4": [
+      [
+       "11:00",
+       "15:00"
+      ],
+      [
+       "18:00",
+       "01:00"
+      ]
+     ],
+     "5": [
+      [
+       "11:00",
+       "15:00"
+      ],
+      [
+       "18:00",
+       "01:00"
+      ]
+     ],
+     "6": [
+      [
+       "11:00",
+       "15:00"
+      ],
+      [
+       "18:00",
+       "01:00"
+      ]
+     ]
+    },
+    "ownerPhone": "70000101",
+    "products": [
+     {
+      "section": "Grillades",
+      "name": "Brochettes de mouton (5)",
+      "price": 2500,
+      "options": [
+       "accompagnement"
+      ]
+     },
+     {
+      "section": "Grillades",
+      "name": "Poulet braisé (demi)",
+      "price": 3500,
+      "options": [
+       "accompagnement"
+      ]
+     },
+     {
+      "section": "Grillades",
+      "name": "Capitaine braisé",
+      "price": 5000,
+      "options": [
+       "accompagnement"
+      ],
+      "description": "Poisson du fleuve, oignons et piment"
+     },
+     {
+      "section": "Boissons",
+      "name": "Jus de bissap",
+      "price": 500,
+      "stock": 40
+     },
+     {
+      "section": "Boissons",
+      "name": "Jus de gingembre",
+      "price": 500,
+      "stock": 40
+     }
+    ]
+   },
+   {
+    "kind": "restaurant",
+    "name": "Chez Tantie Awa",
+    "category": "plats du jour",
+    "description": "Riz gras, mafé, tô sauce gombo, comme à la maison.",
+    "lat": 12.6365,
+    "lng": -8.0255,
+    "address": "Hamdallaye ACI 2000",
+    "landmark": "Derrière la station",
+    "prepMinutes": 20,
+    "hours": {
+     "0": [
+      [
+       "10:30",
+       "16:00"
+      ]
+     ],
+     "1": [
+      [
+       "10:30",
+       "16:00"
+      ]
+     ],
+     "2": [
+      [
+       "10:30",
+       "16:00"
+      ]
+     ],
+     "3": [
+      [
+       "10:30",
+       "16:00"
+      ]
+     ],
+     "4": [
+      [
+       "10:30",
+       "16:00"
+      ]
+     ],
+     "5": [
+      [
+       "10:30",
+       "16:00"
+      ]
+     ],
+     "6": [
+      [
+       "10:30",
+       "16:00"
+      ]
+     ]
+    },
+    "ownerPhone": "70000102",
+    "products": [
+     {
+      "section": "Plats",
+      "name": "Riz gras",
+      "price": 1500,
+      "options": [
+       "taille",
+       "supplements"
+      ]
+     },
+     {
+      "section": "Plats",
+      "name": "Mafé",
+      "price": 1500,
+      "options": [
+       "taille",
+       "supplements"
+      ]
+     },
+     {
+      "section": "Plats",
+      "name": "Tô sauce gombo",
+      "price": 1000,
+      "options": [
+       "taille"
+      ]
+     },
+     {
+      "section": "Boissons",
+      "name": "Dégué",
+      "price": 700
+     }
+    ]
+   },
+   {
+    "kind": "boutique",
+    "name": "Alimentation Hippodrome",
+    "category": "épicerie",
+    "description": "Riz, huile, sucre, lait, produits d’entretien.",
+    "lat": 12.656,
+    "lng": -7.9785,
+    "address": "Hippodrome, rue 234",
+    "landmark": "Face à la pharmacie",
+    "prepMinutes": 5,
+    "hours": {
+     "0": [
+      [
+       "07:00",
+       "22:00"
+      ]
+     ],
+     "1": [
+      [
+       "07:00",
+       "22:00"
+      ]
+     ],
+     "2": [
+      [
+       "07:00",
+       "22:00"
+      ]
+     ],
+     "3": [
+      [
+       "07:00",
+       "22:00"
+      ]
+     ],
+     "4": [
+      [
+       "07:00",
+       "22:00"
+      ]
+     ],
+     "5": [
+      [
+       "07:00",
+       "22:00"
+      ]
+     ],
+     "6": [
+      [
+       "07:00",
+       "22:00"
+      ]
+     ]
+    },
+    "ownerPhone": "70000104",
+    "products": [
+     {
+      "section": "Épicerie",
+      "name": "Sac de riz 5 kg",
+      "price": 4800,
+      "stock": 25
+     },
+     {
+      "section": "Épicerie",
+      "name": "Huile 1 L",
+      "price": 1300,
+      "stock": 40
+     },
+     {
+      "section": "Épicerie",
+      "name": "Sucre en morceaux 1 kg",
+      "price": 900,
+      "stock": 40
+     }
+    ]
+   }
+  ]
+ }
+}

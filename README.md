@@ -16,7 +16,7 @@ Plateforme de mobilité et de livraison pour Bamako et l'Afrique de l'Ouest : co
   <a href="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/ci.yml/badge.svg?event=pull_request"/></a>
   <a href="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/deploy.yml"><img alt="Déploiement" src="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/deploy.yml/badge.svg"/></a>
   <a href="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/android.yml"><img alt="Android" src="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/android.yml/badge.svg"/></a>
-  <img alt="Tests" src="https://img.shields.io/badge/tests%20e2e-564%20r%C3%A9ussis-2EA44F"/>
+  <img alt="Tests" src="https://img.shields.io/badge/tests%20e2e-644%20r%C3%A9ussis-2EA44F"/>
   <img alt="Installation" src="https://img.shields.io/badge/installation-1%20commande-00F5A8"/>
   <img alt="Pays" src="https://img.shields.io/badge/lancement-Mali-F59E0B"/>
 </p>
@@ -45,6 +45,7 @@ Plateforme de mobilité et de livraison pour Bamako et l'Afrique de l'Ouest : co
 - ⚖️ **Conforme à l'arrêté du 3 juin 2026** : hors des grandes agglomérations, une course à moto ne part que vers une moto de **moins de 125 cm³**, et le devis le rappelle.
 - ⛽ **Pensé pour les pénuries** : les chauffeurs signalent les stations où ils trouvent de l'**essence ou du gasoil** et voient celles des autres ; supplément carburant activable (0 à 30 %), affiché à part dans le devis.
 - 📦 **Colis payé par le destinataire** : lien signé reçu par SMS pour payer par mobile money, ou espèces au livreur ; argent en séquestre jusqu'à la remise ([détails](#paiement-à-la-livraison-contre-remboursement)).
+- 🍲 **Repas et boutiques livrés** : vitrine des restaurants et boutiques du quartier dans l'app, menus avec options (taille, suppléments), le restaurant accepte avec son temps de préparation et le livreur arrive quand le plat est prêt ; marchandise payée à la livraison et créditée au commerce ([détails](#restauration-et-vitrine-des-commerces)).
 - 📦 **Quatre services** : courses, **livraison de colis**, **déménagement** (déménageurs, étages, assurance) et **fret** (poids, volume, réservation jusqu'à 30 jours), avec photo du chargement et code de livraison.
 - 🤝 **Prix fixe ou négocié** : le passager propose son prix, les chauffeurs font une offre.
 - 🛡️ **Confiance** : appels masqués, selfie du chauffeur avant service, permis vérifiés, bouton SOS, suivi partagé.
@@ -103,6 +104,10 @@ Le fond de carte des captures est illustratif. En production, il vient d'OpenStr
 <tr>
 <td><img src="docs/images/admin-sante-paiements.png" alt="Santé des paiements"/><br/><sub><b>Santé des encaissements</b> : taux de réussite, abandons, délai de confirmation, motifs de refus et paiements sauvés par le secours.</sub></td>
 <td><img src="docs/images/admin-paiements-a-verifier.png" alt="Paiements à vérifier"/><br/><sub><b>À vérifier</b> : paiements par code marchand (Sama Money…) avec la référence du SMS, validés ou refusés par l'équipe.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/admin-restaurants-boutiques.png" alt="Restaurants et boutiques"/><br/><sub><b>Restaurants &amp; boutiques</b> : fiches créées ou reprises des candidatures, activation, commandes suivies étape par étape ; une commande sans livreur revient « à relancer ».</sub></td>
+<td><img src="docs/images/admin-menu-restaurant.png" alt="Menu d'un restaurant"/><br/><sub><b>Menu d'un restaurant</b> : rubriques, prix, options obligatoires (accompagnement, taille), stock et « épuisé ».</sub></td>
 </tr>
 </table>
 
@@ -314,6 +319,27 @@ Les grandes plateformes s'arrêtent au smartphone et à la ville. La version 9 v
 | **Avance de trésorerie** | Jusqu'à 50 % des paiements à la livraison en route, pour les commerçants qui ont déjà 5 encaissements. Frais de 2 % ; l'avance se rembourse seule sur les encaissements suivants |
 | **Gaz et eau** | Catalogue de dépôt (bonbonnes avec échange de bouteille, packs et bidons d'eau). Le livreur encaisse la marchandise **pour le dépôt**, jamais pour l'acheteur |
 
+### Restauration et vitrine des commerces
+
+Deux tuiles de l'accueil, **Repas** et **Boutiques**, ouvrent la vitrine : les commerces ouverts et les plus proches d'abord, recherche par plat (« brochettes », « riz gras »), filtre par spécialité. Le client compose son panier, options comprises, et commande ; il ne paie rien tant que le commerce n'a pas accepté.
+
+```
+Client ── panier (2 × riz gras, grand, viande + œuf ; 1 bissap) ──▶ TaaGo recalcule les prix du menu : 5 900
+Restaurant ── notification, vibration et SMS « nouvelle commande #4821 » ──▶ Accepter (prête dans 30 min) ou Refuser (motif)
+TaaGo ── 22 min plus tard (30 − 8 min de trajet du livreur) ──▶ course de livraison au nom du client, 5 900 à encaisser
+Livreur ── donne le code de retrait au comptoir, remet la commande contre le code du client ──▶ restaurant crédité (frais déduits)
+```
+
+| | |
+|---|---|
+| **Côté client** | Vitrine avec distance, temps de préparation et « ouvre à 18:00 » ; options obligatoires et suppléments ; total affiché avant de commander ; *Mes commandes* (aussi dans Mon compte) : en attente, en préparation, livraison retardée, en livraison avec suivi, livrée ; annulation libre tant que le commerce n'a pas accepté |
+| **Côté commerce** | *Mon compte > Mon commerce* : commandes à accepter en 8 minutes, temps de préparation choisi à chaque commande, « C'est prêt », relance d'une livraison sans livreur, **code de retrait** à donner au livreur, « Fermé maintenant » ; menu (prix, options, stock, épuisé), horaires (plages de nuit acceptées) et commande minimum |
+| **Argent** | Prix toujours recalculés depuis le menu ; marchandise payée à la livraison (espèces au livreur ou mobile money, séquestre jusqu'à la remise) ; course réglée par le client avec son moyen habituel ; commande refusée, expirée ou annulée : rien à payer, stock remis |
+| **Équité** | Le client n'est pas au comptoir : ni « passager absent », ni attente payante sur ces courses, le retard d'un commerce n'est jamais payé par le client |
+| **Données personnelles** | Le commerce voit le prénom, le quartier saisi et la consigne, jamais le numéro ni la position exacte du client |
+| **Robustesse** | Une seule course par commande (réservation en base avant la création de la course), course perdue relancée, acceptation unique sous concurrence, stock jamais négatif, 3 commandes en cours et 10 commandes par minute au plus par client |
+| **Arrivée des commerces** | Candidature « Restaurant » ou « Boutique » (emplacement obligatoire) : fiche en brouillon à la validation, menu ajouté par le commerce, activation par l'équipe ; ou création dans la console (*Restaurants & boutiques*) ; options *Restauration* et *Vitrine des boutiques* par marque |
+
 ### Famille, saisons, événements
 
 | | |
@@ -401,8 +427,13 @@ Charte **claire** : fonds blancs et gris très clairs, texte foncé, couleurs de
 |---|---|---|---|
 | ![Accueil client](docs/images/app-client-accueil.jpg) | ![Mon compte](docs/images/app-client-mon-compte.jpg) | ![Travaillez comme chauffeur](docs/images/app-client-travaillez-comme-chauffeur.jpg) | ![Bandeau chauffeur](docs/images/app-chauffeur-bandeau.jpg) |
 
-- **Accueil client** : tuiles de services (Course « à partir de N min », Livraison, Déménagement, Fret, Plus), grande barre « Où allons-nous ? », favoris et destinations fréquentes ; voitures libres autour sur la carte.
-- **Mon compte** : historique, assistance, services, profil, réductions, paiement à la livraison, **Travaillez comme chauffeur**, Devenir partenaire, sécurité, et la **fiabilité du client** (« Top ! Peu d'annulations ») : au-delà de 25 % d'annulations après l'acceptation d'un chauffeur, la recherche démarre 8 secondes plus tard.
+| Repas livrés | Options d'un plat |
+|---|---|
+| ![Vitrine des restaurants](docs/images/app-client-vitrine-restaurants.jpg) | ![Options d'un plat](docs/images/app-client-plat-options.jpg) |
+
+- **Accueil client** : tuiles de services (Course « à partir de N min », Livraison, **Repas**, **Boutiques**, Déménagement, Fret, Plus), grande barre « Où allons-nous ? », favoris et destinations fréquentes ; voitures libres autour sur la carte.
+- **Repas livrés** : restaurants ouverts et proches d'abord, temps de préparation, « ouvre à 18:00 » ; **options d'un plat** : taille obligatoire (premier choix coché), suppléments, quantité, prix mis à jour.
+- **Mon compte** : historique, assistance, services, profil, réductions, **Mes commandes**, **Mon commerce**, paiement à la livraison, **Travaillez comme chauffeur**, Devenir partenaire, sécurité, et la **fiabilité du client** (« Top ! Peu d'annulations ») : au-delà de 25 % d'annulations après l'acceptation d'un chauffeur, la recherche démarre 8 secondes plus tard.
 - **Travaillez comme chauffeur** : les étapes et les conditions, puis l'app chauffeur s'ouvre (lien `<marque>-driver://open`) ou se télécharge (lien réglé dans la console, « Marques »).
 - **App chauffeur** : bandeau priorité, gains et courses du jour ; « Ma priorité » détaille les points.
 
@@ -441,6 +472,20 @@ Les parcours complets (chauffeur, livreur, camionneur, partenaires, clients, con
 ## Historique des versions
 
 <details open>
+<summary><b>Restauration et vitrine des commerces (décembre 2026)</b></summary>
+
+| Domaine | Changement |
+|---|---|
+| App client | Tuiles **Repas** et **Boutiques** ; vitrine, menu par rubriques, options, panier, *Mes commandes* avec suivi |
+| Commerce | *Mon compte > Mon commerce* : acceptation avec temps de préparation, refus motivé, « C'est prêt », code de retrait, fermeture, menu, horaires |
+| Livraison | Course lancée 8 minutes avant la fin de la préparation, au nom du client ; marchandise payée à la livraison et créditée au commerce ; course perdue relancée par le commerce |
+| Partenaires et console | Candidatures « Restaurant » et « Boutique » ; page *Restaurants & boutiques* ; options par marque |
+| Sécurité | Prix recalculés, une seule course par commande, pas de « passager absent » ni d'attente payante sur les courses de commerce, limites par client, numéro du client jamais montré au commerce |
+| Tests | 644 vérifications de bout en bout (+80 : `e2e-shops.js`), 49 tests unitaires |
+
+</details>
+
+<details>
 <summary><b>Mali : 125 cm³, pénuries de carburant, colis payé par le destinataire (décembre 2026)</b></summary>
 
 | Domaine | Changement |
@@ -680,7 +725,7 @@ La plupart relèvent d'un expert dont l'appel à candidatures et le cahier des c
 
 ## Tests réalisés
 
-`npm run test:e2e` lance 40 tests unitaires (classement des chauffeurs, fiabilité du client, signatures de webhook, montants, envois ambigus, domaines autorisés, masquage du journal, code de connexion WhatsApp, adresses des webhooks sortants, codes devinés en parallèle, dossier chauffeur) puis seize suites (564 vérifications ; `e2e-partner-tools.js` en compte 70 pour les outils d'intégration des partenaires : code d'invitation des parcs, prospects et STOP définitif, brouillons créés à la validation, offres de véhicules et contrats aux montants vus par le chauffeur ; `e2e-rides.js` en compte 32 pour les parcours de course : voitures autour du passager, chauffeur prioritaire, attente au départ, annulation équitable, commandes en chaîne, fiabilité du client, même compte client et chauffeur ; `e2e-workflows.js` en compte 43 pour les parcours : dossier chauffeur et ses refus motivés, candidatures partenaires, portail et reversement des parcs, cloisonnement des services, webhooks sortants ; `e2e-mali.js` en compte 38 pour le Mali : portefeuilles, supplément carburant, règle des 125 cm³ hors agglomération, cylindrée verrouillée après validation, stations signalées (chauffeurs validés, sur place, sans numéro), SMS avec le portefeuille, colis payé par le destinataire en séquestre, remise en attente d'un paiement mobile en cours, paiements validés après annulation signalés à l'équipe, relance d'un paiement ; `e2e-trust.js` en compte 39 pour la version 7, `e2e-logistics.js` 25 pour la version 8, `e2e-cod.js` 18 pour le paiement à la livraison, `e2e-v9.js` 101 pour les services de proximité, `e2e-auto.js` 23 pour les envois automatiques et la surveillance des camions, `e2e-payments.js` 40 pour le paramétrage des paiements : secrets masqués, webhook signé par marque, code marchand de bout en bout, secours, santé, `e2e-audit.js` 31 pour la non-régression de l'audit de sécurité : cloisonnement entre marques (aussi parcs et prospects), champs protégés, retraits simultanés, codes bloqués après 5 erreurs, historique sans secrets, iPayMoney). La première, `e2e-ride-flow.js`, déroule 22 vérifications de bout en bout sur une vraie base de données :
+`npm run test:e2e` lance 49 tests unitaires (classement des chauffeurs, fiabilité du client, signatures de webhook, montants, envois ambigus, domaines autorisés, masquage du journal, code de connexion WhatsApp, adresses des webhooks sortants, codes devinés en parallèle, dossier chauffeur, horaires des commerces et options des plats) puis dix-sept suites (644 vérifications ; `e2e-shops.js` en compte 80 pour la restauration et la vitrine : brouillon à la validation, menu et options, prix recalculés, pause et horaires, acceptation unique sous concurrence, refus, expiration, livreur lancé à la fin de la préparation, une seule course par commande, code de retrait, pas de « passager absent », course perdue relancée, commerce crédité, stock disputé, numéro du client jamais montré, cloisonnement ; `e2e-partner-tools.js` en compte 70 pour les outils d'intégration des partenaires : code d'invitation des parcs, prospects et STOP définitif, brouillons créés à la validation, offres de véhicules et contrats aux montants vus par le chauffeur ; `e2e-rides.js` en compte 32 pour les parcours de course : voitures autour du passager, chauffeur prioritaire, attente au départ, annulation équitable, commandes en chaîne, fiabilité du client, même compte client et chauffeur ; `e2e-workflows.js` en compte 43 pour les parcours : dossier chauffeur et ses refus motivés, candidatures partenaires, portail et reversement des parcs, cloisonnement des services, webhooks sortants ; `e2e-mali.js` en compte 38 pour le Mali : portefeuilles, supplément carburant, règle des 125 cm³ hors agglomération, cylindrée verrouillée après validation, stations signalées (chauffeurs validés, sur place, sans numéro), SMS avec le portefeuille, colis payé par le destinataire en séquestre, remise en attente d'un paiement mobile en cours, paiements validés après annulation signalés à l'équipe, relance d'un paiement ; `e2e-trust.js` en compte 39 pour la version 7, `e2e-logistics.js` 25 pour la version 8, `e2e-cod.js` 18 pour le paiement à la livraison, `e2e-v9.js` 101 pour les services de proximité, `e2e-auto.js` 23 pour les envois automatiques et la surveillance des camions, `e2e-payments.js` 40 pour le paramétrage des paiements : secrets masqués, webhook signé par marque, code marchand de bout en bout, secours, santé, `e2e-audit.js` 31 pour la non-régression de l'audit de sécurité : cloisonnement entre marques (aussi parcs et prospects), champs protégés, retraits simultanés, codes bloqués après 5 erreurs, historique sans secrets, iPayMoney). La première, `e2e-ride-flow.js`, déroule 22 vérifications de bout en bout sur une vraie base de données :
 - configuration de la marque, connexion OTP passager et chauffeur ;
 - validation du chauffeur, devis ;
 - offre en temps réel, acceptation, refus d'un mauvais code de démarrage ;

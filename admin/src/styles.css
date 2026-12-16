@@ -140,6 +140,9 @@ label { display: grid; gap: 6px; font-size: 12px; color: var(--muted); font-weig
 /* ---------- modale ---------- */
 .modal-bg { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 20px; background: rgba(2, 4, 10, .6); backdrop-filter: blur(8px); animation: fade .25s both; }
 .modal { width: min(660px, 100%); max-height: 90vh; overflow: auto; padding: 22px; border-radius: 20px; background: var(--card-solid); border: 1px solid var(--line-strong); box-shadow: 0 30px 80px -20px rgba(0, 0, 0, .7); animation: pop .35s var(--ease) both; }
+/* fenêtre large : tableaux (menu d'un commerce) */
+.modal:has(> .wide) { width: min(1040px, 100%); }
+.row.nowrap { flex-wrap: nowrap; }
 @keyframes fade { from { opacity: 0; } } @keyframes pop { from { opacity: 0; transform: translateY(16px) scale(.96); } }
 
 /* ---------- squelettes de chargement ---------- */
