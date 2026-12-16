@@ -6,7 +6,7 @@ name: edge
 
 services:
   caddy:
-    image: caddy:2-alpine
+    image: ${EDGE_IMAGE:-caddy:2-alpine}
     container_name: edge-caddy
     restart: unless-stopped
     ports: ["80:80", "443:443", "443:443/udp"]

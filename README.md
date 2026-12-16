@@ -617,7 +617,13 @@ curl -fsSL https://raw.githubusercontent.com/optimiumnexusllc/TaaGo/main/deploy/
 sudo bash install.sh
 ```
 
-Serveur déjà occupé par d'autres sites ? `sudo bash install.sh --proxy-partage` (choisi d'office si les ports 80/443 sont pris) : un Caddy frontal commun sert toutes les plateformes du serveur, chacune par son domaine. Voir [DEPLOIEMENT.md](DEPLOIEMENT.md#proxy-partagé--plusieurs-plateformes-sur-un-même-serveur).
+Serveur partagé avec d'autres SaaS ? L'outil **[vps](https://github.com/optimiumnexusllc/Sondaa/blob/main/hebergement/README.md)** (commun à Sondaa et TaaGo) prépare le serveur, installe TaaGo, fait passer un site existant derrière un Caddy frontal commun et déploie toute autre application Docker Compose, avec contrôles et retour arrière automatiques :
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/optimiumnexusllc/Sondaa/main/hebergement/installer.sh | sudo bash
+vps preparer --email tech@taago.ml
+vps installer taago --api api.taago.ml --admin admin.taago.ml --admin-email admin@taago.ml
+```
 
 ### 🔁 Livraison continue
 

@@ -235,6 +235,8 @@ Pendant un déploiement, l'API redémarre en **10 à 20 secondes**, le temps de 
 
 ## Proxy partagé : plusieurs plateformes sur un même serveur
 
+> **Le plus simple : l'outil [vps](https://github.com/optimiumnexusllc/Sondaa/blob/main/hebergement/README.md)**, commun à Sondaa et TaaGo, automatise tout ce qui suit (`vps preparer`, `vps installer taago`, `vps site existant <conteneur>`), avec contrôles et retour arrière automatiques. La procédure manuelle ci-dessous reste valable.
+
 Un seul programme peut ouvrir les ports 80 et 443. Pour héberger TaaGo à côté d'autres sites (Sondaa, un autre SaaS…), on place devant eux un **Caddy frontal commun** (`/opt/edge`, sources dans `deploy/proxy-partage/`). Il obtient les certificats HTTPS de tous les domaines et envoie chaque domaine à la bonne plateforme par le réseau Docker `edge`. TaaGo n'ouvre alors aucun port et son Caddy intégré n'est pas lancé.
 
 ```
