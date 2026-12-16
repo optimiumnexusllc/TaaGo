@@ -177,7 +177,7 @@ fi
 
 # ─────────────────────────────────────────────────────────── 6. déploiement
 step "6/8 Déploiement de la version $VERSION (sauvegarde, bascule, contrôles)"
-sudo -u deploy APP_DIR="$APP_DIR" "$APP_DIR/scripts/deploy.sh" "$VERSION"
+sudo -u deploy APP_DIR="$APP_DIR" SEED_AVANT_CONTROLES=yes "$APP_DIR/scripts/deploy.sh" "$VERSION"
 EDGE_STARTED=yes
 if [[ $SHARED == yes ]]; then
   # le site TaaGo n'est ajouté qu'une fois l'API et la console en ligne sur le réseau « edge »

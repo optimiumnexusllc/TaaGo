@@ -68,7 +68,8 @@ wait_healthy() { # attend que l'API soit saine ET serve la version attendue
     state=$( [[ -n $id ]] && docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id" 2>/dev/null || echo absent)
     if [[ $state == healthy ]]; then
       body=$(compose exec -T api wget -qO- http://127.0.0.1:3000/health/ready 2>/dev/null || true)
-      if [[ $body == *"\"version\":\"$want\""* ]]; then return 0; fi
+      # « * » : n'importe quelle version (retour à une étiquette mobile comme « main », que l'API annonce par son sha)
+      if [[ $want == "*" || $body == *"\"version\":\"$want\""* ]]; then return 0; fi
     fi
     [[ $state == unhealthy || $state == exited ]] && return 1
     sleep 3
@@ -82,7 +83,9 @@ rollback() {
   if [[ -n $PREVIOUS && $PREVIOUS != "$VERSION" ]]; then
     set_version "$PREVIOUS"
     compose up -d --remove-orphans "${FRONT[@]}"
-    if wait_healthy "$PREVIOUS"; then log "Retour arrière réussi : $PREVIOUS est en ligne"; else log "RETOUR ARRIÈRE EN ÉCHEC : intervention manuelle (scripts/restore.sh $DUMP)"; fi
+    local want=$PREVIOUS
+    [[ $PREVIOUS == sha-* || $PREVIOUS == v[0-9]* ]] || want="*"
+    if wait_healthy "$want"; then log "Retour arrière réussi : $PREVIOUS est en ligne"; else log "RETOUR ARRIÈRE EN ÉCHEC : intervention manuelle (scripts/restore.sh $DUMP)"; fi
   fi
   exit 1
 }
@@ -91,6 +94,12 @@ rollback() {
 set_version "$VERSION"
 compose up -d --remove-orphans || rollback
 if ! wait_healthy "$VERSION"; then rollback; fi
+
+# première installation : la marque et le super-administrateur sont créés avant les contrôles,
+# qui vérifient justement la configuration publique de la marque
+if [[ ${SEED_AVANT_CONTROLES:-no} == yes ]]; then
+  compose exec -T api node dist/database/seed.js | tail -3 || rollback
+fi
 
 # 4. contrôles fonctionnels depuis le serveur (via Caddy et le vrai domaine)
 if ! "$APP_DIR/scripts/smoke-test.sh" --local "$VERSION"; then rollback; fi
