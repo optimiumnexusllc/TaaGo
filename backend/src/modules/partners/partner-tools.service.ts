@@ -8,6 +8,7 @@ import { normalizePhone } from '../../common/util';
 import {
   AuditLog,
   CatalogItem,
+  Shop,
   Driver,
   Fleet,
   LeaseContract,
@@ -59,6 +60,13 @@ const LIST_MAX = 500;
 const DEFAULT_INVITES_PER_DAY = 300;
 const NAME_MIN = 2;
 const NAME_MAX = 120;
+/** Spécialité d'un restaurant ou d'une boutique (« grillades », « épicerie ») */
+const CATEGORY_MAX = 60;
+/** Préparation proposée par défaut : un restaurant cuisine, une boutique emballe */
+const RESTAURANT_PREP_MINUTES = 20;
+const BOUTIQUE_PREP_MINUTES = 5;
+/** Commerces au plus par propriétaire (comme dans la console) */
+const SHOPS_PER_OWNER = 5;
 const TEXT_MAX = 60;
 const NOTES_MAX = 1000;
 /** Offres de véhicules : bornes des montants en francs CFA */
@@ -93,6 +101,8 @@ const KIND_LABELS: Record<PartnerKind, string> = {
   carrier_company: 'société de transport',
   merchant: 'commerçant',
   vehicle_dealer: 'vendeur de véhicules',
+  restaurant: 'restaurant',
+  boutique: 'boutique',
 };
 
 /** Étapes que l'équipe peut fixer à la main ; « inscrit » et « actif » viennent aussi des candidatures */
@@ -760,5 +770,18 @@ export class PartnerToolsService {
       vendorUserId: app.userId, vendorName: app.businessName, pickupLat: app.lat, pickupLng: app.lng, pickupAddress: app.address ?? null, active: false,
     }));
     return item.id;
+  }
+
+  /** Restaurant ou boutique créé en brouillon (hors vitrine) à partir de la candidature ; le commerce ajoute son menu */
+  async draftShop(m: EntityManager, app: PartnerApplication): Promise<string | null> {
+    if (app.lat == null || app.lng == null || (app.kind !== 'restaurant' && app.kind !== 'boutique')) return null;
+    if ((await m.count(Shop, { where: { ownerUserId: app.userId } })) >= SHOPS_PER_OWNER) return null;
+    const category = clean(String(app.details.category ?? ''), CATEGORY_MAX) || 'autre';
+    const shop = await m.save(m.create(Shop, {
+      tenantId: app.tenantId, cityId: app.cityId ?? null, ownerUserId: app.userId, kind: app.kind, name: clean(app.businessName, NAME_MAX) ?? app.businessName,
+      category, lat: app.lat, lng: app.lng, address: app.address ?? null, status: 'draft',
+      prepMinutes: app.kind === 'restaurant' ? RESTAURANT_PREP_MINUTES : BOUTIQUE_PREP_MINUTES,
+    }));
+    return shop.id;
   }
 }

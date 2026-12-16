@@ -177,6 +177,10 @@ export interface TenantFeatures {
   chainOrders: boolean;
   /** Attente payante au point de départ, après les minutes gratuites de la catégorie */
   paidWaiting: boolean;
+  /** Restauration : menus, commandes acceptées par le restaurant, livraison à l'heure de fin de préparation */
+  restaurants: boolean;
+  /** Vitrine des boutiques de quartier dans l'app passager */
+  shops: boolean;
 }
 
 /** Services proposés par la plateforme */
@@ -252,6 +256,8 @@ export const DEFAULT_FEATURES: TenantFeatures = {
   strictOnboarding: true,
   chainOrders: true,
   paidWaiting: true,
+  restaurants: true,
+  shops: true,
 };
 
 export interface PaymentProviderConfig {
@@ -916,9 +922,12 @@ export class PaymentConnection {
 export * from './v9';
 import { V9_ENTITIES } from './v9';
 export * from './partners';
+export * from './shops';
+import { SHOP_ENTITIES } from './shops';
 import { PartnerApplication, PartnerWebhook, Prospect, ProspectOptOut, VehicleOffer, VehicleOfferRequest } from './partners';
 
 export const ALL_ENTITIES = [
+  ...SHOP_ENTITIES,
   PaymentConnection,
   PartnerApplication,
   PartnerWebhook,

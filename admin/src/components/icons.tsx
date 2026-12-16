@@ -29,5 +29,6 @@ export const I = {
   pulse: P('M3 12h4l2-6 4 12 2-6h6'),
   alert: P('M12 3l10 18H2z|M12 10v4|M12 17.5v.5'),
   check: P('M4 12l5 5L20 6'),
+  store: P('M3 9l2-5h14l2 5|M3 9h18v2a3 3 0 01-6 0 3 3 0 01-6 0 3 3 0 01-6 0z|M5 13v8h14v-8|M10 21v-5h4v5'),
 };
 export type IconName = keyof typeof I;

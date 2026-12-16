@@ -101,6 +101,8 @@ export default function Brands() {
                 ['ussd', 'Commande sans smartphone (USSD, SMS)'],
                 ['relayPoints', 'Points relais de quartier'],
                 ['catalog', 'Catalogue du quotidien (gaz, eau)'],
+                ['restaurants', 'Restauration : menus, commandes acceptées par le restaurant, livraison à la fin de la préparation'],
+                ['shops', 'Vitrine des boutiques de quartier dans l’app passager'],
                 ['school', 'Transport scolaire par abonnement'],
                 ['seasonal', 'Offres de saison et convois'],
                 ['lines', 'Lignes à places : cars, sotrama, taxi collectif, colis par car'],

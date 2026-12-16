@@ -29,6 +29,7 @@ import Users from './pages/Users';
 import Partners from './pages/Partners';
 import Prospects from './pages/Prospects';
 import VehicleOffers from './pages/VehicleOffers';
+import Shops from './pages/Shops';
 import FleetPortal from './pages/FleetPortal';
 import { AppProvider, useApp } from './store';
 import './styles.css';
@@ -48,6 +49,7 @@ const NAV: [string, IconName, string, string?][] = [
   ['/prospects', 'users', 'Prospects partenaires'],
   ['/partners', 'check', 'Candidatures partenaires'],
   ['/vehicle-offers', 'tag', 'Location-vente'],
+  ['/shops', 'store', 'Restaurants & boutiques'],
   ['/services', 'bolt', 'Services de proximité'],
   ['/pricing', 'tag', 'Villes & tarifs'],
   ['/promos', 'gift', 'Codes promo'],
@@ -160,6 +162,7 @@ function Shell() {
                 <Route path="/partners" element={<Partners />} />
                 <Route path="/prospects" element={<Prospects />} />
                 <Route path="/vehicle-offers" element={<VehicleOffers />} />
+                <Route path="/shops" element={<Shops />} />
                 <Route path="/services" element={<Services />} />
                 <Route path="/pricing" element={<Pricing />} />
                 <Route path="/promos" element={<Promos />} />

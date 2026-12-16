@@ -16,7 +16,7 @@ console.log("export FCM_TEST_PUBLIC_KEY=" + q(publicKey));
 ')"
 # isolation : aucun chauffeur d'une suite précédente ne reste en ligne (base de TEST uniquement)
 reset() {
-  for pat in 'geo:*' 'online:*' 'busy:*' 'drv:*' 'drvride:*' 'drvnext:*' 'chainlock:*' 'offerchain:*' 'drvdest:*' 'throttle:*' 'adminfail:*' 'otpcool:*' 'otphour:*' 'comp:*' 'codefail:*' 'fleetjoin:*' 'fleetchg:*' 'fleetsms:*' 'prospinv:*' 'prospinvday:*'; do
+  for pat in 'geo:*' 'online:*' 'busy:*' 'drv:*' 'drvride:*' 'drvnext:*' 'chainlock:*' 'offerchain:*' 'drvdest:*' 'throttle:*' 'adminfail:*' 'otpcool:*' 'otphour:*' 'comp:*' 'codefail:*' 'fleetjoin:*' 'fleetchg:*' 'fleetsms:*' 'prospinv:*' 'prospinvday:*' 'shopdisp:*' 'lock:shops' 'shoprate:*' 'shopsms:*'; do
     redis-cli --scan --pattern "$pat" | xargs -r redis-cli del >/dev/null
   done
   psql "$DATABASE_URL" -qc 'update drivers set online = false' >/dev/null 2>&1 || true
@@ -25,6 +25,7 @@ reset() {
 }
 export FILES_ENCRYPTION_KEY=$(openssl rand -hex 32)
 export AUTO_PAYOUT_MAX=30000 AUTO_PAYOUT_DAILY_MAX=50000 FREIGHT_SILENCE_DRIVER_MIN=0.02 FREIGHT_SILENCE_SHIPPER_MIN=0.04
+export SHOPS_TICK_MS=2000
 export FCM_TOKEN_URL=http://localhost:4555/token FCM_SEND_URL=http://localhost:4555/send WAVE_WEBHOOK_SECRET=test-wave-secret
 reset && bash scripts/restart-api.sh && node test/e2e-ride-flow.js
 reset && bash scripts/restart-api.sh && node test/e2e-features.js
@@ -41,4 +42,5 @@ reset && bash scripts/restart-api.sh && node test/e2e-audit.js
 reset && bash scripts/restart-api.sh && node test/e2e-mali.js
 reset && bash scripts/restart-api.sh && node test/e2e-workflows.js
 reset && bash scripts/restart-api.sh && node test/e2e-partner-tools.js
+reset && bash scripts/restart-api.sh && node test/e2e-shops.js
 reset && bash scripts/restart-api.sh && node test/e2e-rides.js

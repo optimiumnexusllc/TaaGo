@@ -6,6 +6,7 @@
  */
 import Redis from 'ioredis';
 import dataSource from './data-source';
+import { seedShopsDemo } from './seed-shops-demo';
 import { Driver, DriverStatus, PaymentMethod, PaymentStatus, Ride, RideStatus, Tenant, User, UserRole } from './entities';
 
 const FIRST = ['Moussa', 'Awa', 'Seydou', 'Fatoumata', 'Bakary', 'Aminata', 'Oumar', 'Kadiatou', 'Ibrahim', 'Mariam', 'Souleymane', 'Djeneba', 'Mamadou', 'Hawa', 'Adama'];
@@ -27,6 +28,7 @@ async function main() {
   const rides = ds.getRepository(Ride);
 
   if (process.argv.includes('--clear')) {
+    console.log(`Démo : ${await seedShopsDemo(ds, tenant, true)} commerces de démonstration retirés.`);
     const demo = await users.find({ where: { tenantId: tenant.id, lastName: 'Démo' } });
     for (const u of demo) {
       const d = await drivers.findOneBy({ userId: u.id });
@@ -102,6 +104,7 @@ async function main() {
     }
   }
   await rides.save(batch, { chunk: 100 });
+  console.log(`Démo : ${await seedShopsDemo(ds, tenant)} restaurants et boutiques de démonstration ajoutés.`);
   console.log(`Démo : ${created.length} chauffeurs en ligne, ${batch.length} courses sur 14 jours.`);
   await redis.quit();
   await ds.destroy();
