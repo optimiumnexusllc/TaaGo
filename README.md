@@ -427,8 +427,13 @@ Charte **claire** : fonds blancs et gris très clairs, texte foncé, couleurs de
 |---|---|---|---|
 | ![Accueil client](docs/images/app-client-accueil.jpg) | ![Mon compte](docs/images/app-client-mon-compte.jpg) | ![Travaillez comme chauffeur](docs/images/app-client-travaillez-comme-chauffeur.jpg) | ![Bandeau chauffeur](docs/images/app-chauffeur-bandeau.jpg) |
 
-- **Accueil client** : tuiles de services (Course « à partir de N min », Livraison, Déménagement, Fret, Plus), grande barre « Où allons-nous ? », favoris et destinations fréquentes ; voitures libres autour sur la carte.
-- **Mon compte** : historique, assistance, services, profil, réductions, paiement à la livraison, **Travaillez comme chauffeur**, Devenir partenaire, sécurité, et la **fiabilité du client** (« Top ! Peu d'annulations ») : au-delà de 25 % d'annulations après l'acceptation d'un chauffeur, la recherche démarre 8 secondes plus tard.
+| Repas livrés | Options d'un plat |
+|---|---|
+| ![Vitrine des restaurants](docs/images/app-client-vitrine-restaurants.jpg) | ![Options d'un plat](docs/images/app-client-plat-options.jpg) |
+
+- **Accueil client** : tuiles de services (Course « à partir de N min », Livraison, **Repas**, **Boutiques**, Déménagement, Fret, Plus), grande barre « Où allons-nous ? », favoris et destinations fréquentes ; voitures libres autour sur la carte.
+- **Repas livrés** : restaurants ouverts et proches d'abord, temps de préparation, « ouvre à 18:00 » ; **options d'un plat** : taille obligatoire (premier choix coché), suppléments, quantité, prix mis à jour.
+- **Mon compte** : historique, assistance, services, profil, réductions, **Mes commandes**, **Mon commerce**, paiement à la livraison, **Travaillez comme chauffeur**, Devenir partenaire, sécurité, et la **fiabilité du client** (« Top ! Peu d'annulations ») : au-delà de 25 % d'annulations après l'acceptation d'un chauffeur, la recherche démarre 8 secondes plus tard.
 - **Travaillez comme chauffeur** : les étapes et les conditions, puis l'app chauffeur s'ouvre (lien `<marque>-driver://open`) ou se télécharge (lien réglé dans la console, « Marques »).
 - **App chauffeur** : bandeau priorité, gains et courses du jour ; « Ma priorité » détaille les points.
 

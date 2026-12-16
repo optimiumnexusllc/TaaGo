@@ -414,6 +414,8 @@ class OptionsSheetState extends State<OptionsSheet> {
                 g['multiple'] == true
                     ? CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
+                        // case à gauche, supplément à droite : même disposition que les choix uniques
+                        controlAffinity: ListTileControlAffinity.leading,
                         value: _choices[g['id']]?.contains(ch['id']) ?? false,
                         title: Text(ch['name'] as String),
                         secondary: (ch['price'] as int) > 0 ? Text('+ ${formatMoney(ch['price'] as int, widget.currency)}') : null,
