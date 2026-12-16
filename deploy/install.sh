@@ -61,8 +61,9 @@ setkv() { # setkv fichier CLÉ valeur : ajoute ou remplace
 }
 
 [[ $EUID -eq 0 ]] || die "Lancez en root : sudo bash install.sh"
-. /etc/os-release
-[[ $ID == ubuntu ]] || die "Ubuntu requis (trouvé : $ID)"
+# lu dans un sous-shell : /etc/os-release définit VERSION (« 24.04.5 LTS… ») et écraserait la version à installer
+OS_ID=$(. /etc/os-release && echo "$ID")
+[[ $OS_ID == ubuntu ]] || die "Ubuntu requis (trouvé : $OS_ID)"
 [[ $VERSION =~ ^[A-Za-z0-9._-]+$ ]] || die "Version invalide : $VERSION"
 
 printf '%s\n  TaaGo — installation tout-en-un%s\n  dépôt %s@%s · version %s · dossier %s\n' "$bold" "$off" "$REPO" "$REF" "$VERSION" "$APP_DIR"

@@ -14,8 +14,10 @@ SWAP_GB=${SWAP_GB:-2}
 TZ_NAME=${TZ_NAME:-Africa/Bamako}
 
 [[ $EUID -eq 0 ]] || { echo "À lancer en root (sudo)" >&2; exit 1; }
-. /etc/os-release
-[[ $ID == ubuntu ]] || { echo "Ubuntu requis (trouvé : $ID)" >&2; exit 1; }
+# lu dans un sous-shell : /etc/os-release définit aussi VERSION, ID… qui ne doivent pas fuir dans le script
+OS_ID=$(. /etc/os-release && echo "$ID")
+VERSION_CODENAME=$(. /etc/os-release && echo "$VERSION_CODENAME")
+[[ $OS_ID == ubuntu ]] || { echo "Ubuntu requis (trouvé : $OS_ID)" >&2; exit 1; }
 step() { printf '\n\033[1;32m▶ %s\033[0m\n' "$*"; }
 
 step "Mises à jour et paquets de base"
