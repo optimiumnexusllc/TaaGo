@@ -6,4 +6,9 @@ class Env {
   /// Lien qui ouvre l'app chauffeur de la marque depuis l'app client : <marque>-driver://open
   /// (même construction dans scripts/prepare-native.sh, à partir de TENANT_SLUG)
   static const driverScheme = '$tenantSlug-driver';
+  /// Configuration Firebase de l'app (notifications), sans fichier natif à ajouter au projet :
+  ///   --dart-define=FIREBASE_OPTIONS='{"apiKey":"…","appId":"…","messagingSenderId":"…","projectId":"…"}'
+  /// Ces valeurs ne sont pas secrètes (elles figurent dans toute app publiée). Vide : fichiers natifs
+  /// google-services.json / GoogleService-Info.plist s'ils existent, sinon pas de notifications push.
+  static const firebaseOptions = String.fromEnvironment('FIREBASE_OPTIONS');
 }

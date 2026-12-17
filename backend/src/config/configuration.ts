@@ -18,6 +18,9 @@ export default () => ({
     maxAttempts: parseInt(process.env.OTP_MAX_ATTEMPTS ?? '5', 10),
     /** En dev uniquement : code fixe pour tester sans SMS */
     devFixedCode: process.env.OTP_DEV_FIXED_CODE,
+    // comptes d'examen des boutiques d'applications (Apple, Google), y compris en production :
+    // « +22790000001:482915,+22370000001:193847 » ; le code n'est jamais envoyé par SMS
+    reviewAccounts: process.env.STORE_REVIEW_ACCOUNTS ?? '',
   },
   sms: {
     // en production, aucun fournisseur par défaut : les codes ne doivent pas finir dans les journaux

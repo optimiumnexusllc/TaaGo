@@ -142,4 +142,20 @@ void main() {
       expect(p.getString('access'), isNull);
     });
   });
+
+  group('configuration Firebase à la compilation', () {
+    test('absente, illisible ou incomplète : pas d’options (fichiers natifs ou pas de push)', () {
+      expect(firebaseOptionsFrom(''), isNull);
+      expect(firebaseOptionsFrom('pas du json'), isNull);
+      expect(firebaseOptionsFrom('{"apiKey":"k","appId":"a","projectId":"p"}'), isNull);
+      expect(firebaseOptionsFrom('{"apiKey":"","appId":"a","messagingSenderId":"1","projectId":"p"}'), isNull);
+    });
+    test('complète : options utilisées, identifiant iOS facultatif', () {
+      final o = firebaseOptionsFrom('{"apiKey":"k","appId":"1:2:ios:3","messagingSenderId":"2","projectId":"sondaa","iosBundleId":"ne.sondaa.passenger"}');
+      expect(o, isNotNull);
+      expect(o!.projectId, 'sondaa');
+      expect(o.iosBundleId, 'ne.sondaa.passenger');
+      expect(firebaseOptionsFrom('{"apiKey":"k","appId":"a","messagingSenderId":"1","projectId":"p"}')!.iosBundleId, isNull);
+    });
+  });
 }

@@ -32,10 +32,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [passenger, driver]
+        include:
+          - { app: passenger, firebase: FIREBASE_ANDROID_PASSENGER }
+          - { app: driver, firebase: FIREBASE_ANDROID_DRIVER }
     env:
       API_URL: ${{ github.event.inputs.api_url || vars.API_URL_MOBILE || 'https://api.taago.ml' }}
       TENANT_SLUG: ${{ vars.TENANT_SLUG || 'taago-ml' }}
+      FIREBASE_OPTIONS: ${{ vars[matrix.firebase] }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -43,12 +46,12 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
       - name: Projet Android (permissions, minSdk, signature)
-        run: bash mobile/scripts/prepare-native.sh ${{ matrix.app }}
+        run: bash mobile/scripts/prepare-native.sh ${{ matrix.app }} android
       - name: Construction de l'APK
         working-directory: mobile/apps/${{ matrix.app }}
         run: |
           flutter build apk --release --split-per-abi \
-            --dart-define=API_URL="$API_URL" --dart-define=TENANT_SLUG="$TENANT_SLUG" \
+            --dart-define=API_URL="$API_URL" --dart-define=TENANT_SLUG="$TENANT_SLUG" --dart-define=FIREBASE_OPTIONS="$FIREBASE_OPTIONS" \
             --build-number "${{ github.run_number }}"
           ls -la build/app/outputs/flutter-apk/
       - uses: actions/upload-artifact@v7

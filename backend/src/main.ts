@@ -1,4 +1,5 @@
 import { Logger, ValidationPipe, RequestMethod } from '@nestjs/common';
+import { invalidReviewEntries } from './common/review-accounts';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
@@ -56,6 +57,9 @@ async function bootstrap() {
   if (cfg.get('env') !== 'production' || process.env.API_DOCS === 'true') SwaggerModule.setup('docs', app, SwaggerModule.createDocument(app, doc));
 
   const port = cfg.get<number>('port')!;
+  // comptes d'examen des boutiques mal saisis : prévenir plutôt qu'ignorer en silence
+  const badReview = invalidReviewEntries(process.env.STORE_REVIEW_ACCOUNTS);
+  if (badReview) new Logger('Auth').warn(`STORE_REVIEW_ACCOUNTS : ${badReview} entrée(s) ignorée(s) (format « +22790000001:739214 », code de 6 chiffres non évident)`);
   await app.listen(port, '0.0.0.0');
   Logger.log(`API prête sur :${port}`, 'Bootstrap');
 }

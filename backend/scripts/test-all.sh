@@ -2,7 +2,7 @@
 # Lance les tests unitaires puis toutes les suites de bout en bout contre une API locale fraîchement démarrée.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export OTP_DEV_FIXED_CODE=${OTP_DEV_FIXED_CODE:-123456} PAYMENTS_MOCK=true LONG_STOP_MINUTES=0.05 NO_SHOW_WAIT_MINUTES=0.02 CALLS_PROVIDER=mock FACE_MATCH_PROVIDER=mock
+export OTP_DEV_FIXED_CODE=${OTP_DEV_FIXED_CODE:-123456} STORE_REVIEW_ACCOUNTS='+22370000099:482915,+22360000099:482915' PAYMENTS_MOCK=true LONG_STOP_MINUTES=0.05 NO_SHOW_WAIT_MINUTES=0.02 CALLS_PROVIDER=mock FACE_MATCH_PROVIDER=mock
 export RESTART_CMD="bash scripts/restart-api.sh"
 [ -n "${SKIP_UNIT:-}" ] || node --test test/unit/*.test.js
 # configuration de test : faux serveur Firebase local + secret Wave

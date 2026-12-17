@@ -73,7 +73,8 @@ flowchart LR
 | Surveillance | Contrôle toutes les 15 min, certificat HTTPS compris ; une panne ouvre un ticket GitHub, le retour à la normale le ferme | `.github/workflows/surveillance.yml` |
 | Dépendances | Pull requests hebdomadaires de mise à jour, testées par la CI | `.github/dependabot.yml` |
 | APK d'essai | Applications passager et chauffeur construites à chaque modification du code mobile, à installer directement | `.github/workflows/android.yml` |
-| Apps mobiles | AAB (Google Play) et APK signés sur un tag `mobile-vX.Y.Z` | `.github/workflows/mobile.yml` |
+| Compilation iOS | Apps passager et chauffeur compilées sur un Mac (Xcode 26) à chaque modification du code mobile, sans compte Apple | `.github/workflows/ios.yml` |
+| Apps mobiles | AAB (Google Play) et APK signés, et apps iPhone envoyées sur TestFlight (si `IOS_ENABLED=true`), sur un tag `mobile-vX.Y.Z` | `.github/workflows/mobile.yml` |
 
 **Une seule image pour tous les environnements.** L'adresse de l'API n'est plus figée dans le back-office au moment de la construction : elle est lue au démarrage du conteneur. L'image validée en préproduction est donc exactement celle qui part en production.
 
@@ -192,7 +193,7 @@ Le secret (`USSD_WEBHOOK_SECRET`) est généré par l'installateur. Sans lui, la
 
 - `sha-1a2b3c4` : chaque commit de `main`, en préproduction.
 - `v1.4.0` : chaque version publiée, en production. Une note de version est générée automatiquement.
-- `mobile-v1.0.0` : les apps Android.
+- `mobile-v1.0.0` : les apps Android (Google Play) et iPhone (TestFlight). Prérequis : `mobile/README.md`, section « Essais et publication ».
 
 L'historique des déploiements d'un serveur se trouve dans `/opt/taago/releases.log`, et le journal détaillé dans `/opt/taago/deploy.log`.
 
