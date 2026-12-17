@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, OnModuleInit, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, OnModuleInit, UnauthorizedException, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -10,6 +10,7 @@ import { MoreThan, Repository } from 'typeorm';
 import { AuthUser } from '../../common/auth';
 import { normalizePhone } from '../../common/util';
 import { Driver, OtpCode, User, UserRole } from '../../database/entities';
+import { isReviewPhone, reviewCodeFor } from '../../common/review-accounts';
 import { NotificationsService } from '../notifications/notifications.service';
 import { GrowthService } from '../growth/growth.service';
 import { InjectRedis } from '../geo/redis.provider';
@@ -63,7 +64,9 @@ export class AuthService implements OnModuleInit {
     if (lastHour >= 5) throw new BadRequestException('Trop de demandes pour ce numéro, réessayez dans une heure');
 
     const fixed = this.cfg.get<string>('env') !== 'production' ? this.cfg.get<string>('otp.devFixedCode') : undefined;
-    const code = fixed ?? String(randomInt(0, 1_000_000)).padStart(6, '0');
+    // compte d'examen d'Apple ou de Google : code fixe connu de l'examinateur, rien n'est envoyé
+    const review = reviewCodeFor(this.cfg.get<string>('otp.reviewAccounts'), phone);
+    const code = review ?? fixed ?? String(randomInt(0, 1_000_000)).padStart(6, '0');
     await this.otps.save(
       this.otps.create({
         phone,
@@ -72,6 +75,7 @@ export class AuthService implements OnModuleInit {
         expiresAt: new Date(Date.now() + this.cfg.get<number>('otp.ttlSeconds')! * 1000),
       }),
     );
+    if (review) return { phone, expiresIn: this.cfg.get<number>('otp.ttlSeconds'), channel: 'sms' };
     const sentBy = await this.notifications.sendOtp(phone, code, `${tenant.branding.appName} : votre code est ${code}. Ne le partagez avec personne.`, channel === 'whatsapp');
     return { phone, expiresIn: this.cfg.get<number>('otp.ttlSeconds'), channel: sentBy };
   }
@@ -92,6 +96,10 @@ export class AuthService implements OnModuleInit {
     }
     otp.used = true;
     await this.otps.save(otp);
+    if (isReviewPhone(this.cfg.get<string>('otp.reviewAccounts'), phone)) {
+      // trace de chaque connexion d'un examinateur (Apple, Google), sans le numéro complet
+      new Logger('Auth').warn(`Connexion d'un compte d'examen des boutiques (${app}, …${phone.slice(-4)}, marque ${tenant.slug})`);
+    }
 
     let user = await this.users.findOne({ where: { tenantId: tenant.id, phone } });
     const isNew = !user;

@@ -178,6 +178,22 @@ const waitFor = (s, ev, ms = 20000) => new Promise((res, rej) => { const t = set
     const val = (v) => (v !== null && typeof v === 'object' && !(v instanceof Date) ? JSON.stringify(v) : v);
     await db.query(`insert into payment_connections (${cols.map((k) => `"${k}"`).join(', ')}) values (${cols.map((_, i) => `$${i + 1}`).join(', ')})`, cols.map((k) => val(prevConn[k])));
   }
+  // compte d'examen des boutiques (STORE_REVIEW_ACCOUNTS) : code fixe pour ce numéro seulement
+  await call('POST', '/auth/otp/request', { phone: '+22370000099', app: 'passenger' });
+  const reviewer = await call('POST', '/auth/otp/verify', { phone: '+22370000099', code: '482915', app: 'passenger' });
+  const stranger = `+2237${String(Date.now()).slice(-7)}`;
+  await call('POST', '/auth/otp/request', { phone: stranger, app: 'passenger' });
+  const wrong = await fails(() => call('POST', '/auth/otp/verify', { phone: stranger, code: '482915', app: 'passenger' }));
+  ok(!!reviewer.accessToken && wrong?.status === 401, 'compte d’examen Apple/Google : code fixe accepté pour son numéro seulement');
+  const again = await fails(() => call('POST', '/auth/otp/request', { phone: '+22370000099', app: 'passenger' }));
+  ok(again?.status === 400, 'compte d’examen : les limites de demandes de code s’appliquent toujours');
+  // côté chauffeur : connexion possible, mais aucun retrait d'argent réel
+  await new Promise((r) => setTimeout(r, 46_000)); // délai entre deux demandes de code pour un même numéro
+  await call('POST', '/auth/otp/request', { phone: '+22370000099', app: 'driver' });
+  const reviewDriver = await call('POST', '/auth/otp/verify', { phone: '+22370000099', code: '482915', app: 'driver' });
+  const payout = await fails(() => call('POST', '/driver/wallet/payout', { amount: 1000 }, reviewDriver.accessToken));
+  ok(payout?.status === 403 && /examen/.test(payout.body), 'compte d’examen chauffeur : retrait refusé');
+
   // racine de l'API : répond 200 (supervision, navigateur) sans rien exposer de sensible
   const root = await fetch(`${API}/`);
   const rootBody = await root.text();

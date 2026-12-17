@@ -1,3 +1,5 @@
+import { ConfigService } from '@nestjs/config';
+import { isReviewPhone } from '../../common/review-accounts';
 import { BadRequestException, ForbiddenException, Injectable, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, In, Repository } from 'typeorm';
@@ -33,6 +35,7 @@ export class DriversService implements OnModuleInit {
     private readonly payments: PaymentsService,
     private readonly growth: GrowthService,
     @InjectRedis() private readonly redis: Redis,
+    private readonly cfg: ConfigService,
     private readonly selfies: SelfieService,
   ) {}
 
@@ -174,7 +177,10 @@ export class DriversService implements OnModuleInit {
     return this.payments.initiateDriverTopup(user.tenantId!, this.id(user), method, amount);
   }
 
-  payout(user: AuthUser, amount: number) {
+  async payout(user: AuthUser, amount: number) {
+    // compte d'examen des boutiques : jamais de sortie d'argent réel
+    const me = await this.users.findOne({ where: { id: user.sub }, select: ['id', 'phone'] });
+    if (isReviewPhone(this.cfg.get<string>('otp.reviewAccounts'), me?.phone)) throw new ForbiddenException("Compte d'examen : les retraits sont désactivés");
     return this.payments.driverPayout(user.tenantId!, this.id(user), amount);
   }
 
