@@ -104,7 +104,7 @@ const fake = http.createServer((req, res) => {
   // ---------- 4) pièces d'identité chiffrées sur le disque
   const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crypto.randomBytes(200)]);
   const tmp = path.join(require('os').tmpdir(), `id-${sfx}.png`); fs.writeFileSync(tmp, png);
-  execSync(`curl -s -X POST ${API}/api/v1/driver/documents/upload -H "Authorization: Bearer ${d.accessToken}" -F type=id_card -F "file=@${tmp};type=image/png"`);
+  execSync(`curl -s -X POST ${API}/api/v1/driver/documents/upload -H "Authorization: Bearer ${d.accessToken}" -H "X-Client: driver/1.0.0 (android)" -F type=id_card -F "file=@${tmp};type=image/png"`);
   const det = await call('GET', `/admin/drivers/${d.driver.id}`, null, admin.accessToken);
   const url = det.documents.find((x) => x.type === 'id_card').url;
   const fname = url.split('/files/')[1].split('?')[0];
