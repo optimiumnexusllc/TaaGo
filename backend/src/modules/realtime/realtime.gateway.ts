@@ -3,6 +3,8 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { SessionsService } from '../../common/sessions.service';
 import { JwtService } from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
+import { verifyJwt } from '../../common/jwt-keys';
 import {
   ConnectedSocket,
   MessageBody,
@@ -32,6 +34,7 @@ export class RealtimeGateway implements OnGatewayConnection {
     private readonly sessions: SessionsService,
     @InjectDataSource() private readonly ds: DataSource,
     @Inject(PERMISSION_RESOLVER) private readonly access: PermissionResolver,
+    private readonly cfg: ConfigService,
   ) {
     this.sessions.onRevoke = (userId) => this.server?.in(`user:${userId}`).disconnectSockets(true);
   }
@@ -43,8 +46,9 @@ export class RealtimeGateway implements OnGatewayConnection {
 
   async handleConnection(socket: Socket) {
     try {
-      const token = (socket.handshake.auth?.token ?? socket.handshake.query?.token) as string;
-      const user = this.jwt.verify<AuthUser & { typ: string }>(token);
+      // jeton uniquement dans le message d'ouverture : jamais dans l'adresse, qui finit dans les journaux
+      const token = String(socket.handshake.auth?.token ?? '');
+      const user = verifyJwt<AuthUser & { typ: string }>(this.jwt, this.cfg, token);
       if (user.typ !== 'access') throw new Error();
       if (!(await this.sessions.isValid(user.sub, user.tv))) throw new Error('session révoquée');
       if (user.enr) throw new Error('double authentification à activer');

@@ -50,8 +50,11 @@ jobs:
       - name: Construction de l'APK
         working-directory: mobile/apps/${{ matrix.app }}
         run: |
+          # version annoncée à l'API (en-tête X-Client) : celle du pubspec
+          APP_VERSION=$(sed -n 's/^version: *\([0-9]*\.[0-9]*\.[0-9]*\).*/\1/p' pubspec.yaml)
           flutter build apk --release --split-per-abi \
             --dart-define=API_URL="$API_URL" --dart-define=TENANT_SLUG="$TENANT_SLUG" --dart-define=FIREBASE_OPTIONS="$FIREBASE_OPTIONS" \
+            --dart-define=APP_VERSION="$APP_VERSION" \
             --build-number "${{ github.run_number }}"
           ls -la build/app/outputs/flutter-apk/
       - uses: actions/upload-artifact@v7

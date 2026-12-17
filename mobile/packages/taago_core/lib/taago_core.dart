@@ -15,3 +15,4 @@ export 'src/push.dart';
 export 'src/trust.dart';
 export 'src/cargo.dart';
 export 'src/services.dart';
+export 'src/update_gate.dart';

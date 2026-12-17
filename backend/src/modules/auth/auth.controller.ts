@@ -1,4 +1,6 @@
-import { Ip, Body, Controller, Delete, Get, Patch, Post } from '@nestjs/common';
+import { Ip, Body, Controller, Delete, Get, Headers, Patch, Post } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { CLIENT_HEADER, assertMobileClient } from '../../common/client-version';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -14,7 +16,7 @@ import { AuthService } from './auth.service';
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService, @InjectRepository(User) private readonly users: Repository<User>) {}
+  constructor(private readonly auth: AuthService, @InjectRepository(User) private readonly users: Repository<User>, private readonly cfg: ConfigService) {}
 
   @Public()
   // Plafond par IP volontairement large : au Mali, les opérateurs font partager une même IP
@@ -22,7 +24,9 @@ export class AuthController {
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @ApiHeader({ name: 'X-Tenant', required: true })
   @Post('otp/request')
-  request(@TenantSlug() slug: string, @Body() dto: RequestOtpDto) {
+  request(@TenantSlug() slug: string, @Body() dto: RequestOtpDto, @Headers(CLIENT_HEADER) client?: string) {
+    // code SMS demandé par une app mobile : app et version acceptées (sinon 426, « mettez à jour »)
+    assertMobileClient(this.cfg, client, dto.app ?? 'passenger');
     return this.auth.requestOtp(slug, dto.phone, dto.channel);
   }
 
@@ -30,14 +34,15 @@ export class AuthController {
   @Throttle({ default: { limit: 120, ttl: 60_000 } })
   @ApiHeader({ name: 'X-Tenant', required: true })
   @Post('otp/verify')
-  verify(@TenantSlug() slug: string, @Body() dto: VerifyOtpDto) {
+  verify(@TenantSlug() slug: string, @Body() dto: VerifyOtpDto, @Headers(CLIENT_HEADER) client?: string) {
+    assertMobileClient(this.cfg, client, dto.app ?? 'passenger');
     return this.auth.verifyOtp(slug, dto.phone, dto.code, dto.app, dto.referralCode);
   }
 
   @Public()
   @Post('refresh')
-  refresh(@Body() dto: RefreshDto) {
-    return this.auth.refresh(dto.refreshToken);
+  refresh(@Body() dto: RefreshDto, @Headers(CLIENT_HEADER) client?: string) {
+    return this.auth.refresh(dto.refreshToken, client);
   }
 
   @Public()

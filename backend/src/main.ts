@@ -1,4 +1,5 @@
 import { Logger, ValidationPipe, RequestMethod } from '@nestjs/common';
+import { checkDisabled } from './common/client-version';
 import { invalidReviewEntries } from './common/review-accounts';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
@@ -16,9 +17,12 @@ async function bootstrap() {
     // garde-fous de production : refus de démarrer plutôt que de tourner en mode dangereux
     const secret = String(cfg.get('jwt.secret') ?? '');
     if (!secret || secret === 'change-me-in-production' || secret.length < 32) throw new Error('JWT_SECRET (32 caractères minimum) doit être défini en production');
+    const previous = cfg.get<string>('jwt.previousSecret');
+    if (previous && (previous.length < 32 || previous === secret)) throw new Error('JWT_SECRET_PREVIOUS doit être l\'ancienne clé (32 caractères minimum), différente de JWT_SECRET');
     if (cfg.get('payments.mockEnabled')) throw new Error('PAYMENTS_MOCK=true est interdit en production : les paiements seraient simulés');
     if (cfg.get<string[]>('corsOrigins')?.includes('*')) throw new Error('CORS_ORIGINS doit lister les domaines autorisés en production (pas « * »)');
   }
+  if (checkDisabled(cfg)) new Logger('Auth').warn('CLIENT_CHECK=off : les versions des apps mobiles ne sont plus contrôlées');
   app.set('trust proxy', 1);
   const io = new RedisIoAdapter(app, cfg.get<string>('redisUrl')!);
   await io.connect();

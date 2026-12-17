@@ -11,4 +11,8 @@ class Env {
   /// Ces valeurs ne sont pas secrètes (elles figurent dans toute app publiée). Vide : fichiers natifs
   /// google-services.json / GoogleService-Info.plist s'ils existent, sinon pas de notifications push.
   static const firebaseOptions = String.fromEnvironment('FIREBASE_OPTIONS');
+  /// Version de l'app annoncée à l'API (en-tête X-Client) ; la CI passe celle du pubspec ou du tag :
+  ///   --dart-define=APP_VERSION=1.2.0
+  /// L'API répond 426 (« mettez à jour ») sous la version minimale qu'elle exige.
+  static const appVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.0.0');
 }

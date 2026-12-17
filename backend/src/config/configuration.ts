@@ -12,6 +12,16 @@ export default () => ({
     secret: process.env.JWT_SECRET ?? 'change-me-in-production',
     accessTtl: process.env.JWT_ACCESS_TTL ?? '15m',
     refreshTtl: process.env.JWT_REFRESH_TTL ?? '60d',
+    // ancienne clé, acceptée en vérification seulement, le temps de changer JWT_SECRET sans déconnecter tout le monde
+    previousSecret: process.env.JWT_SECRET_PREVIOUS || undefined,
+    // back-office et portail des parcs : session terminée N heures après la connexion, même en activité
+    webSessionHours: process.env.WEB_SESSION_HOURS,
+  },
+  clients: {
+    // apps mobiles : en-tête X-Client obligatoire et version minimale (réponse 426 sinon) ; « off » en secours
+    check: process.env.CLIENT_CHECK ?? 'strict',
+    minPassenger: process.env.MIN_APP_VERSION_PASSENGER ?? '1.0.0',
+    minDriver: process.env.MIN_APP_VERSION_DRIVER ?? '1.0.0',
   },
   otp: {
     ttlSeconds: parseInt(process.env.OTP_TTL_SECONDS ?? '300', 10),

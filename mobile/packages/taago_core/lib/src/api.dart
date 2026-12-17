@@ -1,10 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'env.dart';
 import 'models.dart';
 import 'token_store.dart';
+
+/// Réponse de l'API quand la version de l'app n'est plus acceptée
+const upgradeRequired = 426;
 
 class ApiException implements Exception {
   final int status;
@@ -25,6 +30,19 @@ class Api {
   String? _refresh;
   TenantConfig? config;
   void Function()? onLoggedOut;
+
+  /// App qui utilise ce client (« passenger » ou « driver ») : fixée au démarrage de chaque app.
+  static String clientApp = 'passenger';
+
+  /// Passe à vrai quand l'API refuse cette version (426) : l'app affiche « Mettez à jour ».
+  static final ValueNotifier<bool> updateRequired = ValueNotifier(false);
+
+  /// En-têtes envoyés à chaque appel : marque et identification de l'app
+  /// (« X-Client: passenger/1.2.0 (android) »), exigée par l'API pour les comptes des apps.
+  static Map<String, String> get clientHeaders => {
+        'X-Tenant': Env.tenantSlug,
+        'X-Client': '$clientApp/${Env.appVersion} (${Platform.isIOS ? 'ios' : 'android'})',
+      };
 
   /// Stockage des jetons (chiffré par défaut ; remplaçable dans les tests).
   static TokenStore store = const SecureTokenStore();
@@ -78,7 +96,7 @@ class Api {
     final req = http.Request(method, Uri.parse('${Env.apiUrl}/api/v1$path'));
     req.headers.addAll({
       'Content-Type': 'application/json',
-      'X-Tenant': Env.tenantSlug,
+      ...clientHeaders,
       if (_access != null) 'Authorization': 'Bearer $_access',
     });
     if (body != null) req.body = jsonEncode(body);
@@ -98,10 +116,12 @@ class Api {
         await Future.delayed(Duration(milliseconds: attempt == 0 ? 600 : 1500));
       }
     }
+    if (res.statusCode == upgradeRequired) updateRequired.value = true;
     if (res.statusCode == 401 && retry && _refresh != null && await _tryRefresh()) {
       return _send(method, path, body, false);
     }
-    if (res.statusCode == 401 && _access != null) await logout();
+    // version refusée pendant le renouvellement : on garde la session, l'écran de mise à jour s'affiche
+    if (res.statusCode == 401 && _access != null && !updateRequired.value) await logout();
     final data = res.body.isEmpty ? null : jsonDecode(utf8.decode(res.bodyBytes));
     if (res.statusCode >= 400) {
       final m = data is Map ? data['message'] : null;
@@ -129,7 +149,8 @@ class Api {
     if (_refresh == null) return false;
     try {
       final res = await http.post(Uri.parse('${Env.apiUrl}/api/v1/auth/refresh'),
-          headers: {'Content-Type': 'application/json'}, body: jsonEncode({'refreshToken': _refresh}));
+          headers: {'Content-Type': 'application/json', ...clientHeaders}, body: jsonEncode({'refreshToken': _refresh}));
+      if (res.statusCode == upgradeRequired) updateRequired.value = true;
       if (res.statusCode >= 300) return false;
       await saveTokens(jsonDecode(res.body));
       return true;

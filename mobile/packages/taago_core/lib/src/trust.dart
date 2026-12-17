@@ -88,7 +88,7 @@ class _SelfieScreenState extends State<SelfieScreen> {
     setState(() { _busy = true; _error = null; });
     try {
       final req = http.MultipartRequest('POST', Uri.parse('${Env.apiUrl}/api/v1/me/selfie'))
-        ..headers.addAll({'Authorization': 'Bearer ${Api.I.accessToken}', 'X-Tenant': Env.tenantSlug})
+        ..headers.addAll({'Authorization': 'Bearer ${Api.I.accessToken}', ...Api.clientHeaders})
         ..fields['challengeId'] = _challenge!['challengeId']
         ..files.add(await http.MultipartFile.fromPath('file', img.path));
       final res = await http.Response.fromStream(await req.send());

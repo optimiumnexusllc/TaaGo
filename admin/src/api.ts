@@ -26,6 +26,9 @@ export function saveSession(s: (Tokens & { user: any }) | null) {
   }
 }
 
+/** Marque posée quand la session de l'équipe arrive à son terme (lue par l'écran de connexion) */
+export const SESSION_END_KEY = 'taago_session_end';
+
 let refreshing: Promise<boolean> | null = null;
 async function refresh(): Promise<boolean> {
   const s = session();
@@ -36,7 +39,12 @@ async function refresh(): Promise<boolean> {
     body: JSON.stringify({ refreshToken: s.refreshToken }),
   })
     .then(async (r) => {
-      if (!r.ok) return false;
+      if (!r.ok) {
+        // session de l'équipe bornée (12 h par défaut) : l'écran de connexion explique pourquoi
+        const d = await r.json().catch(() => null);
+        if (d?.code === 'SESSION_MAX') sessionStorage.setItem(SESSION_END_KEY, '1');
+        return false;
+      }
       const t = await r.json();
       saveSession({ ...s, ...t });
       return true;
