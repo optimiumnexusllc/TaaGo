@@ -4,6 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export OTP_DEV_FIXED_CODE=${OTP_DEV_FIXED_CODE:-123456} STORE_REVIEW_ACCOUNTS='+22370000099:482915,+22360000099:482915' PAYMENTS_MOCK=true LONG_STOP_MINUTES=0.05 NO_SHOW_WAIT_MINUTES=0.02 CALLS_PROVIDER=mock FACE_MATCH_PROVIDER=mock
 export RESTART_CMD="bash scripts/restart-api.sh"
+# comme les vraies apps, les suites envoient « X-Client: passenger/1.0.0 (android) » (voir test/client-mobile.js)
+export NODE_OPTIONS="--require $PWD/test/client-mobile.js ${NODE_OPTIONS:-}"
+# ancienne clé de signature acceptée en vérification : e2e-acces.js teste le changement de clé sans déconnexion
+export JWT_SECRET_PREVIOUS=${JWT_SECRET_PREVIOUS:-$(openssl rand -hex 24)}
 [ -n "${SKIP_UNIT:-}" ] || node --test test/unit/*.test.js
 # configuration de test : faux serveur Firebase local + secret Wave
 eval "$(node -e '
@@ -45,3 +49,4 @@ reset && bash scripts/restart-api.sh && node test/e2e-partner-tools.js
 reset && bash scripts/restart-api.sh && node test/e2e-shops.js
 reset && bash scripts/restart-api.sh && node test/e2e-rbac.js
 reset && bash scripts/restart-api.sh && node test/e2e-rides.js
+reset && bash scripts/restart-api.sh && node test/e2e-acces.js

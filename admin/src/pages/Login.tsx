@@ -1,6 +1,6 @@
 import { FormEvent, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api, saveSession, session } from '../api';
+import { SESSION_END_KEY, api, saveSession, session } from '../api';
 import { Aurora } from '../components/motion';
 import { TwoFactor } from './Staff';
 
@@ -11,7 +11,11 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [totp, setTotp] = useState('');
   const [needTotp, setNeedTotp] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(() => {
+    const ended = sessionStorage.getItem(SESSION_END_KEY);
+    sessionStorage.removeItem(SESSION_END_KEY);
+    return ended ? 'Votre session a pris fin (durée maximale atteinte) : reconnectez-vous.' : '';
+  });
   const [busy, setBusy] = useState(false);
   // double authentification imposée (ADMIN_2FA_REQUIRED) et pas encore activée sur ce compte
   const [enroll, setEnroll] = useState<boolean>(!!(session() as any)?.mustEnroll2fa);

@@ -27,8 +27,10 @@ Le script est idempotent (on peut le relancer) et conserve `lib/`. Variables uti
 
 - **Jetons de session** : stockés chiffrés (`flutter_secure_storage` : Keystore Android, Trousseau iOS). Au premier lancement d'une nouvelle version, les jetons des versions précédentes sont déplacés depuis le stockage simple puis effacés.
 - **Manifeste Android** (ajouté par `scripts/prepare-native.sh`) : pas de sauvegarde Android des données de l'app (`allowBackup="false"`) et aucun trafic HTTP en clair (`usesCleartextTraffic="false"`). Pour développer contre une API locale en http (`http://10.0.2.2:3000`), préparez le projet avec `ALLOW_CLEARTEXT=1`.
+- **Identification auprès de l'API** : chaque appel porte `X-Client: passenger/1.2.0 (android)` (ou `driver/…`, `(ios)`). La version vient de `--dart-define=APP_VERSION`, que la CI remplit avec celle du `pubspec.yaml` ou du tag `mobile-vX.Y.Z`. Si l'API répond **426** (version sous `MIN_APP_VERSION_PASSENGER` / `MIN_APP_VERSION_DRIVER` du serveur), l'app affiche « Mettez à jour l'application » avec le lien du store de la marque (`passengerAppUrl` / `driverAppUrl` dans le back-office), sans fermer la session.
+- **Retirer une version** : publiez la nouvelle sur les stores, attendez qu'elle soit disponible, puis montez la version minimale sur le serveur et redémarrez l'API. Les APK d'essai construits avant l'ajout de cet en-tête sont refusés : réinstallez-les depuis la dernière construction.
 - **Publication** : la construction signée refuse de partir sans clé de signature ni adresse d'API en `https://`.
-- **Tests** : `flutter test` dans `packages/taago_core` (montants, statuts, configuration de marque, jetons, bouton principal), lancé par la CI à chaque modification.
+- **Tests** : `flutter test` dans `packages/taago_core` (montants, statuts, configuration de marque, jetons, bouton principal, en-tête X-Client, écran « Mettez à jour »), lancé par la CI à chaque modification.
 
 ## 2. Autorisations demandées
 
@@ -61,7 +63,7 @@ Sans Firebase, les apps fonctionnent : tout passe par le temps réel tant que l'
 ## 3. Lancer
 
 ```bash
-flutter run --dart-define=TENANT_SLUG=taago-ml --dart-define=API_URL=http://10.0.2.2:3000
+flutter run --dart-define=TENANT_SLUG=taago-ml --dart-define=API_URL=http://10.0.2.2:3000 --dart-define=APP_VERSION=1.0.0
 ```
 `10.0.2.2` désigne votre ordinateur depuis l'émulateur Android (sur le simulateur iOS : `http://localhost:3000`). Sur un vrai téléphone, utilisez l'IP locale de l'ordinateur. Préparez alors le projet avec `ALLOW_CLEARTEXT=1`. En développement, le code OTP est `123456`.
 

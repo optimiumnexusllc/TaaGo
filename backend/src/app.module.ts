@@ -8,6 +8,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { AdminAuditInterceptor } from './common/admin-audit.interceptor';
 import { JwtModule } from '@nestjs/jwt';
+import { JWT_ALGORITHM, JWT_ISSUER } from './common/jwt-keys';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthGuard, Public } from './common/auth';
@@ -90,7 +91,11 @@ class HealthController {
     JwtModule.registerAsync({
       global: true,
       inject: [ConfigService],
-      useFactory: (cfg: ConfigService) => ({ secret: cfg.get<string>('jwt.secret') }),
+      useFactory: (cfg: ConfigService) => ({
+        secret: cfg.get<string>('jwt.secret'),
+        signOptions: { algorithm: JWT_ALGORITHM, issuer: JWT_ISSUER },
+        verifyOptions: { algorithms: [JWT_ALGORITHM], issuer: JWT_ISSUER },
+      }),
     }),
     ThrottlerModule.forRootAsync({
       inject: [REDIS],

@@ -61,7 +61,9 @@ jobs:
       - name: Numéro de version
         id: v
         run: |
-          name=${GITHUB_REF_NAME#mobile-v}; [[ $name =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || name=0.0.0
+          name=${GITHUB_REF_NAME#mobile-v}; [[ $name =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || name=$(sed -n 's/^version: *\([0-9]*\.[0-9]*\.[0-9]*\).*/\1/p' mobile/apps/${{ matrix.app }}/pubspec.yaml)
+          # cette version est aussi annoncée à l'API (X-Client) : jamais 0.0.0, qui serait refusé (426)
+          [[ $name =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Version introuvable"; exit 1; }
           echo "name=$name" >> "$GITHUB_OUTPUT"; echo "code=$(( ${{ github.run_number }} * 10 + ${{ github.run_attempt }} ))" >> "$GITHUB_OUTPUT"
       - name: Clé de signature
         env:
@@ -79,7 +81,7 @@ jobs:
       - name: Construction (AAB pour Google Play, APK pour essais)
         run: |
           args=(--release --build-name "${{ steps.v.outputs.name }}" --build-number "${{ steps.v.outputs.code }}"
-                --dart-define=API_URL="$API_URL" --dart-define=TENANT_SLUG="$TENANT_SLUG" --dart-define=FIREBASE_OPTIONS="$FIREBASE_OPTIONS")
+                --dart-define=API_URL="$API_URL" --dart-define=TENANT_SLUG="$TENANT_SLUG" --dart-define=FIREBASE_OPTIONS="$FIREBASE_OPTIONS" --dart-define=APP_VERSION="${{ steps.v.outputs.name }}")
           flutter build appbundle "${args[@]}"
           flutter build apk "${args[@]}"
       - name: Nettoyage de la clé
@@ -138,7 +140,9 @@ jobs:
       - name: Numéro de version
         id: v
         run: |
-          name=${GITHUB_REF_NAME#mobile-v}; [[ $name =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || name=0.0.0
+          name=${GITHUB_REF_NAME#mobile-v}; [[ $name =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || name=$(sed -n 's/^version: *\([0-9]*\.[0-9]*\.[0-9]*\).*/\1/p' mobile/apps/${{ matrix.app }}/pubspec.yaml)
+          # cette version est aussi annoncée à l'API (X-Client) : jamais 0.0.0, qui serait refusé (426)
+          [[ $name =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Version introuvable"; exit 1; }
           echo "name=$name" >> "$GITHUB_OUTPUT"; echo "code=$(( ${{ github.run_number }} * 10 + ${{ github.run_attempt }} ))" >> "$GITHUB_OUTPUT"
       - name: Clé App Store Connect
         env:
@@ -153,7 +157,8 @@ jobs:
         run: |
           flutter build ios --release --no-codesign \
             --build-name "${{ steps.v.outputs.name }}" --build-number "${{ steps.v.outputs.code }}" \
-            --dart-define=API_URL="$API_URL" --dart-define=TENANT_SLUG="$TENANT_SLUG" --dart-define=FIREBASE_OPTIONS="$FIREBASE_OPTIONS"
+            --dart-define=API_URL="$API_URL" --dart-define=TENANT_SLUG="$TENANT_SLUG" --dart-define=FIREBASE_OPTIONS="$FIREBASE_OPTIONS" \
+            --dart-define=APP_VERSION="${{ steps.v.outputs.name }}"
       - name: Archive signée (certificats gérés par Apple)
         env:
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}

@@ -5,6 +5,7 @@ import 'screens/onboarding_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  Api.clientApp = 'driver'; // identifie l'app auprès de l'API (en-tête X-Client)
   await Api.I.init();
   runApp(const DriverApp());
 }
@@ -79,6 +80,6 @@ class _DriverAppState extends State<DriverApp> {
     } else {
       home = DriverHome(config: c, driver: _driver!, onProfileChanged: _loadDriver);
     }
-    return MaterialApp(title: '${c.branding.appName} Chauffeur', debugShowCheckedModeBanner: false, theme: brandTheme(c.branding), home: home);
+    return MaterialApp(title: '${c.branding.appName} Chauffeur', debugShowCheckedModeBanner: false, theme: brandTheme(c.branding), builder: (context, child) => UpdateRequiredGate(child: child!), home: home);
   }
 }

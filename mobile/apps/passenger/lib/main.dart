@@ -4,6 +4,7 @@ import 'screens/home_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  Api.clientApp = 'passenger'; // identifie l'app auprès de l'API (en-tête X-Client)
   await Api.I.init();
   runApp(const PassengerApp());
 }
@@ -53,6 +54,7 @@ class _PassengerAppState extends State<PassengerApp> {
       title: c.branding.appName,
       debugShowCheckedModeBanner: false,
       theme: brandTheme(c.branding),
+      builder: (context, child) => UpdateRequiredGate(child: child!),
       home: _loggedIn
           ? HomeScreen(config: c)
           : OtpLogin(

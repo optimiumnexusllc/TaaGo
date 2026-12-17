@@ -105,7 +105,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     setState(() => _busy = true);
     try {
       final req = http.MultipartRequest('POST', Uri.parse('${Env.apiUrl}/api/v1/driver/documents/upload'))
-        ..headers.addAll({'Authorization': 'Bearer ${Api.I.accessToken}', 'X-Tenant': Env.tenantSlug})
+        ..headers.addAll({'Authorization': 'Bearer ${Api.I.accessToken}', ...Api.clientHeaders})
         ..fields['type'] = type
         ..files.add(await http.MultipartFile.fromPath('file', img.path));
       final res = await http.Response.fromStream(await req.send());

@@ -35,6 +35,7 @@ Une notification transite par Google (Android) ou Apple (iOS) et s'affiche sur l
 
 L'API refuse de démarrer (`NODE_ENV=production`) si :
 - `JWT_SECRET` manque, vaut la valeur d'exemple ou fait moins de 32 caractères ;
+- `JWT_SECRET_PREVIOUS` est renseignée mais fait moins de 32 caractères ou vaut `JWT_SECRET` ;
 - le simulateur de paiement est actif (`PAYMENTS_MOCK=true`) ;
 - `CORS_ORIGINS` vaut `*`.
 
@@ -51,6 +52,18 @@ L'API refuse de démarrer (`NODE_ENV=production`) si :
 
 - Chaque jeton de renouvellement ne sert **qu'une fois**. S'il est rejoué plus tard (vol), **toutes** les sessions du compte sont coupées.
 - Le blocage d'un compte, la déconnexion globale ou la suppression coupent l'accès **immédiatement**.
+- Les jetons portent un émetteur (`iss`) et un algorithme imposé (HS256) : un jeton sans émetteur, non signé (`alg: none`) ou signé avec une autre clé est refusé.
+- **Équipe et parcs (web)** : la session s'arrête `WEB_SESSION_HOURS` heures (12 par défaut) après la connexion, même si l'onglet reste ouvert et actif ; l'écran de connexion l'explique.
+- **Apps mobiles** : sessions de 60 jours glissants. Chaque appel porte l'en-tête `X-Client: passenger/1.2.0 (android)` ; sans lui, sous `MIN_APP_VERSION_PASSENGER` / `MIN_APP_VERSION_DRIVER`, ou depuis la mauvaise app, l'API répond **426** et l'app affiche « Mettez à jour l'application » sans fermer la session. Cet en-tête n'est pas une preuve d'identité (il peut être imité) : il sert à retirer une version. La preuve qu'un appel vient d'une vraie app relèvera de l'attestation (Play Integrity / App Attest via Firebase App Check), prévue plus tard.
+- **Temps réel** : le jeton n'est accepté que dans le message d'ouverture de la connexion, jamais dans l'adresse (qui finit dans les journaux).
+- Caddy refuse les corps de requête de plus de 12 Mo avant qu'ils n'atteignent l'API.
+- Un compte de l'équipe ou d'un parc (administrateur, support, gestionnaire de parc) ne s'ouvre **jamais** par code SMS, même si un numéro lui est associé : e-mail, mot de passe et double authentification seulement.
+- **Au premier déploiement de ces règles**, toutes les sessions ouvertes sont fermées une fois (jetons sans émetteur ni heure de connexion) : l'équipe se reconnecte, et les APK d'essai antérieurs doivent être réinstallés (ils n'envoient pas l'en-tête des apps).
+
+### Changer la clé des jetons
+
+- **Changement planifié** (tous les ans, départ d'un administrateur système) : copiez la valeur actuelle de `JWT_SECRET` dans `JWT_SECRET_PREVIOUS`, mettez une nouvelle valeur (`openssl rand -hex 48`) dans `JWT_SECRET`, redémarrez l'API. Personne n'est déconnecté. 60 jours plus tard, videz `JWT_SECRET_PREVIOUS` et redémarrez.
+- **Fuite** : changez `JWT_SECRET` **sans** remplir `JWT_SECRET_PREVIOUS` : toutes les sessions tombent, c'est voulu.
 
 ## En cas d'incident
 

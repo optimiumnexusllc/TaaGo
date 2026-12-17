@@ -24,6 +24,10 @@
 		Referrer-Policy "strict-origin-when-cross-origin"
 		Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=()"
 	}
+	# corps de requête plafonné avant l'API (pièce la plus lourde acceptée : 10 Mo)
+	request_body {
+		max_size 12MB
+	}
 	reverse_proxy api:3000 {
 		health_uri /health
 		health_interval 10s

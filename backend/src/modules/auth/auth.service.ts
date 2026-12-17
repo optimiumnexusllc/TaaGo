@@ -8,6 +8,8 @@ import { newTotpSecret, otpauthUri, verifyTotp } from '../../common/totp';
 import { openText, sealText } from '../../common/crypto-box';
 import { MoreThan, Repository } from 'typeorm';
 import { AuthUser } from '../../common/auth';
+import { assertMobileClient } from '../../common/client-version';
+import { verifyJwt, webSessionMaxSeconds, webSessionRemaining } from '../../common/jwt-keys';
 import { normalizePhone } from '../../common/util';
 import { Driver, OtpCode, User, UserRole } from '../../database/entities';
 import { isReviewPhone, reviewCodeFor } from '../../common/review-accounts';
@@ -22,6 +24,11 @@ import { ACTIVE_RIDE_STATUSES, DriverStatus, Ride } from '../../database/entitie
 import { In } from 'typeorm';
 import { TenantsService } from '../tenants/tenants.service';
 
+
+/** Durée glissante du renouvellement dans les apps mobiles (60 jours) */
+const MOBILE_REFRESH_SECONDS = 60 * 86400;
+const MS_PER_SECOND = 1000;
+const nowSeconds = () => Math.floor(Date.now() / MS_PER_SECOND);
 @Injectable()
 export class AuthService implements OnModuleInit {
   constructor(
@@ -102,6 +109,10 @@ export class AuthService implements OnModuleInit {
     }
 
     let user = await this.users.findOne({ where: { tenantId: tenant.id, phone } });
+    // un compte de l'équipe ou d'un parc ne s'ouvre jamais par code SMS : mot de passe et double authentification exigés
+    if (user && AuthService.isWebRole(user.role)) {
+      throw new ForbiddenException({ message: 'Ce compte se connecte au back-office avec son e-mail et son mot de passe', code: 'WEB_ACCOUNT' });
+    }
     const isNew = !user;
     if (!user) {
       user = await this.users.save(
@@ -167,14 +178,20 @@ export class AuthService implements OnModuleInit {
     return { ...(await this.issueTokensRotating(user)), user, mustEnroll2fa: AuthService.mustEnroll(user) };
   }
 
-  async refresh(refreshToken: string) {
-    let payload: AuthUser & { typ: string };
+  /** client : en-tête X-Client de l'app qui renouvelle (contrôlé pour les jetons des apps mobiles) */
+  async refresh(refreshToken: string, client?: string) {
+    let payload: AuthUser & { typ: string; ses?: number };
     try {
-      payload = this.jwt.verify(refreshToken);
+      payload = verifyJwt(this.jwt, this.cfg, refreshToken);
     } catch {
       throw new UnauthorizedException('Session expirée');
     }
     if (payload.typ !== 'refresh') throw new UnauthorizedException();
+    if (payload.role === UserRole.PASSENGER || payload.role === UserRole.DRIVER) assertMobileClient(this.cfg, client, payload.role);
+    // back-office et portail des parcs : la session s'arrête N heures après la connexion, renouvellements compris
+    if (AuthService.isWebRole(payload.role) && !webSessionRemaining(payload.ses, nowSeconds(), webSessionMaxSeconds(this.cfg))) {
+      throw new UnauthorizedException({ message: 'Session terminée : reconnectez-vous', code: 'SESSION_MAX' });
+    }
     const user = await this.users.findOne({ where: { id: payload.sub } });
     if (!user || user.blocked || user.deletedAt || (payload.tv ?? 0) !== user.tokenVersion) throw new UnauthorizedException('Session expirée, reconnectez-vous');
     const jti = (payload as any).jti as string | undefined;
@@ -192,15 +209,26 @@ export class AuthService implements OnModuleInit {
     await this.redis.set(`rtused:${jti}`, '1', 'EX', 30);
     // le renouvellement garde le rôle de l'app qui l'a demandé (client ou chauffeur)
     const actAs = payload.role === UserRole.PASSENGER && user.role === UserRole.DRIVER ? UserRole.PASSENGER : undefined;
-    return this.issueTokensRotating(user, actAs ? undefined : payload.driverId, actAs);
+    return this.issueTokensRotating(user, actAs ? undefined : payload.driverId, actAs, payload.ses);
+  }
+
+  /** Connexions par mot de passe depuis le web : sessions courtes et bornées */
+  static isWebRole(role: UserRole) {
+    return [UserRole.SUPERADMIN, UserRole.ADMIN, UserRole.SUPPORT, UserRole.FLEET_MANAGER].includes(role);
   }
 
   /** Émet une paire de jetons dont le jeton de renouvellement est à usage unique */
-  async issueTokensRotating(user: User, driverId?: string, actAs?: UserRole) {
+  /** sessionStart : début de la session web à conserver lors d'un renouvellement (secondes Unix) */
+  async issueTokensRotating(user: User, driverId?: string, actAs?: UserRole, sessionStart?: number) {
     const jti = randomUUID();
-    const ttlS = 60 * 86400;
+    const web = AuthService.isWebRole(actAs ?? user.role);
+    const ses = web ? (sessionStart ?? nowSeconds()) : undefined;
+    // web : le jeton de renouvellement meurt à la fin de la session ; apps mobiles : 60 jours glissants
+    const ttlS = web ? webSessionRemaining(ses, nowSeconds(), webSessionMaxSeconds(this.cfg)) : MOBILE_REFRESH_SECONDS;
+    // fin de session atteinte entre le contrôle et l'émission (limite de seconde) : pas de jeton de durée nulle
+    if (ttlS <= 0) throw new UnauthorizedException({ message: 'Session terminée : reconnectez-vous', code: 'SESSION_MAX' });
     await this.redis.set(`rt:${jti}`, user.id, 'EX', ttlS);
-    return this.issueTokens(user, driverId, jti, actAs);
+    return this.issueTokens(user, driverId, jti, actAs, web ? { ses, ttlS } : undefined);
   }
 
   // ---------------------------------------------------------------- 2FA
@@ -229,11 +257,13 @@ export class AuthService implements OnModuleInit {
   }
 
   /** actAs : rôle porté par le jeton quand il diffère du compte (chauffeur dans l'app client) */
-  issueTokens(user: User, driverId?: string, jti?: string, actAs?: UserRole) {
+  issueTokens(user: User, driverId?: string, jti?: string, actAs?: UserRole, web?: { ses?: number; ttlS: number }) {
     const base: AuthUser = { sub: user.id, role: actAs ?? user.role, tenantId: user.tenantId ?? null, driverId, tv: user.tokenVersion ?? 0, ...(AuthService.mustEnroll(user) && { enr: true }) };
+    const refreshTtl = web ? web.ttlS : this.cfg.get('jwt.refreshTtl');
     return {
-      accessToken: this.jwt.sign({ ...base, typ: 'access' }, { expiresIn: this.cfg.get('jwt.accessTtl') }),
-      refreshToken: this.jwt.sign({ ...base, typ: 'refresh', ...(jti && { jti }) }, { expiresIn: this.cfg.get('jwt.refreshTtl') }),
+      // web : l'heure de connexion figure aussi dans le jeton d'accès, refusé dès la fin de session
+      accessToken: this.jwt.sign({ ...base, typ: 'access', ...(web && { ses: web.ses }) }, { expiresIn: this.cfg.get('jwt.accessTtl') }),
+      refreshToken: this.jwt.sign({ ...base, typ: 'refresh', ...(jti && { jti }), ...(web && { ses: web.ses }) }, { expiresIn: refreshTtl }),
     };
   }
 

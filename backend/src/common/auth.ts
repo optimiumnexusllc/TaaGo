@@ -11,6 +11,9 @@ import {
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { SessionsService } from './sessions.service';
+import { ConfigService } from '@nestjs/config';
+import { CLIENT_HEADER, assertMobileClient } from './client-version';
+import { verifyJwt, webSessionMaxSeconds, webSessionRemaining } from './jwt-keys';
 import { UserRole } from '../database/entities';
 
 export interface AuthUser {
@@ -48,6 +51,9 @@ export interface PermissionResolver {
 }
 export const PERMISSION_RESOLVER = 'PERMISSION_RESOLVER';
 const STAFF = [UserRole.ADMIN, UserRole.SUPPORT];
+const MS_PER_SECOND = 1000;
+/** App mobile attendue pour chaque rôle connecté par code SMS */
+const MOBILE_APP_OF: Partial<Record<UserRole, 'passenger' | 'driver'>> = { [UserRole.PASSENGER]: 'passenger', [UserRole.DRIVER]: 'driver' };
 
 export const CurrentUser = createParamDecorator((_: unknown, ctx: ExecutionContext): AuthUser => {
   return ctx.switchToHttp().getRequest().user;
@@ -61,6 +67,7 @@ export class AuthGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly sessions: SessionsService,
     @Inject(PERMISSION_RESOLVER) private readonly access: PermissionResolver,
+    private readonly cfg: ConfigService,
   ) {}
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
@@ -70,13 +77,21 @@ export class AuthGuard implements CanActivate {
     const header: string | undefined = req.headers['authorization'];
     if (!header?.startsWith('Bearer ')) throw new UnauthorizedException();
     try {
-      const payload = this.jwt.verify<AuthUser & { typ?: string }>(header.slice(7));
+      const payload = verifyJwt<AuthUser & { typ?: string }>(this.jwt, this.cfg, header.slice(7));
       if (payload.typ !== 'access') throw new Error('bad token type');
       req.user = payload;
     } catch {
       throw new UnauthorizedException('Jeton invalide ou expiré');
     }
     if (!(await this.sessions.isValid(req.user.sub, req.user.tv))) throw new UnauthorizedException('Session expirée, reconnectez-vous');
+    // jeton d'une app mobile : l'app et sa version doivent être acceptées (sinon 426, « mettez à jour »)
+    // back-office et parcs : jeton d'accès refusé dès la fin de la session web (ses = heure de connexion)
+    const ses = (req.user as { ses?: number }).ses;
+    if (ses !== undefined && !webSessionRemaining(ses, Math.floor(Date.now() / MS_PER_SECOND), webSessionMaxSeconds(this.cfg))) {
+      throw new UnauthorizedException({ message: 'Session terminée : reconnectez-vous', code: 'SESSION_MAX' });
+    }
+    const app = MOBILE_APP_OF[req.user.role as UserRole];
+    if (app) assertMobileClient(this.cfg, req.headers[CLIENT_HEADER], app);
     if (req.user.enr && !ENROLL_ROUTES.test(String(req.originalUrl ?? req.url).split('?')[0])) {
       throw new ForbiddenException({ message: 'Activez la double authentification pour accéder au back-office', code: 'MFA_ENROLL_REQUIRED' });
     }

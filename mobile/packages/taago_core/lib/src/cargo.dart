@@ -128,7 +128,7 @@ Future<bool> captureProof(BuildContext context, String rideId, String stage) asy
   if (img == null) return false;
   try {
     final req = http.MultipartRequest('POST', Uri.parse('${Env.apiUrl}/api/v1/rides/$rideId/proof'))
-      ..headers.addAll({'Authorization': 'Bearer ${Api.I.accessToken}', 'X-Tenant': Env.tenantSlug})
+      ..headers.addAll({'Authorization': 'Bearer ${Api.I.accessToken}', ...Api.clientHeaders})
       ..fields['stage'] = stage
       ..files.add(await http.MultipartFile.fromPath('file', img.path));
     final res = await http.Response.fromStream(await req.send());

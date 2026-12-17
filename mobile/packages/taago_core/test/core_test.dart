@@ -151,11 +151,37 @@ void main() {
       expect(firebaseOptionsFrom('{"apiKey":"","appId":"a","messagingSenderId":"1","projectId":"p"}'), isNull);
     });
     test('complète : options utilisées, identifiant iOS facultatif', () {
-      final o = firebaseOptionsFrom('{"apiKey":"k","appId":"1:2:ios:3","messagingSenderId":"2","projectId":"sondaa","iosBundleId":"ne.sondaa.passenger"}');
+      final o = firebaseOptionsFrom('{"apiKey":"k","appId":"1:2:ios:3","messagingSenderId":"2","projectId":"taago","iosBundleId":"com.taago.passenger"}');
       expect(o, isNotNull);
-      expect(o!.projectId, 'sondaa');
-      expect(o.iosBundleId, 'ne.sondaa.passenger');
+      expect(o!.projectId, 'taago');
+      expect(o.iosBundleId, 'com.taago.passenger');
       expect(firebaseOptionsFrom('{"apiKey":"k","appId":"a","messagingSenderId":"1","projectId":"p"}')!.iosBundleId, isNull);
+    });
+  });
+
+  group('identification de l’app auprès de l’API', () {
+    test('en-tête X-Client au format attendu par l’API (app/x.y.z (plateforme))', () {
+      // même règle que backend/src/common/client-version.ts
+      final format = RegExp(r'^(passenger|driver)/\d{1,4}\.\d{1,4}\.\d{1,4} \((android|ios)\)$');
+      Api.clientApp = 'driver';
+      expect(Api.clientHeaders['X-Client'], matches(format));
+      expect(Api.clientHeaders['X-Client'], startsWith('driver/${Env.appVersion} '));
+      Api.clientApp = 'passenger';
+      expect(Api.clientHeaders['X-Client'], startsWith('passenger/'));
+      expect(Api.clientHeaders['X-Tenant'], Env.tenantSlug);
+    });
+
+    testWidgets('version refusée (426) : écran « Mettez à jour », puis retour à l’app', (tester) async {
+      Api.updateRequired.value = false;
+      await tester.pumpWidget(MaterialApp(builder: (context, child) => UpdateRequiredGate(child: child!), home: const Text('accueil')));
+      expect(find.text('accueil'), findsOneWidget);
+      Api.updateRequired.value = true;
+      await tester.pump();
+      expect(find.text('Mettez à jour l\'application'), findsOneWidget);
+      expect(find.text('accueil'), findsNothing);
+      await tester.tap(find.text('Réessayer'));
+      await tester.pump();
+      expect(find.text('accueil'), findsOneWidget);
     });
   });
 }
