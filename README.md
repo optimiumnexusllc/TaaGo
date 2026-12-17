@@ -16,7 +16,8 @@ Plateforme de mobilité et de livraison pour Bamako et l'Afrique de l'Ouest : co
   <a href="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/ci.yml/badge.svg?event=pull_request"/></a>
   <a href="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/deploy.yml"><img alt="Déploiement" src="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/deploy.yml/badge.svg"/></a>
   <a href="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/android.yml"><img alt="Android" src="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/android.yml/badge.svg"/></a>
-  <img alt="Tests" src="https://img.shields.io/badge/tests%20e2e-690%20r%C3%A9ussis-2EA44F"/>
+  <a href="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/ios.yml"><img alt="iOS" src="https://github.com/optimiumnexusllc/TaaGo/actions/workflows/ios.yml/badge.svg"/></a>
+  <img alt="Tests" src="https://img.shields.io/badge/tests%20e2e-693%20r%C3%A9ussis-2EA44F"/>
   <img alt="Installation" src="https://img.shields.io/badge/installation-1%20commande-00F5A8"/>
   <img alt="Pays" src="https://img.shields.io/badge/lancement-Mali-F59E0B"/>
 </p>
@@ -64,10 +65,19 @@ Plateforme de mobilité et de livraison pour Bamako et l'Afrique de l'Ouest : co
 
 ## 📸 Aperçu
 
-<sub>Captures prises sur la version actuelle (mises à jour le 13 décembre 2026), avec les données de démonstration (`npm run seed:demo` et `npm run demo:services`).</sub>
+<sub>Captures prises sur la version actuelle (mises à jour du 13 au 17 décembre 2026), avec les données de démonstration (`npm run seed:demo` et `npm run demo:services`).</sub>
 
 <p align="center"><img src="docs/images/admin-tableau-de-bord.png" alt="Tableau de bord" width="100%"/></p>
 <p align="center"><i>Tableau de bord en temps réel : courses, volume d'affaires, commission, chauffeurs en ligne, activité sur 14 jours.</i></p>
+
+### Le site taago.ml
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/site-vitrine-accueil.jpg" alt="Accueil du site"/><br/><sub><b>Accueil</b> : sur le plan de Bamako, la moto, le taxi et le tricycle se relaient sur le trajet commandé pendant qu'un camion et une camionnette circulent.</sub></td>
+<td width="50%"><img src="docs/images/site-vitrine-vehicules.jpg" alt="Véhicules et services"/><br/><sub><b>Véhicules et services</b> : moto, tricycle, taxi, voiture confort, camionnette et camion défilent ; chaque service a son illustration animée.</sub></td>
+</tr>
+</table>
 
 ### Les usagers, avec ou sans smartphone
 
@@ -148,6 +158,10 @@ Le fond de carte des captures est illustratif. En production, il vient d'OpenStr
 <td><img src="docs/images/admin-tableau-de-bord-clair.png" alt="Thème clair"/><br/><sub><b>Thème clair</b> : un clic pour basculer, contrastes vérifiés.</sub></td>
 <td><img src="docs/images/admin-connexion.png" alt="Connexion"/><br/><sub><b>Connexion</b> : double authentification (TOTP) pour l'équipe, verrouillage après 5 échecs.</sub></td>
 </tr>
+<tr>
+<td><img src="docs/images/console-equipe.jpg" alt="Équipe"/><br/><sub><b>Équipe</b> : chaque membre avec son rôle (intégré ou personnalisé), sa double authentification, et les actions permises : modifier, bloquer, nouveau mot de passe.</sub></td>
+<td><img src="docs/images/console-roles-permissions.jpg" alt="Rôles et permissions"/><br/><sub><b>Rôles et permissions</b> : 42 permissions par groupe (lecture, modification, sensible) ; personne ne donne une permission qu'il n'a pas.</sub></td>
+</tr>
 </table>
 
 ### 🎨 Identité visuelle
@@ -184,7 +198,7 @@ taago/
 ├── brand/     Logos, icônes, favicons, images de partage
 ├── docs/      Captures d'écran (régénérées sur les données de démonstration)
 ├── deploy/    Production : install.sh (tout-en-un), compose, Caddy, scripts (déploiement, retour arrière, sauvegardes)
-├── .github/   CI, déploiement continu, surveillance, apps Android, Dependabot
+├── .github/   CI, déploiement continu, surveillance, apps Android et iOS (TestFlight), Dependabot
 ├── Makefile   Raccourcis (make aide)
 ```
 
@@ -481,7 +495,7 @@ Les parcours complets (chauffeur, livreur, camionneur, partenaires, clients, con
 | Livraison | Course lancée 8 minutes avant la fin de la préparation, au nom du client ; marchandise payée à la livraison et créditée au commerce ; course perdue relancée par le commerce |
 | Partenaires et console | Candidatures « Restaurant » et « Boutique » ; page *Restaurants & boutiques* ; options par marque |
 | Sécurité | Prix recalculés, une seule course par commande, pas de « passager absent » ni d'attente payante sur les courses de commerce, limites par client, numéro du client jamais montré au commerce |
-| Tests | 690 vérifications de bout en bout (+45 : `e2e-rbac.js`), 56 tests unitaires |
+| Tests | 693 vérifications de bout en bout (+45 : `e2e-rbac.js`, +3 : comptes d'examen), 59 tests unitaires |
 
 </details>
 
@@ -710,7 +724,7 @@ La plupart relèvent d'un expert dont l'appel à candidatures et le cahier des c
 - [ ] **SMS** : compte Orange SMS API (ou Africa's Talking / Twilio) avec un nom d'expéditeur validé.
 - [ ] **Notifications push** : projet Firebase et clé de compte de service à déposer en secret Docker (voir `SECURITY.md`).
 - [ ] **Serveur** : un VPS de 4 Go de RAM suffit au départ. Les sauvegardes de la base et des fichiers téléversés sont automatiques ; il reste à brancher un stockage distant chiffré (`backup-offsite.sh`) et à tester une restauration.
-- [ ] **Stores** : compte Google Play (Android en priorité au Mali), compte Apple Developer, captures et fiches.
+- [ ] **Stores** : compte Google Play (Android en priorité au Mali), compte Apple Developer (la CI envoie les apps iPhone sur TestFlight : voir `mobile/README.md`), captures et fiches, compte d'examen (`STORE_REVIEW_ACCOUNTS`).
 - [ ] **Tarifs** : les tarifs de départ (moto à partir de 500 FCFA, éco à 1 000, confort à 2 000) sont indicatifs. Calibrez-les sur le marché de Bamako.
 - [ ] **Traductions en bambara** : faites traduire `mobile/i18n/bambara-a-traduire.csv` (59 phrases) par un locuteur natif, puis relire par un second.
 - [ ] **Téléphonie** : numéro voix au Mali chez Africa's Talking ou Twilio pour les appels masqués (vérifiez la couverture des opérateurs maliens et le prix par minute).
@@ -725,7 +739,7 @@ La plupart relèvent d'un expert dont l'appel à candidatures et le cahier des c
 
 ## Tests réalisés
 
-`npm run test:e2e` lance 56 tests unitaires (permission déclarée sur chaque route de l'équipe, classement des chauffeurs, fiabilité du client, signatures de webhook, montants, envois ambigus, domaines autorisés, masquage du journal, code de connexion WhatsApp, adresses des webhooks sortants, codes devinés en parallèle, dossier chauffeur, horaires des commerces et options des plats) puis dix-huit suites (690 vérifications ; `e2e-rbac.js` en compte 45 pour les rôles et permissions de l'équipe : rôles personnalisés par marque, refus par défaut, pas d'escalade de droits, effet immédiat d'un changement de rôle, blocage et réinitialisations, cloisonnement, journal sans mot de passe, création concurrente ; `e2e-shops.js` en compte 80 pour la restauration et la vitrine : brouillon à la validation, menu et options, prix recalculés, pause et horaires, acceptation unique sous concurrence, refus, expiration, livreur lancé à la fin de la préparation, une seule course par commande, code de retrait, pas de « passager absent », course perdue relancée, commerce crédité, stock disputé, numéro du client jamais montré, cloisonnement ; `e2e-partner-tools.js` en compte 70 pour les outils d'intégration des partenaires : code d'invitation des parcs, prospects et STOP définitif, brouillons créés à la validation, offres de véhicules et contrats aux montants vus par le chauffeur ; `e2e-rides.js` en compte 32 pour les parcours de course : voitures autour du passager, chauffeur prioritaire, attente au départ, annulation équitable, commandes en chaîne, fiabilité du client, même compte client et chauffeur ; `e2e-workflows.js` en compte 43 pour les parcours : dossier chauffeur et ses refus motivés, candidatures partenaires, portail et reversement des parcs, cloisonnement des services, webhooks sortants ; `e2e-mali.js` en compte 38 pour le Mali : portefeuilles, supplément carburant, règle des 125 cm³ hors agglomération, cylindrée verrouillée après validation, stations signalées (chauffeurs validés, sur place, sans numéro), SMS avec le portefeuille, colis payé par le destinataire en séquestre, remise en attente d'un paiement mobile en cours, paiements validés après annulation signalés à l'équipe, relance d'un paiement ; `e2e-trust.js` en compte 39 pour la version 7, `e2e-logistics.js` 25 pour la version 8, `e2e-cod.js` 18 pour le paiement à la livraison, `e2e-v9.js` 101 pour les services de proximité, `e2e-auto.js` 23 pour les envois automatiques et la surveillance des camions, `e2e-payments.js` 40 pour le paramétrage des paiements : secrets masqués, webhook signé par marque, code marchand de bout en bout, secours, santé, `e2e-audit.js` 32 pour la non-régression de l'audit de sécurité : cloisonnement entre marques (aussi parcs et prospects), champs protégés, retraits simultanés, codes bloqués après 5 erreurs, historique sans secrets, iPayMoney, racine de l'API sans détail sensible). La première, `e2e-ride-flow.js`, déroule 22 vérifications de bout en bout sur une vraie base de données :
+`npm run test:e2e` lance 59 tests unitaires (comptes d'examen des boutiques, permission déclarée sur chaque route de l'équipe, classement des chauffeurs, fiabilité du client, signatures de webhook, montants, envois ambigus, domaines autorisés, masquage du journal, code de connexion WhatsApp, adresses des webhooks sortants, codes devinés en parallèle, dossier chauffeur, horaires des commerces et options des plats) puis dix-huit suites (693 vérifications ; `e2e-rbac.js` en compte 45 pour les rôles et permissions de l'équipe : rôles personnalisés par marque, refus par défaut, pas d'escalade de droits, effet immédiat d'un changement de rôle, blocage et réinitialisations, cloisonnement, journal sans mot de passe, création concurrente ; `e2e-shops.js` en compte 80 pour la restauration et la vitrine : brouillon à la validation, menu et options, prix recalculés, pause et horaires, acceptation unique sous concurrence, refus, expiration, livreur lancé à la fin de la préparation, une seule course par commande, code de retrait, pas de « passager absent », course perdue relancée, commerce crédité, stock disputé, numéro du client jamais montré, cloisonnement ; `e2e-partner-tools.js` en compte 70 pour les outils d'intégration des partenaires : code d'invitation des parcs, prospects et STOP définitif, brouillons créés à la validation, offres de véhicules et contrats aux montants vus par le chauffeur ; `e2e-rides.js` en compte 32 pour les parcours de course : voitures autour du passager, chauffeur prioritaire, attente au départ, annulation équitable, commandes en chaîne, fiabilité du client, même compte client et chauffeur ; `e2e-workflows.js` en compte 43 pour les parcours : dossier chauffeur et ses refus motivés, candidatures partenaires, portail et reversement des parcs, cloisonnement des services, webhooks sortants ; `e2e-mali.js` en compte 38 pour le Mali : portefeuilles, supplément carburant, règle des 125 cm³ hors agglomération, cylindrée verrouillée après validation, stations signalées (chauffeurs validés, sur place, sans numéro), SMS avec le portefeuille, colis payé par le destinataire en séquestre, remise en attente d'un paiement mobile en cours, paiements validés après annulation signalés à l'équipe, relance d'un paiement ; `e2e-trust.js` en compte 39 pour la version 7, `e2e-logistics.js` 25 pour la version 8, `e2e-cod.js` 18 pour le paiement à la livraison, `e2e-v9.js` 101 pour les services de proximité, `e2e-auto.js` 23 pour les envois automatiques et la surveillance des camions, `e2e-payments.js` 40 pour le paramétrage des paiements : secrets masqués, webhook signé par marque, code marchand de bout en bout, secours, santé, `e2e-audit.js` 35 pour la non-régression de l'audit de sécurité : cloisonnement entre marques (aussi parcs et prospects), champs protégés, retraits simultanés, codes bloqués après 5 erreurs, historique sans secrets, iPayMoney, racine de l'API sans détail sensible, compte d'examen des boutiques limité à son numéro et sans retrait). La première, `e2e-ride-flow.js`, déroule 22 vérifications de bout en bout sur une vraie base de données :
 - configuration de la marque, connexion OTP passager et chauffeur ;
 - validation du chauffeur, devis ;
 - offre en temps réel, acceptation, refus d'un mauvais code de démarrage ;
@@ -759,7 +773,7 @@ Le dossier [`.claude/skills/`](.claude/skills) contient huit guides de travail. 
 | `cloisonnement-multimarque` | marques, rôles, endpoints du back-office |
 | `integrite-argent` | soldes, cagnottes, avances, concurrence |
 | `donnees-personnelles-mali-niger` | APDP (Mali), HAPDP (Niger), notifications |
-| `mobile-flutter-terrain` | apps Android pour le terrain |
+| `mobile-flutter-terrain` | apps Android et iPhone pour le terrain |
 | `exploitation-production` | déploiement, sauvegardes, incidents |
 | `tests-non-regression` | suites de tests, compteurs, preuves |
 
