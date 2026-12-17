@@ -178,6 +178,10 @@ const waitFor = (s, ev, ms = 20000) => new Promise((res, rej) => { const t = set
     const val = (v) => (v !== null && typeof v === 'object' && !(v instanceof Date) ? JSON.stringify(v) : v);
     await db.query(`insert into payment_connections (${cols.map((k) => `"${k}"`).join(', ')}) values (${cols.map((_, i) => `$${i + 1}`).join(', ')})`, cols.map((k) => val(prevConn[k])));
   }
+  // racine de l'API : répond 200 (supervision, navigateur) sans rien exposer de sensible
+  const root = await fetch(`${API}/`);
+  const rootBody = await root.text();
+  ok(root.status === 200 && /en ligne/.test(rootBody) && !/(password|secret|DATABASE|tenant)/i.test(rootBody), 'racine de l’API : 200, sans détail sensible');
   await db.end();
   console.log(`\n${n} vérifications « audit » réussies`);
   process.exit(0);
