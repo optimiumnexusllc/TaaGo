@@ -1,4 +1,4 @@
-# Intégration continue : compile tout, lance les tests unitaires et les 644 vérifications de bout en bout
+# Intégration continue : compile tout, lance les tests unitaires et les 689 vérifications de bout en bout
 # contre une vraie base Postgres + Redis. Appelée aussi par le workflow de déploiement
 # (rien n'est publié si un seul test échoue).
 name: CI

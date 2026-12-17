@@ -410,6 +410,8 @@ export class User {
   @Column({ default: '' }) firstName!: string;
   @Column({ default: '' }) lastName!: string;
   @Column({ type: 'enum', enum: UserRole, default: UserRole.PASSENGER }) role!: UserRole;
+  /** Rôle personnalisé de l'équipe (staff_roles) ; vide : rôle intégré selon « role » */
+  @Column('uuid', { nullable: true }) roleId?: string | null;
   @Column({ default: 'fr' }) locale!: string;
   @Column('double precision', { default: 5 }) rating!: number;
   @Column({ type: 'int', default: 0 }) ratingCount!: number;
@@ -923,11 +925,14 @@ export * from './v9';
 import { V9_ENTITIES } from './v9';
 export * from './partners';
 export * from './shops';
+export * from './access';
 import { SHOP_ENTITIES } from './shops';
+import { ACCESS_ENTITIES } from './access';
 import { PartnerApplication, PartnerWebhook, Prospect, ProspectOptOut, VehicleOffer, VehicleOfferRequest } from './partners';
 
 export const ALL_ENTITIES = [
   ...SHOP_ENTITIES,
+  ...ACCESS_ENTITIES,
   PaymentConnection,
   PartnerApplication,
   PartnerWebhook,

@@ -4,7 +4,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import Redis from 'ioredis';
 import { InjectRedis } from '../geo/redis.provider';
 import { DataSource, EntityTarget, ObjectLiteral } from 'typeorm';
-import { AuthUser, CurrentUser, Roles, scopeTenant } from '../../common/auth';
+import { AuthUser, CurrentUser, Roles, scopeTenant, Permissions } from '../../common/auth';
 import { normalizePhone } from '../../common/util';
 import {
   AuditLog, BusParcel, City, CatalogItem, Convoy, Corridor, Departure, Driver, FreightLoad, Landmark, LeaseContract, Line, RelayPoint, RewardItem, SaleOrder, SchoolRoute,
@@ -245,16 +245,16 @@ export class AdminV9Controller {
     if (u.role !== UserRole.SUPERADMIN) throw new ForbiddenException('Réservé au super-admin');
     return this.scheduler.tick();
   }
-  @Get('resources') resources() {
+  @Permissions('services.read') @Get('resources') resources() {
     return Object.entries(this.svc.resources).map(([name, r]) => ({ name, fields: r.fields ?? [], readOnly: !!r.readOnly }));
   }
-  @Get(':resource') list(@CurrentUser() u: AuthUser, @Param('resource') name: string, @Query() q: Record<string, string>) {
+  @Permissions('services.read') @Get(':resource') list(@CurrentUser() u: AuthUser, @Param('resource') name: string, @Query() q: Record<string, string>) {
     return this.svc.list(u, name, q.tenantId, q);
   }
-  @Post(':resource') create(@CurrentUser() u: AuthUser, @Param('resource') name: string, @Body() body: any, @Query('tenantId') tid?: string) {
+  @Permissions('services.manage') @Post(':resource') create(@CurrentUser() u: AuthUser, @Param('resource') name: string, @Body() body: any, @Query('tenantId') tid?: string) {
     return this.svc.create(u, name, body, tid);
   }
-  @Patch(':resource/:id') update(@CurrentUser() u: AuthUser, @Param('resource') name: string, @Param('id', ParseUUIDPipe) id: string, @Body() body: any) {
+  @Permissions('services.manage') @Patch(':resource/:id') update(@CurrentUser() u: AuthUser, @Param('resource') name: string, @Param('id', ParseUUIDPipe) id: string, @Body() body: any) {
     return this.svc.update(u, name, id, body);
   }
 }
