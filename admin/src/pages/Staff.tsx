@@ -6,65 +6,30 @@ import { Field, Modal, Page, useLoad } from '../components/ui';
 import { useApp } from '../store';
 
 export default function Staff() {
-  const { tenantId, isSuper, user } = useApp();
-  const staff = useLoad(async () => {
-    const roles = ['admin', 'support', 'fleet_manager', ...(isSuper ? ['superadmin'] : [])];
-    const lists = await Promise.all(roles.map((role) => api('/admin/users', { query: { tenantId: role === 'superadmin' ? undefined : tenantId, role } })));
-    return lists.flatMap((l: any) => l.items);
-  }, [tenantId]);
-  const audit = useLoad(() => api('/admin/audit', { query: { tenantId } }), [tenantId]);
-  const fleets = useLoad(() => api('/admin/fleets', { query: { tenantId } }), [tenantId]);
-  const [form, setForm] = useState<any>(null);
+  const { tenantId, can } = useApp();
+  const audit = useLoad(async () => (can('audit.read') ? api('/admin/audit', { query: { tenantId } }) : []), [tenantId, can('audit.read')]);
+  const fleets = useLoad(async () => (can('fleets.read') ? api('/admin/fleets', { query: { tenantId } }) : []), [tenantId, can('fleets.read')]);
   const [fleet, setFleet] = useState<any>(null);
-  const [err, setErr] = useState('');
 
   return (
-    <Page title="Équipe, parcs & audit" actions={<><button onClick={() => setFleet({ name: '', phone: '', shareBps: 0 })}>+ Parc</button><button className="primary" onClick={() => setForm({ email: '', password: '', firstName: '', lastName: '', role: 'support' })}>+ Membre</button></>}>
-      <div className="grid two">
-        <div className="card">
-          <h2>Équipe du back-office</h2>
-          <table><tbody>{staff.data?.map((u: any) => (
-            <tr key={u.id}><td>{u.firstName} {u.lastName}</td><td>{u.email}</td><td><span className="badge info">{u.role}</span></td></tr>
-          ))}</tbody></table>
-          <p className="muted">admin : tout gérer sur sa marque · support : lecture + SOS · superadmin : toutes les marques</p>
-        </div>
+    <Page title="Parcs, audit & sécurité" sub="Les membres de l’équipe, leurs rôles et leurs permissions se gèrent dans « Équipe, rôles & accès »." actions={can('fleets.manage') && <button onClick={() => setFleet({ name: '', phone: '', shareBps: 0 })}>+ Parc</button>}>
+      {can('fleets.read') && (
         <div className="card">
           <h2>Parcs partenaires (flottes)</h2>
           <table><tbody>{fleets.data?.map((f: any) => (
-            <tr key={f.id}><td>{f.name}</td><td>{f.phone}</td><td>{f.shareBps / 100} % du gain chauffeur</td><td title="Code à saisir par les chauffeurs dans l’app (Mon parc)"><code>{f.inviteCode ?? '—'}</code></td><td><div className="row"><button onClick={() => setFleet({ ...f })}>Modifier</button>{user?.role !== 'support' && <button onClick={async () => { if (!confirm(`Nouveau code pour « ${f.name} » ? L’ancien ne marchera plus.`)) return; try { await api(`/admin/fleets/${f.id}/invite-code`, { method: 'POST' }); fleets.reload(); } catch (e: any) { alert(e.message); } }}>Nouveau code</button>}</div></td></tr>
+            <tr key={f.id}><td>{f.name}</td><td>{f.phone}</td><td>{f.shareBps / 100} % du gain chauffeur</td><td title="Code à saisir par les chauffeurs dans l’app (Mon parc)"><code>{f.inviteCode ?? '—'}</code></td><td><div className="row">{can('fleets.manage') && <button onClick={() => setFleet({ ...f })}>Modifier</button>}{can('fleets.manage') && <button onClick={async () => { if (!confirm(`Nouveau code pour « ${f.name} » ? L’ancien ne marchera plus.`)) return; try { await api(`/admin/fleets/${f.id}/invite-code`, { method: 'POST' }); fleets.reload(); } catch (e: any) { alert(e.message); } }}>Nouveau code</button>}</div></td></tr>
           ))}</tbody></table>
           {fleets.data && !fleets.data.length && <p className="muted">Aucun parc. Un parc possède plusieurs véhicules et touche une part des gains de ses chauffeurs.</p>}
         </div>
-      </div>
+      )}
       <TwoFactor />
-      <div className="card" style={{ marginTop: 14 }}>
+      {can('audit.read') && <div className="card" style={{ marginTop: 14 }}>
         <h2>Journal d’audit</h2>
         <table><tbody>{audit.data?.map((a: any) => (
           <tr key={a.id}><td>{dt(a.createdAt)}</td><td>{a.action}</td><td className="muted">{a.entity} {a.entityId?.slice(0, 8)}</td><td className="muted" style={{ maxWidth: 400, overflow: 'hidden', textOverflow: 'ellipsis' }}>{JSON.stringify(a.data)}</td></tr>
         ))}</tbody></table>
-      </div>
+      </div>}
 
-      {form && (
-        <Modal title="Nouveau membre" onClose={() => setForm(null)}>
-          <div className="form">
-            <Field label="Prénom"><input value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} /></Field>
-            <Field label="Nom"><input value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} /></Field>
-            <Field label="E-mail"><input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
-            <Field label="Mot de passe (10 car. min.)"><input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
-            <Field label="Rôle"><select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
-              <option value="support">Support</option><option value="admin">Administrateur</option><option value="fleet_manager">Gestionnaire de parc</option>
-              {isSuper && <option value="superadmin">Superadmin (toutes marques)</option>}
-            </select></Field>
-          </div>
-          {err && <p className="err">{err}</p>}
-          <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
-            <button className="primary" onClick={async () => {
-              setErr('');
-              try { await api('/admin/staff', { method: 'POST', body: { ...form, tenantId } }); setForm(null); staff.reload(); } catch (e: any) { setErr(e.message); }
-            }}>Créer</button>
-          </div>
-        </Modal>
-      )}
       {fleet && (
         <Modal title={fleet.id ? fleet.name : 'Nouveau parc'} onClose={() => setFleet(null)}>
           <div className="form">

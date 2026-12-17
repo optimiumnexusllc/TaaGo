@@ -5,7 +5,7 @@ import { randomInt } from 'crypto';
 import { Type } from 'class-transformer';
 import { IsDateString, IsInt, IsString, Max, MaxLength, Min } from 'class-validator';
 import { DataSource, In, LessThanOrEqual } from 'typeorm';
-import { AuthUser, CurrentUser, Roles, scopeTenant } from '../../common/auth';
+import { AuthUser, CurrentUser, Roles, scopeTenant, Permissions } from '../../common/auth';
 import { normalizePhone } from '../../common/util';
 import {
   Driver, DriverStatus, LeaseContract, ProfitShareRun, RewardItem, RewardRedemption, Ride, RideStatus, Tenant, Tontine, TontineMember, TontineRound, User, UserRole, WalletTxType,
@@ -439,22 +439,22 @@ export class CommunityController {
   @Post('me/rewards/:id/redeem') redeem(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: { phone?: string }) {
     return this.svc.redeem(u, id, body?.phone);
   }
-  @Roles(UserRole.ADMIN, UserRole.SUPPORT) @Get('admin/reward-redemptions') redemptions(@CurrentUser() u: AuthUser, @Query('status') status?: string, @Query('tenantId') t?: string) {
+  @Roles(UserRole.ADMIN, UserRole.SUPPORT) @Permissions('payouts.read') @Get('admin/reward-redemptions') redemptions(@CurrentUser() u: AuthUser, @Query('status') status?: string, @Query('tenantId') t?: string) {
     return this.svc.adminRedemptions(u, status, t);
   }
-  @Roles(UserRole.ADMIN) @Post('admin/reward-redemptions/:id/retry') retryReward(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+  @Roles(UserRole.ADMIN) @Permissions('payouts.process') @Post('admin/reward-redemptions/:id/retry') retryReward(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.svc.retryReward(u, id);
   }
-  @Roles(UserRole.ADMIN) @Post('admin/reward-redemptions/:id') process(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: any) {
+  @Roles(UserRole.ADMIN) @Permissions('payouts.process') @Post('admin/reward-redemptions/:id') process(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: any) {
     return this.svc.processRedemption(u, id, body);
   }
-  @Roles(UserRole.ADMIN) @Get('admin/profit-shares') listShares(@CurrentUser() u: AuthUser, @Query('tenantId') t?: string) {
+  @Roles(UserRole.ADMIN) @Permissions('profitshares.manage') @Get('admin/profit-shares') listShares(@CurrentUser() u: AuthUser, @Query('tenantId') t?: string) {
     return this.svc.listProfitShares(u, t);
   }
-  @Roles(UserRole.ADMIN) @Post('admin/profit-shares') preview(@CurrentUser() u: AuthUser, @Body() dto: ProfitShareDto, @Query('tenantId') t?: string) {
+  @Roles(UserRole.ADMIN) @Permissions('profitshares.manage') @Post('admin/profit-shares') preview(@CurrentUser() u: AuthUser, @Body() dto: ProfitShareDto, @Query('tenantId') t?: string) {
     return this.svc.previewProfitShare(u, dto, t);
   }
-  @Roles(UserRole.ADMIN) @Post('admin/profit-shares/:id/distribute') distribute(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+  @Roles(UserRole.ADMIN) @Permissions('profitshares.manage') @Post('admin/profit-shares/:id/distribute') distribute(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.svc.distributeProfitShare(u, id);
   }
 }

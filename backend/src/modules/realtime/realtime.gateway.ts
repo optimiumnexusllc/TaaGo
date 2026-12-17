@@ -1,4 +1,4 @@
-import { Logger } from '@nestjs/common';
+import { Inject, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { SessionsService } from '../../common/sessions.service';
@@ -12,7 +12,7 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
-import { AuthUser } from '../../common/auth';
+import { AuthUser, PERMISSION_RESOLVER, PermissionResolver } from '../../common/auth';
 import { Ride, UserRole } from '../../database/entities';
 
 /**
@@ -31,6 +31,7 @@ export class RealtimeGateway implements OnGatewayConnection {
     private readonly jwt: JwtService,
     private readonly sessions: SessionsService,
     @InjectDataSource() private readonly ds: DataSource,
+    @Inject(PERMISSION_RESOLVER) private readonly access: PermissionResolver,
   ) {
     this.sessions.onRevoke = (userId) => this.server?.in(`user:${userId}`).disconnectSockets(true);
   }
@@ -50,7 +51,8 @@ export class RealtimeGateway implements OnGatewayConnection {
       socket.data.user = user;
       socket.join(`user:${user.sub}`);
       if (user.driverId) socket.join(`driver:${user.driverId}`);
-      if ([UserRole.ADMIN, UserRole.SUPPORT].includes(user.role) && user.tenantId) socket.join(`admin:${user.tenantId}`);
+      // flux en direct de la marque : réservé à l'équipe qui a accès au tableau de bord
+      if ([UserRole.ADMIN, UserRole.SUPPORT].includes(user.role) && user.tenantId && (await this.access.permissionsOf(user)).has('dashboard.read')) socket.join(`admin:${user.tenantId}`);
       if (user.role === UserRole.SUPERADMIN) socket.join('admin:all');
     } catch {
       socket.emit('error', { message: 'unauthorized' });
@@ -65,7 +67,7 @@ export class RealtimeGateway implements OnGatewayConnection {
     const id = String(body?.rideId ?? '');
     if (!user || !/^[0-9a-f-]{36}$/i.test(id)) return { ok: false };
     const ride = await this.ds.getRepository(Ride).findOne({ where: { id }, select: ['id', 'tenantId', 'passengerId', 'driverId'] });
-    const staff = user.role === UserRole.SUPERADMIN || ([UserRole.ADMIN, UserRole.SUPPORT].includes(user.role) && user.tenantId === ride?.tenantId);
+    const staff = user.role === UserRole.SUPERADMIN || ([UserRole.ADMIN, UserRole.SUPPORT].includes(user.role) && user.tenantId === ride?.tenantId && (await this.access.permissionsOf(user)).has('rides.read'));
     const allowed = !!ride && (ride.passengerId === user.sub || (!!user.driverId && ride.driverId === user.driverId) || staff);
     if (!allowed) return { ok: false, error: 'forbidden' };
     s.join(`ride:${id}`);

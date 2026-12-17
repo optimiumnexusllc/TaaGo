@@ -15,6 +15,7 @@ import { SessionsModule } from './common/sessions.service';
 import { RedisThrottlerStorage } from './common/redis-throttler.storage';
 import configuration from './config/configuration';
 import { ALL_ENTITIES } from './database/entities';
+import { AccessModule } from './modules/access/access.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { DispatchModule } from './modules/dispatch/dispatch.module';
@@ -105,6 +106,7 @@ class HealthController {
     PaymentsModule,
     RidesModule,
     DriversModule,
+    AccessModule,
     AdminModule,
     FilesModule,
     TrustModule,

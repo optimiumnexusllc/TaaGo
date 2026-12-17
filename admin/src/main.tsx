@@ -25,6 +25,7 @@ import Rides from './pages/Rides';
 import Safety from './pages/Safety';
 import Trust from './pages/Trust';
 import Staff from './pages/Staff';
+import Team from './pages/Team';
 import Users from './pages/Users';
 import Partners from './pages/Partners';
 import Prospects from './pages/Prospects';
@@ -35,31 +36,39 @@ import { AppProvider, useApp } from './store';
 import './styles.css';
 
 
-const NAV: [string, IconName, string, string?][] = [
-  ['/', 'dashboard', 'Tableau de bord', 'Pilotage'],
-  ['/map', 'map', 'Carte en direct'],
-  ['/rides', 'rides', 'Courses'],
-  ['/drivers', 'drivers', 'Chauffeurs', 'Communauté'],
-  ['/users', 'users', 'Passagers'],
-  ['/safety', 'shield', 'Sécurité / SOS'],
-  ['/trust', 'lock', 'Confiance & conformité'],
-  ['/payments', 'card', 'Paiements', 'Business'],
-  ['/payment-settings', 'plug', 'Moyens de paiement'],
-  ['/merchant-payouts', 'coin', 'Reversements commerçants'],
-  ['/prospects', 'users', 'Prospects partenaires'],
-  ['/partners', 'check', 'Candidatures partenaires'],
-  ['/vehicle-offers', 'tag', 'Location-vente'],
-  ['/shops', 'store', 'Restaurants & boutiques'],
-  ['/services', 'bolt', 'Services de proximité'],
-  ['/pricing', 'tag', 'Villes & tarifs'],
-  ['/promos', 'gift', 'Codes promo'],
-  ['/growth', 'rocket', 'Croissance'],
-  ['/brands', 'palette', 'Marques (white label)', 'Plateforme'],
-  ['/staff', 'lock', 'Équipe & audit'],
+/** Menu : [adresse, icône, libellé, section, permissions dont une suffit pour voir l'entrée] */
+const NAV: [string, IconName, string, string | undefined, string[]][] = [
+  ['/', 'dashboard', 'Tableau de bord', 'Pilotage', ['dashboard.read']],
+  ['/map', 'map', 'Carte en direct', undefined, ['dashboard.read']],
+  ['/rides', 'rides', 'Courses', undefined, ['rides.read']],
+  ['/drivers', 'drivers', 'Chauffeurs', 'Communauté', ['drivers.read']],
+  ['/users', 'users', 'Passagers', undefined, ['users.read']],
+  ['/safety', 'shield', 'Sécurité / SOS', undefined, ['sos.read']],
+  ['/trust', 'lock', 'Confiance & conformité', undefined, ['drivers.read', 'disputes.read']],
+  ['/payments', 'card', 'Paiements', 'Business', ['payments.read']],
+  ['/payment-settings', 'plug', 'Moyens de paiement', undefined, ['payments.read']],
+  ['/merchant-payouts', 'coin', 'Reversements commerçants', undefined, ['payouts.read']],
+  ['/prospects', 'users', 'Prospects partenaires', undefined, ['prospects.read']],
+  ['/partners', 'check', 'Candidatures partenaires', undefined, ['partners.read']],
+  ['/vehicle-offers', 'tag', 'Location-vente', undefined, ['vehicles.read']],
+  ['/shops', 'store', 'Restaurants & boutiques', undefined, ['shops.read']],
+  ['/services', 'bolt', 'Services de proximité', undefined, ['services.read']],
+  ['/pricing', 'tag', 'Villes & tarifs', undefined, ['pricing.read']],
+  ['/promos', 'gift', 'Codes promo', undefined, ['promos.read']],
+  ['/growth', 'rocket', 'Croissance', undefined, ['promos.read']],
+  ['/brands', 'palette', 'Marques (white label)', 'Plateforme', ['brand.read']],
+  ['/team', 'users', 'Équipe, rôles & accès', undefined, ['team.read', 'roles.read']],
+  ['/staff', 'lock', 'Parcs, audit & sécurité', undefined, ['fleets.read', 'audit.read']],
 ];
+// chaque entrée connaît sa section : le titre reste affiché même si la première entrée est masquée
+let currentSection: string | undefined;
+const NAV_WITH_SECTIONS = NAV.map(([to, icon, label, section, need]) => {
+  currentSection = section ?? currentSection;
+  return [to, icon, label, currentSection, need] as (typeof NAV)[number];
+});
 
 /** Gestionnaire de parc : son espace seulement (le reste du back-office lui est fermé par l'API) */
-const FLEET_NAV: [string, IconName, string, string?][] = [['/', 'drivers', 'Mon parc', 'Parc']];
+const FLEET_NAV: [string, IconName, string, string | undefined, string[]][] = [['/', 'drivers', 'Mon parc', 'Parc', []]];
 
 function useTheme() {
   const read = () => {
@@ -90,7 +99,10 @@ function Shell() {
   const nav = useNavigate();
   const loc = useLocation();
   const [theme, toggle] = useTheme();
-  const { user, tenants, tenantId } = useApp();
+  const { user, tenants, tenantId, can, access } = useApp();
+  const menu = user?.role === 'fleet_manager' ? FLEET_NAV : NAV_WITH_SECTIONS.filter(([, , , , need]) => can(...need));
+  // première page permise : un rôle sans tableau de bord arrive directement sur son espace
+  const home = menu[0]?.[0] ?? '/team';
   const brand = tenants.find((t) => t.id === tenantId)?.branding as any;
   const isTaago = !brand || brand.appName === 'Taago';
   useEffect(() => {
@@ -117,11 +129,11 @@ function Shell() {
               <>{brand?.logoUrl ? <img className="mark" src={brand.logoUrl} alt="" /> : <span className="avatar">{brand?.appName?.[0]}</span>}<span>{brand?.appName}</span></>
             )}
           </div>
-          {(user?.role === 'fleet_manager' ? FLEET_NAV : NAV).map(([to, icon, label, section]) => {
+          {menu.map(([to, icon, label, section], i) => {
             const Icon = I[icon];
             return (
               <div key={to}>
-                {section && <div className="section">{section}</div>}
+                {section && (i === 0 || menu[i - 1][3] !== section) && <div className="section">{section}</div>}
                 <NavLink to={to} end={to === '/'}><Icon />{label}</NavLink>
               </div>
             );
@@ -131,7 +143,7 @@ function Shell() {
             <span className="avatar">{initials}</span>
             <div style={{ minWidth: 0, flex: 1 }}>
               <div style={{ fontWeight: 600, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis' }}>{user?.email}</div>
-              <div className="muted" style={{ fontSize: 11.5 }}>{user?.role}</div>
+              <div className="muted" style={{ fontSize: 11.5 }}>{access.roleName ?? user?.role}</div>
             </div>
             <button className="ghost theme-toggle" title="Se déconnecter" onClick={() => { saveSession(null); closeRealtime(); nav('/login'); }}><I.logout className="icon-xs" /></button>
           </div>
@@ -149,7 +161,7 @@ function Shell() {
           ) : tenantId ? (
             <div key={loc.pathname}>
               <Routes>
-                <Route path="/" element={<Dashboard />} />
+                <Route path="/" element={can('dashboard.read') || !access.loaded ? <Dashboard /> : <Navigate to={home} />} />
                 <Route path="/map" element={<LiveMap />} />
                 <Route path="/rides" element={<Rides />} />
                 <Route path="/rides/:id" element={<RideDetail />} />
@@ -171,6 +183,7 @@ function Shell() {
                 <Route path="/trust" element={<Trust />} />
                 <Route path="/brands" element={<Brands />} />
                 <Route path="/staff" element={<Staff />} />
+                <Route path="/team" element={<Team />} />
                 <Route path="*" element={<Navigate to="/" />} />
               </Routes>
             </div>

@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get,
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
-import { assertTenantAccess, AuthUser, CurrentUser, Roles, scopeTenant } from '../../common/auth';
+import { assertTenantAccess, AuthUser, CurrentUser, Roles, scopeTenant, Permissions } from '../../common/auth';
 import { LeaseContract, PARTNER_KINDS, Prospect, PROSPECT_STATUSES, UserRole, VehicleOffer, VehicleOfferRequest } from '../../database/entities';
 import { ImportReport, InviteResult, PartnerToolsService } from './partner-tools.service';
 
@@ -158,7 +158,7 @@ export class ProspectAdminController {
     return p;
   }
 
-  @Get() list(
+  @Permissions('prospects.read') @Get() list(
     @CurrentUser() u: AuthUser,
     @Query('status') status?: string,
     @Query('kind') kind?: string,
@@ -168,7 +168,7 @@ export class ProspectAdminController {
     return this.tools.listProspects(scopeTenant(u, tid), { status, kind, q });
   }
 
-  @Post('import') import(@CurrentUser() u: AuthUser, @Body() dto: ProspectImportDto): Promise<ImportReport> {
+  @Permissions('prospects.manage') @Post('import') import(@CurrentUser() u: AuthUser, @Body() dto: ProspectImportDto): Promise<ImportReport> {
     writer(u);
     const tenantId = scopeTenant(u, dto.tenantId);
     if (!tenantId) throw new BadRequestException('Indiquez la marque (tenantId)');
@@ -176,22 +176,22 @@ export class ProspectAdminController {
   }
 
   /** Inviter plusieurs prospects d'un coup (au plus 100) */
-  @Post('invite') inviteMany(@CurrentUser() u: AuthUser, @Body() dto: BulkInviteDto, @Query('tenantId') tid?: string): Promise<InviteResult[]> {
+  @Permissions('prospects.manage') @Post('invite') inviteMany(@CurrentUser() u: AuthUser, @Body() dto: BulkInviteDto, @Query('tenantId') tid?: string): Promise<InviteResult[]> {
     writer(u);
     return this.tools.inviteMany(scopeTenant(u, tid), dto.ids);
   }
 
-  @Patch(':id') async update(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ProspectPatchDto): Promise<Prospect> {
+  @Permissions('prospects.manage') @Patch(':id') async update(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ProspectPatchDto): Promise<Prospect> {
     writer(u);
     return this.tools.updateProspect(await this.own(u, id), dto);
   }
 
-  @Delete(':id') async remove(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string): Promise<{ deleted: boolean }> {
+  @Permissions('prospects.manage') @Delete(':id') async remove(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string): Promise<{ deleted: boolean }> {
     writer(u);
     return this.tools.removeProspect(await this.own(u, id));
   }
 
-  @Post(':id/invite') async invite(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string): Promise<InviteResult> {
+  @Permissions('prospects.manage') @Post(':id/invite') async invite(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string): Promise<InviteResult> {
     writer(u);
     return this.tools.invite(await this.own(u, id));
   }
@@ -205,21 +205,21 @@ export class ProspectAdminController {
 export class VehicleAdminController {
   constructor(private readonly tools: PartnerToolsService) {}
 
-  @Get('vehicle-offers') offers(@CurrentUser() u: AuthUser, @Query('tenantId') tid?: string): Promise<VehicleOffer[]> {
+  @Permissions('vehicles.read') @Get('vehicle-offers') offers(@CurrentUser() u: AuthUser, @Query('tenantId') tid?: string): Promise<VehicleOffer[]> {
     return this.tools.adminOffers(scopeTenant(u, tid));
   }
 
-  @Get('vehicle-requests') requests(@CurrentUser() u: AuthUser, @Query('status') status?: string, @Query('tenantId') tid?: string): ReturnType<PartnerToolsService['adminRequests']> {
+  @Permissions('vehicles.read') @Get('vehicle-requests') requests(@CurrentUser() u: AuthUser, @Query('status') status?: string, @Query('tenantId') tid?: string): ReturnType<PartnerToolsService['adminRequests']> {
     return this.tools.adminRequests(scopeTenant(u, tid), status);
   }
 
-  @Post('vehicle-requests/:id/contract') contract(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ContractFromRequestDto): Promise<LeaseContract> {
+  @Permissions('vehicles.manage') @Post('vehicle-requests/:id/contract') contract(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ContractFromRequestDto): Promise<LeaseContract> {
     writer(u);
     if (dto.graceDays != null && dto.graceDays > GRACE_MAX) throw new BadRequestException(`Délai de grâce : au plus ${GRACE_MAX} jours`);
     return this.tools.contractFromRequest(u, id, dto, (tenantId) => assertTenantAccess(u, tenantId));
   }
 
-  @Post('vehicle-requests/:id/decline') decline(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DeclineDto): Promise<VehicleOfferRequest> {
+  @Permissions('vehicles.manage') @Post('vehicle-requests/:id/decline') decline(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DeclineDto): Promise<VehicleOfferRequest> {
     writer(u);
     return this.tools.declineRequest(u, id, dto.note, (tenantId) => assertTenantAccess(u, tenantId));
   }

@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Repository } from 'typeorm';
-import { AuthUser, CurrentUser, Public } from '../../common/auth';
+import { AuthUser, CurrentUser, Public, Permissions } from '../../common/auth';
 import { User } from '../../database/entities';
 import { TenantSlug } from '../tenants/tenant.middleware';
 import { AdminLoginDto, RefreshDto, RequestOtpDto, TotpDto, UpdateProfileDto, VerifyOtpDto } from './auth.dto';
@@ -55,14 +55,14 @@ export class AuthController {
 
   @ApiBearerAuth()
   @Roles(UserRole.ADMIN, UserRole.SUPPORT, UserRole.FLEET_MANAGER)
-  @Post('admin/2fa/setup')
+  @Permissions() @Post('admin/2fa/setup')
   totpSetup(@CurrentUser() u: AuthUser) {
     return this.auth.totpSetup(u.sub);
   }
 
   @ApiBearerAuth()
   @Roles(UserRole.ADMIN, UserRole.SUPPORT, UserRole.FLEET_MANAGER)
-  @Post('admin/2fa/enable')
+  @Permissions() @Post('admin/2fa/enable')
   totpEnable(@CurrentUser() u: AuthUser, @Body() dto: TotpDto) {
     return this.auth.totpEnable(u.sub, dto.code);
   }

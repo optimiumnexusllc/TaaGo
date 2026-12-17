@@ -3,7 +3,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { IsInt, IsString, MaxLength, Min, MinLength } from 'class-validator';
 import { DataSource, MoreThanOrEqual } from 'typeorm';
-import { assertTenantAccess, AuthUser, CurrentUser, Roles } from '../../common/auth';
+import { assertTenantAccess, AuthUser, CurrentUser, Roles, Permissions } from '../../common/auth';
 import { AuditLog, Driver, Fleet, Ride, RideStatus, User, UserRole } from '../../database/entities';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PartnerToolsService } from './partner-tools.service';
@@ -105,7 +105,7 @@ export class FleetPayoutController {
   ) {}
 
   /** Nouveau code d'invitation du parc (l'ancien ne marche plus) */
-  @Post(':id/invite-code')
+  @Permissions('fleets.manage') @Post(':id/invite-code')
   async inviteCode(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string): Promise<{ inviteCode: string }> {
     return this.tools.regenerateCode(id, (f) => {
       assertTenantAccess(u, f.tenantId);
@@ -113,7 +113,7 @@ export class FleetPayoutController {
     });
   }
 
-  @Post(':id/payout')
+  @Permissions('fleets.manage') @Post(':id/payout')
   async payout(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: FleetPayoutDto): Promise<Fleet> {
     const fleet = await this.ds.getRepository(Fleet).findOneBy({ id });
     if (!fleet) throw new NotFoundException();

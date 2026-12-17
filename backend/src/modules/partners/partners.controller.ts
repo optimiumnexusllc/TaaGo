@@ -2,7 +2,7 @@ import { Body, Controller, Delete, ForbiddenException, Get, Param, ParseUUIDPipe
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsIn, IsInt, IsLatitude, IsLongitude, IsObject, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
-import { AuthUser, CurrentUser, Roles, scopeTenant } from '../../common/auth';
+import { AuthUser, CurrentUser, Roles, scopeTenant, Permissions } from '../../common/auth';
 import { PARTNER_KINDS, PartnerApplication, PartnerKind, PartnerWebhook, UserRole, WEBHOOK_EVENTS, WebhookEvent } from '../../database/entities';
 import { PARTNER_LABELS, PartnersService } from './partners.service';
 
@@ -82,11 +82,11 @@ export class PartnerSelfController {
 export class PartnerAdminController {
   constructor(private readonly partners: PartnersService) {}
 
-  @Get() list(@CurrentUser() u: AuthUser, @Query('status') status?: string, @Query('tenantId') tid?: string): ReturnType<PartnersService['list']> {
+  @Permissions('partners.read') @Get() list(@CurrentUser() u: AuthUser, @Query('status') status?: string, @Query('tenantId') tid?: string): ReturnType<PartnersService['list']> {
     return this.partners.list(scopeTenant(u, tid) ?? undefined, status);
   }
 
-  @Post(':id/decision') decide(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DecisionDto): Promise<PartnerApplication> {
+  @Permissions('partners.decide') @Post(':id/decision') decide(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DecisionDto): Promise<PartnerApplication> {
     if (u.role === UserRole.SUPPORT) throw new ForbiddenException('Accès en lecture seule');
     return this.partners.decide(u, id, dto);
   }

@@ -7,7 +7,7 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
 import { DataSource, In, MoreThanOrEqual } from 'typeorm';
-import { assertTenantAccess, AuthUser, CurrentUser, Public, Roles } from '../../common/auth';
+import { assertTenantAccess, AuthUser, CurrentUser, Public, Roles, Permissions } from '../../common/auth';
 import { normalizePhone, randomPin } from '../../common/util';
 import { BusParcel, Departure, Line, Payment, PaymentMethod, SeatBooking, User, UserRole, WalletTxType } from '../../database/entities';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -333,7 +333,7 @@ export class LinesController {
   @ApiBearerAuth() @Roles(UserRole.DRIVER) @Post('driver/departures/:id/board') board(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: { code: string }) {
     return this.svc.board(u, id, String(body?.code ?? ''));
   }
-  @ApiBearerAuth() @Roles(UserRole.DRIVER, UserRole.ADMIN, UserRole.SUPPORT) @Post('departures/:id/status') status(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: { status: any }) {
+  @ApiBearerAuth() @Roles(UserRole.DRIVER, UserRole.ADMIN, UserRole.SUPPORT) @Permissions('services.manage') @Post('departures/:id/status') status(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: { status: any }) {
     return this.svc.setDepartureStatus(u, id, body?.status);
   }
   @ApiBearerAuth() @Post('bus-parcels') parcel(@CurrentUser() u: AuthUser, @Body() dto: BusParcelDto) {
@@ -342,7 +342,7 @@ export class LinesController {
   @ApiBearerAuth() @Get('bus-parcels') myParcels(@CurrentUser() u: AuthUser) {
     return this.svc.myParcels(u);
   }
-  @ApiBearerAuth() @Roles(UserRole.DRIVER, UserRole.ADMIN, UserRole.SUPPORT) @Post('bus-parcels/:code/action') action(@CurrentUser() u: AuthUser, @Param('code') code: string, @Body() body: any) {
+  @ApiBearerAuth() @Roles(UserRole.DRIVER, UserRole.ADMIN, UserRole.SUPPORT) @Permissions('services.manage') @Post('bus-parcels/:code/action') action(@CurrentUser() u: AuthUser, @Param('code') code: string, @Body() body: any) {
     return this.svc.parcelAction(u, code, body ?? {});
   }
   @Public() @Get('public/bus-parcels/:code') track(@Param('code') code: string) {

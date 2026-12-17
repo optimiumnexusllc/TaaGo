@@ -16,7 +16,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import * as bcrypt from 'bcryptjs';
 import { FindOptionsWhere, ILike, In, MoreThanOrEqual, Raw, Repository } from 'typeorm';
-import { assertTenantAccess, AuthUser, CurrentUser, Roles, scopeTenant } from '../../common/auth';
+import { assertTenantAccess, AuthUser, CurrentUser, Roles, scopeTenant, Permissions } from '../../common/auth';
 import {
   DriverDocument, ACTIVE_RIDE_STATUSES,
   AuditLog,
@@ -43,6 +43,7 @@ import {
 import { FilesService } from '../files/files.service';
 import { licenseCategoryProblem, onboardingChecklist } from '../drivers/onboarding';
 import { NotificationsService } from '../notifications/notifications.service';
+import { AccessService } from '../access/access.service';
 import { PartnerToolsService } from '../partners/partner-tools.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { DriverLocationsService } from '../geo/driver-locations.service';
@@ -162,6 +163,7 @@ export class AdminController {
     private readonly notifications: NotificationsService,
     private readonly rt: RealtimeGateway,
     private readonly partnerTools: PartnerToolsService,
+    private readonly access: AccessService,
   ) {}
 
   private log(u: AuthUser, action: string, entity: string, entityId: string, data: Record<string, unknown> = {}, tenantId?: string | null) {
@@ -173,7 +175,7 @@ export class AdminController {
   }
 
   // ------------------------------------------------------------ tableau de bord
-  @Get('dashboard')
+  @Permissions('dashboard.read') @Get('dashboard')
   async dashboard(@CurrentUser() u: AuthUser, @Query('tenantId') tid?: string) {
     const tenantId = scopeTenant(u, tid);
     const t = tenantId ? { tenantId } : {};
@@ -229,7 +231,7 @@ export class AdminController {
     };
   }
 
-  @Get('map')
+  @Permissions('dashboard.read') @Get('map')
   async map(@CurrentUser() u: AuthUser, @Query('tenantId') tid?: string) {
     const tenantId = scopeTenant(u, tid);
     if (!tenantId) throw new BadRequestException('Choisissez une marque');
@@ -239,7 +241,7 @@ export class AdminController {
   }
 
   // ------------------------------------------------------------ marques (white label)
-  @Get('tenants')
+  @Permissions('brand.read') @Get('tenants')
   async listTenants(@CurrentUser() u: AuthUser) {
     if (u.role === UserRole.SUPERADMIN) return this.tenantsRepo.find({ order: { name: 'ASC' } });
     return this.tenantsRepo.find({ where: { id: u.tenantId! } });
@@ -257,7 +259,7 @@ export class AdminController {
     return t;
   }
 
-  @Patch('tenants/:id')
+  @Permissions('brand.manage') @Patch('tenants/:id')
   async updateTenant(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: Partial<Tenant>) {
     assertTenantAccess(u, id);
     this.writeAccess(u);
@@ -277,13 +279,13 @@ export class AdminController {
   }
 
   // ------------------------------------------------------------ villes & tarifs
-  @Get('cities')
+  @Permissions('pricing.read') @Get('cities')
   listCities(@CurrentUser() u: AuthUser, @Query('tenantId') tid?: string) {
     const tenantId = scopeTenant(u, tid);
     return this.cities.find({ where: tenantId ? { tenantId } : {}, order: { name: 'ASC' } });
   }
 
-  @Post('cities')
+  @Permissions('pricing.manage') @Post('cities')
   async createCity(@CurrentUser() u: AuthUser, @Body() body: Partial<City>) {
     this.writeAccess(u);
     const tenantId = scopeTenant(u, body.tenantId) ?? body.tenantId;
@@ -291,7 +293,7 @@ export class AdminController {
     return this.cities.save(this.cities.create({ ...fresh(body), tenantId }));
   }
 
-  @Patch('cities/:id')
+  @Permissions('pricing.manage') @Patch('cities/:id')
   async updateCity(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: Partial<City>) {
     this.writeAccess(u);
     const c = await this.cities.findOneByOrFail({ id });
@@ -302,7 +304,7 @@ export class AdminController {
     return this.cities.findOneByOrFail({ id });
   }
 
-  @Get('vehicle-classes')
+  @Permissions('pricing.read') @Get('vehicle-classes')
   listClasses(@CurrentUser() u: AuthUser, @Query('tenantId') tid?: string, @Query('cityId') cityId?: string) {
     const tenantId = scopeTenant(u, tid);
     const where: FindOptionsWhere<VehicleClass> = {};
@@ -311,7 +313,7 @@ export class AdminController {
     return this.classes.find({ where, order: { sortOrder: 'ASC' } });
   }
 
-  @Post('vehicle-classes')
+  @Permissions('pricing.manage') @Post('vehicle-classes')
   async createClass(@CurrentUser() u: AuthUser, @Body() body: Partial<VehicleClass>) {
     this.writeAccess(u);
     if (!body.cityId) throw new BadRequestException('cityId requis');
@@ -323,7 +325,7 @@ export class AdminController {
     return vc;
   }
 
-  @Patch('vehicle-classes/:id')
+  @Permissions('pricing.manage') @Patch('vehicle-classes/:id')
   async updateClass(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: Partial<VehicleClass>) {
     this.writeAccess(u);
     const vc = await this.classes.findOneByOrFail({ id });
@@ -336,13 +338,13 @@ export class AdminController {
     return this.classes.findOneByOrFail({ id });
   }
 
-  @Get('surge-rules')
+  @Permissions('pricing.read') @Get('surge-rules')
   listSurges(@CurrentUser() u: AuthUser, @Query('tenantId') tid?: string) {
     const tenantId = scopeTenant(u, tid);
     return this.surges.find({ where: tenantId ? { tenantId } : {} });
   }
 
-  @Post('surge-rules')
+  @Permissions('pricing.manage') @Post('surge-rules')
   async createSurge(@CurrentUser() u: AuthUser, @Body() body: Partial<SurgeRule>) {
     this.writeAccess(u);
     if (!body.cityId) throw new BadRequestException('cityId requis');
@@ -352,7 +354,7 @@ export class AdminController {
     return this.surges.save(this.surges.create({ ...fresh(body), tenantId: city.tenantId }));
   }
 
-  @Patch('surge-rules/:id')
+  @Permissions('pricing.manage') @Patch('surge-rules/:id')
   async updateSurge(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: Partial<SurgeRule>) {
     this.writeAccess(u);
     const s = await this.surges.findOneByOrFail({ id });
@@ -362,7 +364,7 @@ export class AdminController {
     return this.surges.findOneByOrFail({ id });
   }
 
-  @Delete('surge-rules/:id')
+  @Permissions('pricing.manage') @Delete('surge-rules/:id')
   async deleteSurge(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     this.writeAccess(u);
     const s = await this.surges.findOneByOrFail({ id });
@@ -372,7 +374,7 @@ export class AdminController {
   }
 
   // ------------------------------------------------------------ chauffeurs
-  @Get('drivers')
+  @Permissions('drivers.read') @Get('drivers')
   async listDrivers(
     @CurrentUser() u: AuthUser,
     @Query('tenantId') tid?: string,
@@ -420,7 +422,7 @@ export class AdminController {
     return onboardingChecklist(d, classes, { licenseCheck: features.licenseCheck, firstName: d.user?.firstName });
   }
 
-  @Get('drivers/:id')
+  @Permissions('drivers.read') @Get('drivers/:id')
   async getDriver(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     const d = await this.drivers.findOne({ where: { id }, relations: { user: true, fleet: true } });
     if (!d) throw new NotFoundException();
@@ -431,7 +433,7 @@ export class AdminController {
     return { ...d, recentRides, wallet: await this.wallet.history(id, 30), position: await this.locations.position(id), checklist: await this.checklistOf(d) };
   }
 
-  @Patch('drivers/:id')
+  @Permissions('drivers.write') @Patch('drivers/:id')
   async updateDriver(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: Partial<Driver>) {
     this.writeAccess(u);
     const d = await this.drivers.findOneByOrFail({ id });
@@ -479,7 +481,7 @@ export class AdminController {
     return this.drivers.findOneByOrFail({ id });
   }
 
-  @Post('drivers/:id/status')
+  @Permissions('drivers.status') @Post('drivers/:id/status')
   async setDriverStatus(
     @CurrentUser() u: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -532,7 +534,7 @@ export class AdminController {
     return d;
   }
 
-  @Post('drivers/:id/wallet')
+  @Permissions('drivers.wallet') @Post('drivers/:id/wallet')
   async adjustWallet(
     @CurrentUser() u: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -552,15 +554,15 @@ export class AdminController {
   }
 
   // ------------------------------------------------------------ parcs / flottes
-  @Get('fleets')
+  @Permissions('fleets.read') @Get('fleets')
   async listFleets(@CurrentUser() u: AuthUser, @Query('tenantId') tid?: string) {
     const tenantId = scopeTenant(u, tid);
     const list = await this.fleets.find({ where: tenantId ? { tenantId } : {}, order: { name: 'ASC' } });
-    // le code d'invitation vaut une clé d'entrée dans le parc : pas pour le support (lecture seule)
-    return u.role === UserRole.SUPPORT ? list.map(({ inviteCode: _code, ...f }) => f) : list;
+    // le code d'invitation vaut une clé d'entrée dans le parc : réservé à qui gère les flottes
+    return (await this.access.has(u, 'fleets.manage')) ? list : list.map(({ inviteCode: _code, ...f }) => f);
   }
 
-  @Post('fleets')
+  @Permissions('fleets.manage') @Post('fleets')
   async createFleet(@CurrentUser() u: AuthUser, @Body() body: Partial<Fleet>) {
     this.writeAccess(u);
     const tenantId = scopeTenant(u, body.tenantId) ?? body.tenantId;
@@ -580,7 +582,7 @@ export class AdminController {
     return m.id;
   }
 
-  @Patch('fleets/:id')
+  @Permissions('fleets.manage') @Patch('fleets/:id')
   async updateFleet(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: Partial<Fleet>) {
     this.writeAccess(u);
     const f = await this.fleets.findOneByOrFail({ id });
@@ -592,7 +594,7 @@ export class AdminController {
   }
 
   // ------------------------------------------------------------ courses
-  @Get('rides')
+  @Permissions('rides.read') @Get('rides')
   async listRides(
     @CurrentUser() u: AuthUser,
     @Query('tenantId') tid?: string,
@@ -617,7 +619,7 @@ export class AdminController {
     return { items, total };
   }
 
-  @Get('rides/:id')
+  @Permissions('rides.read') @Get('rides/:id')
   async getRide(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     const r = await this.rides.findOne({ where: { id }, relations: { passenger: true, driver: { user: true } } });
     if (!r) throw new NotFoundException();
@@ -628,7 +630,7 @@ export class AdminController {
     return { ...r, proofPhotos, payments };
   }
 
-  @Post('rides/:id/cancel')
+  @Permissions('rides.cancel') @Post('rides/:id/cancel')
   async cancelRide(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: { reason?: string }) {
     this.writeAccess(u);
     const r = await this.ridesService.adminCancel(id, scopeTenant(u), body.reason ?? 'Annulée par le support');
@@ -637,7 +639,7 @@ export class AdminController {
   }
 
   // ------------------------------------------------------------ utilisateurs
-  @Get('users')
+  @Permissions('users.read') @Get('users')
   async listUsers(
     @CurrentUser() u: AuthUser,
     @Query('tenantId') tid?: string,
@@ -655,12 +657,17 @@ export class AdminController {
     return { items, total };
   }
 
-  @Post('users/:id/block')
+  @Permissions('users.block') @Post('users/:id/block')
   async block(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: { blocked: boolean }) {
     this.writeAccess(u);
     const target = await this.users.findOneByOrFail({ id });
     if (target.tenantId) assertTenantAccess(u, target.tenantId);
     else if (u.role !== UserRole.SUPERADMIN) throw new ForbiddenException();
+    // un membre de l'équipe se bloque depuis « Équipe » : mêmes garde-fous (pas soi-même, pas plus puissant que soi)
+    if ([UserRole.ADMIN, UserRole.SUPPORT, UserRole.SUPERADMIN].includes(target.role)) {
+      if (!(await this.access.has(u, 'team.manage'))) throw new ForbiddenException('Permission requise : team.manage');
+      return this.access.setBlocked(u, id, !!body.blocked);
+    }
     await this.users.update({ id }, { blocked: !!body.blocked });
     // blocage effectif immédiatement : toutes les sessions sont coupées
     if (body.blocked) await this.sessions.revokeAll(id);
@@ -670,7 +677,7 @@ export class AdminController {
   }
 
   /** Création d'un compte du back-office (admin/support d'une marque) */
-  @Post('staff')
+  @Permissions('team.manage') @Post('staff')
   async createStaff(
     @CurrentUser() u: AuthUser,
     @Body() body: { email: string; password: string; firstName?: string; lastName?: string; role: UserRole; tenantId?: string },
@@ -678,6 +685,8 @@ export class AdminController {
     if (![UserRole.ADMIN, UserRole.SUPERADMIN].includes(u.role)) throw new ForbiddenException();
     const allowed = u.role === UserRole.SUPERADMIN ? [UserRole.ADMIN, UserRole.SUPPORT, UserRole.SUPERADMIN, UserRole.FLEET_MANAGER] : [UserRole.ADMIN, UserRole.SUPPORT, UserRole.FLEET_MANAGER];
     if (!allowed.includes(body.role)) throw new ForbiddenException('Rôle non autorisé');
+    // personne ne donne plus de droits qu'il n'en a (un rôle personnalisé ne crée pas d'administrateur complet)
+    await this.access.assertCanGrantBuiltIn(u, body.role);
     if (!body.password || body.password.length < 10) throw new BadRequestException('Mot de passe de 10 caractères minimum');
     const email = String(body.email ?? '').trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new BadRequestException('Adresse e-mail invalide');
@@ -700,7 +709,7 @@ export class AdminController {
   }
 
   // ------------------------------------------------------------ paiements
-  @Get('payments')
+  @Permissions('payments.read') @Get('payments')
   async listPayments(
     @CurrentUser() u: AuthUser,
     @Query('tenantId') tid?: string,
@@ -717,13 +726,13 @@ export class AdminController {
   }
 
   // ------------------------------------------------------------ promos
-  @Get('promos')
+  @Permissions('promos.read') @Get('promos')
   listPromos(@CurrentUser() u: AuthUser, @Query('tenantId') tid?: string) {
     const tenantId = scopeTenant(u, tid);
     return this.promos.find({ where: tenantId ? { tenantId } : {} });
   }
 
-  @Post('promos')
+  @Permissions('promos.manage') @Post('promos')
   createPromo(@CurrentUser() u: AuthUser, @Body() body: Partial<PromoCode>) {
     this.writeAccess(u);
     const tenantId = scopeTenant(u, body.tenantId) ?? body.tenantId;
@@ -731,7 +740,7 @@ export class AdminController {
     return this.promos.save(this.promos.create({ ...fresh(body), code: String(body.code).toUpperCase(), tenantId }));
   }
 
-  @Patch('promos/:id')
+  @Permissions('promos.manage') @Patch('promos/:id')
   async updatePromo(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: Partial<PromoCode>) {
     this.writeAccess(u);
     const p = await this.promos.findOneByOrFail({ id });
@@ -742,7 +751,7 @@ export class AdminController {
   }
 
   // ------------------------------------------------------------ forfaits chauffeur
-  @Get('subscription-plans')
+  @Permissions('promos.read') @Get('subscription-plans')
   async listPlans(@CurrentUser() u: AuthUser, @Query('tenantId') tid?: string) {
     const tenantId = scopeTenant(u, tid);
     const plans = await this.plans.find({ where: tenantId ? { tenantId } : {}, order: { sortOrder: 'ASC', price: 'ASC' } });
@@ -754,7 +763,7 @@ export class AdminController {
     return { plans, activeSubscribers: subscribed };
   }
 
-  @Post('subscription-plans')
+  @Permissions('promos.manage') @Post('subscription-plans')
   createPlan(@CurrentUser() u: AuthUser, @Body() body: Partial<SubscriptionPlan>) {
     this.writeAccess(u);
     const tenantId = scopeTenant(u, body.tenantId) ?? body.tenantId;
@@ -762,7 +771,7 @@ export class AdminController {
     return this.plans.save(this.plans.create({ ...fresh(body), tenantId }));
   }
 
-  @Patch('subscription-plans/:id')
+  @Permissions('promos.manage') @Patch('subscription-plans/:id')
   async updatePlan(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: Partial<SubscriptionPlan>) {
     this.writeAccess(u);
     const p = await this.plans.findOneByOrFail({ id });
@@ -773,7 +782,7 @@ export class AdminController {
   }
 
   // ------------------------------------------------------------ objectifs chauffeurs
-  @Get('incentives')
+  @Permissions('promos.read') @Get('incentives')
   async listPrograms(@CurrentUser() u: AuthUser, @Query('tenantId') tid?: string) {
     const tenantId = scopeTenant(u, tid);
     const list = await this.programs.find({ where: tenantId ? { tenantId } : {}, order: { startsAt: 'DESC' } });
@@ -785,7 +794,7 @@ export class AdminController {
     );
   }
 
-  @Post('incentives')
+  @Permissions('promos.manage') @Post('incentives')
   createProgram(@CurrentUser() u: AuthUser, @Body() body: Partial<IncentiveProgram>) {
     this.writeAccess(u);
     const tenantId = scopeTenant(u, body.tenantId) ?? body.tenantId;
@@ -795,7 +804,7 @@ export class AdminController {
     return this.programs.save(this.programs.create({ ...fresh(body), tenantId }));
   }
 
-  @Patch('incentives/:id')
+  @Permissions('promos.manage') @Patch('incentives/:id')
   async updateProgram(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: Partial<IncentiveProgram>) {
     this.writeAccess(u);
     const p = await this.programs.findOneByOrFail({ id });
@@ -806,13 +815,13 @@ export class AdminController {
   }
 
   // ------------------------------------------------------------ sécurité
-  @Get('sos')
+  @Permissions('sos.read') @Get('sos')
   listSos(@CurrentUser() u: AuthUser, @Query('tenantId') tid?: string) {
     const tenantId = scopeTenant(u, tid);
     return this.sos.find({ where: tenantId ? { tenantId } : {}, order: { createdAt: 'DESC' }, take: 100 });
   }
 
-  @Post('sos/:id/resolve')
+  @Permissions('sos.resolve') @Post('sos/:id/resolve')
   async resolveSos(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: { note?: string }) {
     const s = await this.sos.findOneByOrFail({ id });
     assertTenantAccess(u, s.tenantId);
@@ -821,7 +830,7 @@ export class AdminController {
     return { ok: true };
   }
 
-  @Get('audit')
+  @Permissions('audit.read') @Get('audit')
   listAudit(@CurrentUser() u: AuthUser, @Query('tenantId') tid?: string) {
     const tenantId = scopeTenant(u, tid);
     return this.audit.find({ where: tenantId ? { tenantId } : {}, order: { createdAt: 'DESC' }, take: 200 });

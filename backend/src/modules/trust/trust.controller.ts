@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
-import { AuthUser, CurrentUser, Public, Roles, scopeTenant } from '../../common/auth';
+import { AuthUser, CurrentUser, Public, Roles, scopeTenant, Permissions } from '../../common/auth';
 import { UserRole } from '../../database/entities';
 import { CallsService, CallTarget } from './calls.service';
 import { SelfieService } from './selfie.service';
@@ -91,30 +91,30 @@ export class TrustAdminController {
     if (u.role === UserRole.SUPPORT) throw new ForbiddenException('Accès en lecture seule');
   }
 
-  @Get('compliance') compliance(@CurrentUser() u: AuthUser, @Query('tenantId') t?: string) {
+  @Permissions('drivers.read') @Get('compliance') compliance(@CurrentUser() u: AuthUser, @Query('tenantId') t?: string) {
     return this.trust.compliance(scopeTenant(u, t));
   }
-  @Get('compliance/drivers.csv') @Header('Content-Type', 'text/csv; charset=utf-8') @Header('Content-Disposition', 'attachment; filename="conformite-chauffeurs.csv"')
+  @Permissions('drivers.read') @Get('compliance/drivers.csv') @Header('Content-Type', 'text/csv; charset=utf-8') @Header('Content-Disposition', 'attachment; filename="conformite-chauffeurs.csv"')
   async csv(@CurrentUser() u: AuthUser, @Query('tenantId') t?: string) {
     return '﻿' + (await this.trust.complianceCsv(scopeTenant(u, t)));
   }
-  @Post('drivers/:id/license') license(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: any) {
+  @Permissions('drivers.write') @Post('drivers/:id/license') license(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: any) {
     this.write(u);
     return this.trust.verifyLicense(u, id, body);
   }
-  @Get('selfies') selfiesList(@CurrentUser() u: AuthUser, @Query('status') status?: string, @Query('tenantId') t?: string) {
+  @Permissions('drivers.read') @Get('selfies') selfiesList(@CurrentUser() u: AuthUser, @Query('status') status?: string, @Query('tenantId') t?: string) {
     return this.selfies.listForAdmin(scopeTenant(u, t), status || 'review');
   }
-  @Post('selfies/:id') review(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: { status: 'passed' | 'failed'; note?: string }) {
+  @Permissions('drivers.write') @Post('selfies/:id') review(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: { status: 'passed' | 'failed'; note?: string }) {
     this.write(u);
     // décision explicite exigée : un corps vide ou mal formé ne valide jamais un selfie
     if (body?.status !== 'passed' && body?.status !== 'failed') throw new BadRequestException('Décision attendue : passed ou failed');
     return this.selfies.review(u, id, body.status, body.note);
   }
-  @Get('disputes') disputes(@CurrentUser() u: AuthUser, @Query('status') status?: string, @Query('tenantId') t?: string) {
+  @Permissions('disputes.read') @Get('disputes') disputes(@CurrentUser() u: AuthUser, @Query('status') status?: string, @Query('tenantId') t?: string) {
     return this.trust.listDisputes(scopeTenant(u, t), status);
   }
-  @Post('disputes/:id/resolve') resolve(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: any) {
+  @Permissions('disputes.resolve') @Post('disputes/:id/resolve') resolve(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: any) {
     this.write(u);
     return this.trust.resolveDispute(u, id, body);
   }

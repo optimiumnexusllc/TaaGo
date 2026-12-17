@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
-import { AuthUser, CurrentUser, Roles, scopeTenant } from '../../common/auth';
+import { AuthUser, CurrentUser, Roles, scopeTenant, Permissions } from '../../common/auth';
 import { AuditLog, Payment, PaymentMethod, PaymentProviderConfig, PaymentStatus, Tenant, User, UserRole } from '../../database/entities';
 import { TenantsService } from '../tenants/tenants.service';
 import { COUNTRY_METHODS, METHOD_LABELS, providerDef, PROVIDERS } from './catalog';
@@ -65,7 +65,7 @@ export class PaymentsAdminController {
     return out;
   }
 
-  @Get()
+  @Permissions('payments.read') @Get()
   async overview(@CurrentUser() u: AuthUser, @Query('tenantId') tid?: string) {
     const t = await this.tenantOf(u, tid);
     const cc = t.countryCode;
@@ -94,7 +94,7 @@ export class PaymentsAdminController {
     };
   }
 
-  @Put('connections/:provider')
+  @Permissions('payments.configure') @Put('connections/:provider')
   async saveConnection(
     @CurrentUser() u: AuthUser,
     @Param('provider') provider: string,
@@ -115,7 +115,7 @@ export class PaymentsAdminController {
     return this.connections.masked(saved);
   }
 
-  @Post('connections/:provider/test')
+  @Permissions('payments.configure') @Post('connections/:provider/test')
   async testConnection(@CurrentUser() u: AuthUser, @Param('provider') provider: string, @Query('tenantId') tid?: string) {
     this.write(u);
     const t = await this.tenantOf(u, tid);
@@ -128,7 +128,7 @@ export class PaymentsAdminController {
     return { ...r, testedAt: new Date() };
   }
 
-  @Delete('connections/:provider')
+  @Permissions('payments.configure') @Delete('connections/:provider')
   async removeConnection(@CurrentUser() u: AuthUser, @Param('provider') provider: string, @Query('tenantId') tid?: string) {
     this.write(u);
     const t = await this.tenantOf(u, tid);
@@ -143,7 +143,7 @@ export class PaymentsAdminController {
   }
 
   /** Moyens proposés aux clients : fournisseur, secours, montants, ordre d'affichage */
-  @Put('methods')
+  @Permissions('payments.configure') @Put('methods')
   async saveMethods(@CurrentUser() u: AuthUser, @Body() body: { methods?: PaymentProviderConfig[] }, @Query('tenantId') tid?: string) {
     this.write(u);
     const t = await this.tenantOf(u, tid);
@@ -204,7 +204,7 @@ export class PaymentsAdminController {
   }
 
   /** Santé des encaissements par fournisseur et moyen (7 jours par défaut) */
-  @Get('health')
+  @Permissions('payments.read') @Get('health')
   async health(@CurrentUser() u: AuthUser, @Query('tenantId') tid?: string, @Query('days') daysQ?: string) {
     const t = await this.tenantOf(u, tid);
     const days = Math.min(Math.max(Number(daysQ) || 7, 1), 90);
@@ -244,7 +244,7 @@ export class PaymentsAdminController {
   }
 
   /** Paiements par code marchand en attente de vérification */
-  @Get('to-verify')
+  @Permissions('payments.read') @Get('to-verify')
   async toVerify(@CurrentUser() u: AuthUser, @Query('tenantId') tid?: string) {
     const t = await this.tenantOf(u, tid);
     // code marchand déclaré, ou succès annoncé sans montant vérifiable (iPayMoney)
@@ -279,7 +279,7 @@ export class PaymentsAdminController {
     });
   }
 
-  @Post('payments/:id/review')
+  @Permissions('payments.review') @Post('payments/:id/review')
   async review(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: { approve?: boolean; note?: string }, @Query('tenantId') tid?: string) {
     this.write(u);
     const scope = scopeTenant(u, tid);

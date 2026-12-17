@@ -1,5 +1,6 @@
 import {
   CanActivate,
+  Inject,
   createParamDecorator,
   ExecutionContext,
   ForbiddenException,
@@ -31,6 +32,23 @@ export const Public = () => SetMetadata(IS_PUBLIC, true);
 export const ROLES = 'roles';
 export const Roles = (...roles: UserRole[]) => SetMetadata(ROLES, roles);
 
+/**
+ * Permissions exigées d'un membre de l'équipe (administrateur ou support d'une marque) pour une route
+ * du back-office, en plus du rôle. Le super-administrateur les a toutes. `@Permissions()` sans argument :
+ * route ouverte à toute l'équipe (ex. « mes droits »). Une route de l'équipe qui n'en déclare aucune
+ * est refusée aux membres qui ont un rôle personnalisé (refus par défaut).
+ */
+export const PERMISSIONS_KEY = 'permissions';
+export const Permissions = (...codes: string[]) => SetMetadata(PERMISSIONS_KEY, codes);
+
+/** Calcul des permissions effectives (fourni par le module des accès) */
+export interface PermissionResolver {
+  permissionsOf(u: AuthUser): Promise<ReadonlySet<string>>;
+  hasCustomRole(userId: string): Promise<boolean>;
+}
+export const PERMISSION_RESOLVER = 'PERMISSION_RESOLVER';
+const STAFF = [UserRole.ADMIN, UserRole.SUPPORT];
+
 export const CurrentUser = createParamDecorator((_: unknown, ctx: ExecutionContext): AuthUser => {
   return ctx.switchToHttp().getRequest().user;
 });
@@ -38,7 +56,12 @@ export const CurrentUser = createParamDecorator((_: unknown, ctx: ExecutionConte
 /** Garde globale : JWT obligatoire sauf @Public(), puis contrôle des rôles (@Roles). */
 @Injectable()
 export class AuthGuard implements CanActivate {
-  constructor(private readonly jwt: JwtService, private readonly reflector: Reflector, private readonly sessions: SessionsService) {}
+  constructor(
+    private readonly jwt: JwtService,
+    private readonly reflector: Reflector,
+    private readonly sessions: SessionsService,
+    @Inject(PERMISSION_RESOLVER) private readonly access: PermissionResolver,
+  ) {}
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
     const targets = [ctx.getHandler(), ctx.getClass()];
@@ -58,10 +81,21 @@ export class AuthGuard implements CanActivate {
       throw new ForbiddenException({ message: 'Activez la double authentification pour accéder au back-office', code: 'MFA_ENROLL_REQUIRED' });
     }
     const roles = this.reflector.getAllAndOverride<UserRole[]>(ROLES, targets);
+    const role: UserRole = req.user.role;
     if (roles?.length) {
-      const role: UserRole = req.user.role;
       if (role !== UserRole.SUPERADMIN && !roles.includes(role)) throw new ForbiddenException();
     }
+    if (!STAFF.includes(role)) return true;
+    const needed = this.reflector.getAllAndOverride<string[] | undefined>(PERMISSIONS_KEY, targets);
+    if (needed === undefined) {
+      // route de l'équipe sans permission déclarée : seuls les rôles intégrés y gardent leur accès historique
+      if (roles?.some((r) => STAFF.includes(r)) && (await this.access.hasCustomRole(req.user.sub))) throw new ForbiddenException();
+      return true;
+    }
+    if (!needed.length) return true;
+    const mine = await this.access.permissionsOf(req.user);
+    const missing = needed.filter((p) => !mine.has(p));
+    if (missing.length) throw new ForbiddenException({ message: `Permission requise : ${missing.join(', ')}`, code: 'PERMISSION_REQUIRED', permissions: missing });
     return true;
   }
 }

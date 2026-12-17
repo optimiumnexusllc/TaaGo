@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { AuthUser, CurrentUser, Roles } from '../../common/auth';
+import { AuthUser, CurrentUser, Roles, Permissions } from '../../common/auth';
 import { UserRole } from '../../database/entities';
 import {
   AcceptDto,
@@ -95,32 +95,32 @@ export class MyShopsController {
 export class AdminShopsController {
   constructor(private readonly svc: ShopsService) {}
 
-  @Roles(UserRole.ADMIN, UserRole.SUPPORT) @Get('shops')
+  @Roles(UserRole.ADMIN, UserRole.SUPPORT) @Permissions('shops.read') @Get('shops')
   list(@CurrentUser() u: AuthUser, @Query('tenantId') tenantId?: string, @Query('kind') kind?: string, @Query('status') status?: string) {
     return this.svc.adminList(u, { tenantId, kind, status });
   }
-  @Roles(UserRole.ADMIN) @Post('shops') create(@CurrentUser() u: AuthUser, @Body() dto: AdminShopDto) {
+  @Roles(UserRole.ADMIN) @Permissions('shops.manage') @Post('shops') create(@CurrentUser() u: AuthUser, @Body() dto: AdminShopDto) {
     return this.svc.adminCreate(u, dto);
   }
-  @Roles(UserRole.ADMIN) @Patch('shops/:id') update(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateAdminShopDto) {
+  @Roles(UserRole.ADMIN) @Permissions('shops.manage') @Patch('shops/:id') update(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateAdminShopDto) {
     return this.svc.adminUpdate(u, id, dto);
   }
-  @Roles(UserRole.ADMIN, UserRole.SUPPORT) @Get('shops/:id/products') products(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+  @Roles(UserRole.ADMIN, UserRole.SUPPORT) @Permissions('shops.read') @Get('shops/:id/products') products(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.svc.adminProducts(u, id);
   }
-  @Roles(UserRole.ADMIN) @Post('shops/:id/products') createProduct(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ProductDto) {
+  @Roles(UserRole.ADMIN) @Permissions('shops.manage') @Post('shops/:id/products') createProduct(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ProductDto) {
     return this.svc.adminCreateProduct(u, id, dto);
   }
-  @Roles(UserRole.ADMIN) @Patch('shop-products/:pid') updateProduct(@CurrentUser() u: AuthUser, @Param('pid', ParseUUIDPipe) pid: string, @Body() dto: UpdateProductDto) {
+  @Roles(UserRole.ADMIN) @Permissions('shops.manage') @Patch('shop-products/:pid') updateProduct(@CurrentUser() u: AuthUser, @Param('pid', ParseUUIDPipe) pid: string, @Body() dto: UpdateProductDto) {
     return this.svc.adminUpdateProduct(u, pid, dto);
   }
-  @Roles(UserRole.ADMIN) @Delete('shop-products/:pid') deleteProduct(@CurrentUser() u: AuthUser, @Param('pid', ParseUUIDPipe) pid: string) {
+  @Roles(UserRole.ADMIN) @Permissions('shops.manage') @Delete('shop-products/:pid') deleteProduct(@CurrentUser() u: AuthUser, @Param('pid', ParseUUIDPipe) pid: string) {
     return this.svc.adminDeleteProduct(u, pid);
   }
-  @Roles(UserRole.ADMIN) @Post('shop-orders/:id/cancel') cancelOrder(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: RejectDto) {
+  @Roles(UserRole.ADMIN) @Permissions('shops.manage') @Post('shop-orders/:id/cancel') cancelOrder(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: RejectDto) {
     return this.svc.adminCancelOrder(u, id, dto.reason);
   }
-  @Roles(UserRole.ADMIN, UserRole.SUPPORT) @Get('shop-orders')
+  @Roles(UserRole.ADMIN, UserRole.SUPPORT) @Permissions('shops.read') @Get('shop-orders')
   orders(@CurrentUser() u: AuthUser, @Query('tenantId') tenantId?: string, @Query('shopId') shopId?: string, @Query('status') status?: string) {
     return this.svc.adminOrders(u, { tenantId, shopId, status });
   }
