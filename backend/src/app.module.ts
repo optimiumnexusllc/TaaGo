@@ -43,6 +43,11 @@ import { V9Module } from './modules/v9/v9.module';
 class HealthController {
   constructor(@InjectDataSource() private readonly ds: DataSource, @Inject(REDIS) private readonly redis: Redis) {}
 
+  /** Racine de l'API : une page qui répond, pour les navigateurs et la supervision (rien de sensible) */
+  @Public() @Get() root() {
+    return { service: 'API', statut: 'en ligne', version: process.env.APP_VERSION ?? 'dev', sante: '/health', routes: '/api/v1' };
+  }
+
   /** Vivacité : le processus répond (sonde « liveness ») */
   @Public() @Get('health') health() {
     return { status: 'ok', time: new Date().toISOString() };
