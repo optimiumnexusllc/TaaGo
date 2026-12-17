@@ -88,6 +88,7 @@ section { padding: 88px 6vw; max-width: 1240px; margin: 0 auto; position: relati
 .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; margin-top: 28px; }
 .grid article { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 18px 22px; transition: transform .3s, box-shadow .3s, border-color .3s; }
 .grid article:hover { transform: translateY(-6px); box-shadow: var(--shadow); border-color: color-mix(in srgb, var(--brand) 35%, var(--line)); }
+.flotte { width: 100%; border-radius: 22px; margin: 8px 0 6px; }
 .grid article > img { width: 100%; border-radius: 18px; margin-bottom: 16px; }
 .grid article p { color: var(--muted); margin: 0; }
 .grid.three article { padding: 26px; }
